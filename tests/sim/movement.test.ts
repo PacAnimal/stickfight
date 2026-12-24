@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Frame } from '../../src/sim/playtester.ts';
 import { RUN_SPEED, WALK_SPEED } from '../../src/sim/stickman.ts';
 import { alone, eventsOf, expectIntact, expectStanding, highest, lowest, poseError, withProps } from './helpers.ts';
 
@@ -36,12 +37,37 @@ describe.each(SIDES)('going %s', (key, sign) => {
     expect(lowest(frames, f => f.headTop)).toBeGreaterThan(1.5);
   });
 
-  it('puts one foot in front of the other', () => {
-    const frames = alone().hold(key, 4);
-    const lead = frames.map(f => Math.sign(sign * (f.joints.nearFoot.start.x - f.joints.farFoot.start.x)));
-    const swaps = lead.filter((side, i) => i > 0 && side !== lead[i - 1]).length;
-    expect(swaps).toBeGreaterThanOrEqual(4);
-    expect(swaps).toBeLessThanOrEqual(8);
+  describe('walking', () => {
+    const frames = alone().hold(key, 6).slice(60);
+    const ankle = (f: Frame, side: 'near' | 'far'): number => sign * f.joints[`${side}Foot`].start.x;
+    const lead = (f: Frame): number => ankle(f, 'near') - ankle(f, 'far');
+
+    it('puts each foot well in front of the other in turn', () => {
+      const strides = frames.map(f => (Math.abs(lead(f)) > 0.6 ? Math.sign(lead(f)) : 0)).filter(side => side !== 0);
+      const turns = strides.filter((side, i) => side !== strides[i - 1]);
+      expect(turns.length).toBeGreaterThanOrEqual(6);
+      expect(turns.length).toBeLessThanOrEqual(8);
+    });
+
+    it('swings the back foot through without catching on the floor', () => {
+      const window = 6;
+      for (let i = window; i < frames.length; i++) {
+        const now = frames[i]!, before = frames[i - window]!;
+        const swinging = lead(now) - lead(before) > 0 ? 'near' : 'far';
+        if (Math.abs(lead(now)) > 0.35) continue;
+        const speed = (ankle(now, swinging) - ankle(before, swinging)) / (now.time - before.time);
+        expect(speed, `${swinging} foot at ${now.time.toFixed(2)}s`).toBeGreaterThan(0.8);
+      }
+    });
+
+    it('follows the drawings', () => {
+      expect(highest(frames, poseError)).toBeLessThan(15);
+    });
+
+    it('moves at an even pace', () => {
+      expect(lowest(frames, f => sign * f.velocity.x)).toBeGreaterThan(0.7 * WALK_SPEED);
+      expect(highest(frames, f => sign * f.velocity.x)).toBeLessThan(1.3 * WALK_SPEED);
+    });
   });
 
   it('runs without falling over', () => {

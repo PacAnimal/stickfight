@@ -119,7 +119,8 @@ describe('with the sword', () => {
   it('cuts from further away than a fist reaches', () => {
     const player = withProps();
     pickUp(player, 'sword');
-    player.goTo(1.6);
+    // any closer and the carried blade pushes the bag away
+    player.goTo(1.2);
     player.wait(0.5);
     expect(eventsOf(player.play('punch, wait 0.8'), 'hit')).toMatchObject([{ weapon: 'sword', material: 'leather' }]);
   });

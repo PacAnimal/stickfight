@@ -30,20 +30,21 @@ export function mixPoses(a: Pose, b: Pose, t: number): Pose {
   return out;
 }
 
-// one step at 12 drawings per second
+// one step at 12 drawings per second.
+// the toes of the swinging foot are raised, or they would scrape the floor
 const STEP: Pose[] = [
   pose(-7, -14, [26, 22, 90], [-20, -48, 33], [-33, -20], [14, 41]),
   pose(-6, -16, [23, 16, 87], [-17, -54, 17], [-31, -20], [13, 42]),
   pose(-6, -15, [17, 4, 90], [4, -56, 15], [-24, -22], [2, 36]),
-  pose(-6, -18, [12, 2, 85], [16, -56, 17], [-23, -20], [0, 27]),
-  pose(-9, -16, [5, -1, 72], [32, -38, 24], [-21, -7], [-15, 0]),
-  pose(-8, -17, [0, -2, 82], [35, -32, 37], [-20, 6], [-15, 8]),
-  pose(-5, -17, [-11, -9, 73], [31, -11, 68], [-13, 9], [-16, -8]),
+  pose(-6, -18, [12, 2, 85], [16, -56, 36], [-23, -20], [0, 27]),
+  pose(-9, -16, [5, -1, 72], [32, -38, 62], [-21, -7], [-15, 0]),
+  pose(-8, -17, [0, -2, 82], [35, -32, 74], [-20, 6], [-15, 8]),
+  pose(-5, -17, [-11, -9, 73], [31, -11, 88], [-13, 9], [-16, -8]),
   pose(-7, -12, [-16, -13, 69], [25, 7, 92], [-5, 15], [-20, -10]),
   pose(-7, -16, [-22, -24, 65], [29, 24, 106], [0, 34], [-22, -21]),
   pose(-7, -15, [-27, -31, 61], [34, 28, 107], [4, 41], [-23, -24]),
 ];
-const WALK = [...STEP, ...STEP.map(swapSides)];
+const WALK = smoothCycle([...STEP, ...STEP.map(swapSides)]);
 
 export const WALK_CYCLE_SECONDS = WALK.length / 12;
 
@@ -60,6 +61,12 @@ export const RUN_CYCLE_SECONDS = 0.56;
 
 export const walkPose = (phase: number): Pose => cyclePose(WALK, phase);
 export const runPose = (phase: number): Pose => cyclePose(RUN, phase);
+
+// a drawing is a few degrees off here and there, which shows as jerks in between
+function smoothCycle(drawings: Pose[]): Pose[] {
+  const n = drawings.length;
+  return drawings.map((p, i) => mixPoses(p, mixPoses(drawings[(i + n - 1) % n]!, drawings[(i + 1) % n]!, 0.5), 0.5));
+}
 
 // catmull-rom through the drawings, phase in cycles
 function cyclePose(drawings: Pose[], phase: number): Pose {

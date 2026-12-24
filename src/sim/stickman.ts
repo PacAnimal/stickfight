@@ -51,6 +51,8 @@ const BALANCE_STIFFNESS = 4000;
 const BALANCE_DAMPING = 400;
 const BALANCE_MAX_TORQUE = 2000;
 const STEER_GAIN = 14;
+// holds a walk to an even pace, however hard each foot pushes
+const WALK_STEER_GAIN = 40;
 const GROUND_STEER_FORCE = 800;
 const AIR_STEER_FORCE = 160;
 const BRACE_GAIN = 25;
@@ -349,7 +351,8 @@ export class Stickman {
     if (airborne ? direction === 0 : !this.grounded) return;
     const planted = this.action === 'duck' || this.action === 'land' || (this.attack !== null && ATTACKS[this.attack.kind].limb === 'leg');
     const wanted = planted ? 0 : direction * (this.running ? RUN_SPEED : WALK_SPEED);
-    const force = this.ragdoll.mass * STEER_GAIN * (wanted - this.ragdoll.velocity().x);
+    const gain = this.action === 'walk' ? WALK_STEER_GAIN + (STEER_GAIN - WALK_STEER_GAIN) * this.gait : STEER_GAIN;
+    const force = this.ragdoll.mass * gain * (wanted - this.ragdoll.velocity().x);
     this.ragdoll.push(clamp(force, airborne ? AIR_STEER_FORCE : GROUND_STEER_FORCE), 0);
   }
 }
