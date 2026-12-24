@@ -1,0 +1,6 @@
+node_modules/
+dist/
+playtest-output/
+test-results/
+*.mp4
+playwright-report

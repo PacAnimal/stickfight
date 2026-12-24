@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import { RUN_SPEED, WALK_SPEED } from '../../src/sim/stickman.ts';
+import { alone, eventsOf, expectIntact, expectStanding, highest, lowest, poseError, withProps } from './helpers.ts';
+
+const SIDES = [['right', 1], ['left', -1]] as const;
+
+describe('standing', () => {
+  it('stays put and upright', () => {
+    const player = alone();
+    const frames = player.wait(5);
+    expectIntact(frames);
+    expectStanding(player.now);
+    expect(Math.abs(player.now.centre.x)).toBeLessThan(0.1);
+    expect(highest(frames.slice(60), poseError)).toBeLessThan(15);
+  });
+
+  it.each([[300, 60], [-300, 0], [200, 200]])('gets back up after a shove of %d, %d', (x, y) => {
+    const player = alone();
+    player.wait(0.3);
+    const { torso } = player.sim.stickman.ragdoll.bodies;
+    torso.applyLinearImpulse({ x, y }, torso.getWorldCenter(), true);
+    player.wait(4);
+    expectStanding(player.now);
+  });
+});
+
+describe.each(SIDES)('going %s', (key, sign) => {
+  it('walks by default', () => {
+    const player = alone();
+    const frames = player.hold(key, 4);
+    expectIntact(frames);
+    expect(player.now.facing).toBe(sign);
+    expect(player.now.running).toBe(false);
+    expect(sign * player.now.centre.x).toBeGreaterThan(3 * WALK_SPEED);
+    expect(sign * player.now.centre.x).toBeLessThan(5 * WALK_SPEED);
+    expect(lowest(frames, f => f.headTop)).toBeGreaterThan(1.5);
+  });
+
+  it('puts one foot in front of the other', () => {
+    const frames = alone().hold(key, 4);
+    const lead = frames.map(f => Math.sign(sign * (f.joints.nearFoot.start.x - f.joints.farFoot.start.x)));
+    const swaps = lead.filter((side, i) => i > 0 && side !== lead[i - 1]).length;
+    expect(swaps).toBeGreaterThanOrEqual(4);
+    expect(swaps).toBeLessThanOrEqual(8);
+  });
+
+  it('runs without falling over', () => {
+    const player = alone();
+    player.tap('run');
+    const frames = player.hold(key, 3);
+    expectIntact(frames);
+    expect(highest(frames, f => sign * f.velocity.x)).toBeGreaterThan(0.85 * RUN_SPEED);
+    expect(highest(frames, f => sign * f.velocity.x)).toBeLessThan(1.3 * RUN_SPEED);
+    expect(lowest(frames, f => f.headTop)).toBeGreaterThan(1.2);
+    player.wait(2);
+    expectStanding(player.now);
+  });
+
+  it('jumps on the run', () => {
+    const player = alone();
+    player.tap('run');
+    player.hold(key, 1.5);
+    const frames = [...player.hold([key, 'up'], 0.1), ...player.hold(key, 1)];
+    expect(highest(frames, f => f.lowestFoot)).toBeGreaterThan(0.3);
+    expect(highest(frames, f => sign * f.velocity.x)).toBeGreaterThan(3);
+    player.wait(2);
+    expectStanding(player.now);
+  });
+});
+
+it('is mirrored exactly when going left', () => {
+  const script = (key: string): string => `${key} 1, up, wait 1, punch, wait 0.5, flyingKick, wait 1`;
+  const right = alone(), left = alone();
+  // start both from the same turned figure
+  right.play(`left 0.05, wait 2, ${script('right')}`);
+  left.play(`right 0.05, wait 2, ${script('left')}`);
+  expect(left.now.facing).toBe(-1);
+  expect(left.now.centre.x).toBeCloseTo(-right.now.centre.x, 0);
+  expect(left.now.centre.y).toBeCloseTo(right.now.centre.y, 1);
+});
+
+it('turns on the spot when reversing', () => {
+  const player = alone();
+  player.play('right 1.5, left 0.1');
+  expect(player.now.facing).toBe(-1);
+  const { x } = player.now.centre;
+  expectIntact(player.hold('left', 2));
+  expect(player.now.centre.x).toBeLessThan(x - 1);
+});
+
+it('stands still with both arrows held', () => {
+  const player = alone();
+  player.hold(['left', 'right'], 2);
+  expect(player.now.action).toBe('idle');
+});
+
+it('toggles running once per press, however long shift is held', () => {
+  const player = alone();
+  player.hold('run', 1);
+  expect(player.now.running).toBe(true);
+  player.wait(0.1);
+  player.hold('run', 1);
+  expect(player.now.running).toBe(false);
+});
+
+it('stops at the arena wall', () => {
+  const player = alone();
+  player.tap('run');
+  expectIntact(player.hold('right', 8));
+  expect(player.now.centre.x).toBeGreaterThan(19);
+  player.wait(2);
+  expectStanding(player.now);
+});
+
+describe('jumping', () => {
+  it('gathers, flies, lands and stands', () => {
+    const player = alone();
+    const frames = player.play('wait 0.2, up, wait 2');
+    expectIntact(frames);
+    const actions = frames.map(f => f.action).filter((a, i, all) => a !== all[i - 1]);
+    expect(actions).toEqual(['idle', 'gather', 'air', 'land', 'idle']);
+    expect(highest(frames, f => f.lowestFoot)).toBeGreaterThan(0.4);
+    expectStanding(player.now);
+  });
+
+  it('needs a new press for every jump', () => {
+    expect(eventsOf(alone().hold('up', 4), 'jump')).toHaveLength(1);
+  });
+
+  it('cannot jump in mid-air', () => {
+    expect(eventsOf(alone().play('up, wait 0.25, up, wait 0.1'), 'jump')).toHaveLength(1);
+  });
+});
+
+describe('ducking', () => {
+  it('gets low while held, and up again', () => {
+    const player = alone();
+    const standing = player.now.headTop;
+    expectIntact(player.hold('down', 1.5));
+    expect(player.now.action).toBe('duck');
+    expect(player.now.headTop).toBeLessThan(0.75 * standing);
+    expect(player.now.grounded).toBe(true);
+    player.wait(1.5);
+    expectStanding(player.now);
+  });
+
+  it('does not walk', () => {
+    const player = alone();
+    player.hold('down', 1);
+    const { x } = player.now.centre;
+    player.hold(['down', 'right'], 1);
+    expect(Math.abs(player.now.centre.x - x)).toBeLessThan(0.2);
+  });
+});
+
+it('shoves crates out of the way', () => {
+  const player = withProps();
+  const crate = player.sim.props.find(p => p.kind === 'crate')!;
+  const before = crate.body.getPosition().x;
+  player.tap('run');
+  player.hold('right', 4);
+  expect(crate.body.getPosition().x).toBeGreaterThan(before + 0.2);
+});
