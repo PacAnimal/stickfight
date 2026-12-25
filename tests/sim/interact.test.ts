@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { BONE_NAMES } from '../../src/sim/skeleton.ts';
+import { Door } from '../../src/sim/items.ts';
+import { Playtester } from '../../src/sim/playtester.ts';
 import { alone, eventsOf, expectIntact, expectStanding, pickUp, withProps } from './helpers.ts';
 
 describe('space', () => {
@@ -76,6 +79,43 @@ describe('door', () => {
     player.goTo(door.x - 0.8);
   });
 
+  it.each(['lightKick', 'heavyKick'] as const)('bursts open from a %s and lets him through', kind => {
+    const { player, door } = atDoor();
+    const frames = player.play(`${kind}, wait 1`);
+    expect(eventsOf(frames, 'door')).toMatchObject([{ open: true, kicked: true }]);
+    expect(door.swing).toBe(1);
+    expectIntact(frames);
+    player.goTo(door.x - 0.8);
+  });
+
+  it('stays shut when punched', () => {
+    const { player, door } = atDoor();
+    player.goTo(door.x + 0.45);
+    const frames = player.play('lightPunch, wait 0.6, heavyPunch, wait 0.6');
+    expect(eventsOf(frames, 'hit').some(e => e.material === 'wood')).toBe(true);
+    expect(door.open).toBe(false);
+  });
+
+  it('can be shut again after a kick', () => {
+    const { player, door } = atDoor();
+    player.play('lightKick, wait 1, interact, wait 0.5');
+    expect(door.open).toBe(false);
+    expect(door.swing).toBe(0);
+  });
+
+  it.each([0, 0.05, 0.1, 0.15, 0.2])('shut on an arm %fs into a punch, leaves the arm on', seconds => {
+    for (const x of [-3.1, -3.2, -3.3]) {
+      const { player } = atDoor();
+      player.tap('interact');
+      player.wait(0.5);
+      player.goTo(x);
+      player.tap('lightPunch');
+      player.wait(seconds);
+      player.play('interact, wait 1');
+      expectIntact(player.frames);
+    }
+  });
+
   it('shuts behind him', () => {
     const { player, door } = atDoor();
     player.tap('interact');
@@ -101,4 +141,30 @@ describe('door', () => {
     player.play('left 0.05, interact');
     expect(door.open).toBe(false);
   });
+});
+
+it('a door does not shut on somebody lying in it', () => {
+  const player = new Playtester(), [door] = player.sim.doors;
+  door!.kickOpen();
+  const lying = player.sim.sendIn({ x: door!.x, fights: false });
+  lying.hurt({ damage: 5, launch: [0, 0], spin: 0, knockdown: true }, 1, player.sim);
+  player.wait(1);
+  expect(door!.toggle(player.sim.figures())).toBe(false);
+  expect(door!.open).toBe(true);
+});
+
+it.each([['lying', 0.8], ['flying', 0.15], ['flying', 0.25], ['flying', 0.35]] as const)('no door shuts on somebody %s across it after %s s, wherever on him it is', (how, seconds) => {
+  const player = new Playtester({ props: false }), { sim } = player, thrown = sim.sendIn({ x: 3, fights: false });
+  player.wait(0.3);
+  thrown.hurt({ damage: 5, launch: how === 'lying' ? [0.3, 0] : [6, 4], spin: 5, knockdown: true }, 1, sim);
+  player.wait(seconds);
+  expect(thrown.action).toBe('down');
+  expect(thrown.ragdoll.lying).toBe(how === 'lying');
+  const xs = BONE_NAMES.flatMap(name => [thrown.ragdoll.end(name, 'start').x, thrown.ragdoll.end(name, 'end').x]);
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.01) {
+    const door = new Door(sim.world, x);
+    door.kickOpen();
+    expect(door.toggle([thrown]), `door at ${x.toFixed(2)}`).toBe(false);
+    sim.world.destroyBody(door.body);
+  }
 });

@@ -27,13 +27,14 @@ describe('button mashing', () => {
     expectIntact(player.frames);
     // a bag still swinging would keep bumping him
     player.sim.world.destroyBody(player.sim.props.find(p => p.kind === 'bag')!.body);
-    player.wait(4);
+    // long enough to get up again, had the last thing been a knockdown
+    player.wait(6);
     expectStanding(player.now);
   });
 });
 
 describe('turning inside a tight spot', () => {
-  const flips = Array.from({ length: 12 }, () => 'left 0.12, right 0.08, left+punch 0.15, right+kick 0.1').join(',');
+  const flips = Array.from({ length: 12 }, () => 'left 0.12, right 0.08, left+lightPunch 0.15, right+lightKick 0.1').join(',');
 
   it('keeps him in one piece, on his side of a shut door', () => {
     const player = new Playtester();

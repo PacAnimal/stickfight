@@ -77,7 +77,7 @@ test('shift toggles running', async ({ game }) => {
   expect((await game.hold(['Shift'], 0.1)).running).toBe(false);
 });
 
-for (const [key, attack] of [['a', 'punch'], ['s', 'kick'], ['d', 'uppercut'], ['f', 'flyingKick']] as const) {
+for (const [key, attack] of [['a', 'lightPunch'], ['s', 'heavyPunch'], ['d', 'lightKick'], ['f', 'heavyKick']] as const) {
   test(`${key} is the ${attack}`, async ({ game }) => {
     await game.open();
     expect((await game.hold([key], 0.12)).attack).toBe(attack);
@@ -89,7 +89,7 @@ for (const [key, attack] of [['a', 'punch'], ['s', 'kick'], ['d', 'uppercut'], [
 test('crouch and space picks up and drops, space alone never attacks', async ({ game }) => {
   await game.open();
   expect((await game.hold(['Space'], 0.1)).attack).toBeNull();
-  await game.hold(['ArrowRight'], 1.3);
+  await game.hold(['ArrowRight'], 0.9);
   await game.page.keyboard.down('ArrowDown');
   await game.advance(0.5);
   await game.hold(['Space'], 0.05);
@@ -101,7 +101,7 @@ test('crouch and space picks up and drops, space alone never attacks', async ({ 
 test('a tap shorter than a frame still counts', async ({ game }) => {
   await game.open();
   await game.page.keyboard.press('a');
-  expect((await game.advance(0.05)).attack).toBe('punch');
+  expect((await game.advance(0.05)).attack).toBe('lightPunch');
 });
 
 test('keys let go of while the window is away do not stick', async ({ game }) => {
@@ -131,6 +131,22 @@ test('draws him where the simulation says he is, at any size', async ({ game }) 
   }
 });
 
+test('the camera follows him when he walks, but not when he breathes', async ({ game }) => {
+  await game.open();
+  const origin = (): Promise<Point> => game.page.evaluate(() => window.__game!.toScreen({ x: 0, y: 0 }));
+  const start = await origin();
+  await game.page.keyboard.down('ArrowRight');
+  await game.advance(1);
+  await game.page.keyboard.up('ArrowRight');
+  await game.advance(1);
+  const still = await origin();
+  expect(still.x).toBeLessThan(start.x - 20);
+  for (let i = 0; i < 10; i++) {
+    await game.advance(0.7);
+    expect(await origin()).toEqual(still);
+  }
+});
+
 test('loads every sound and plays them at varying pitch', async ({ game }) => {
   const loaded = new Set<string>();
   game.page.on('response', r => { if (r.url().endsWith('.wav')) loaded.add(r.url().split('/').at(-1)!.replace('.wav', '')); });
@@ -146,16 +162,78 @@ test('loads every sound and plays them at varying pitch', async ({ game }) => {
   expect(loaded).toEqual(new Set(SOUNDS));
   await game.page.mouse.click(100, 100);
   await game.page.keyboard.press('Shift');
-  await expect.poll(async () => {
+  const punch = async (): Promise<number> => {
     await game.hold(['a'], 0.6);
     return game.page.evaluate(() => window.__played.length);
-  }).toBeGreaterThan(5);
+  };
+  // the browser unlocks the sound in its own time
+  await expect.poll(punch, { timeout: 25_000 }).toBeGreaterThan(0);
+  for (let i = 0; i < 6; i++) await punch();
+  expect(await punch()).toBeGreaterThan(5);
   const pitches = await game.page.evaluate(() => window.__played.map(node => node.playbackRate.value.toFixed(3)));
   expect(new Set(pitches).size).toBeGreaterThan(3);
+});
+
+test('shift+W shows the skeleton with the angle of every joint, and hides it again', async ({ game }) => {
+  await game.open();
+  const angles = (): Promise<string[]> => game.page.evaluate(() => window.__game!.angles);
+  expect(await angles()).toEqual([]);
+  await game.page.keyboard.press('Shift+W');
+  await game.advance(0.1);
+  const shown = await angles();
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.length % 12).toBe(0);
+  expect(shown.every(text => /^-?\d+$/.test(text))).toBe(true);
+  await game.page.keyboard.press('Shift+W');
+  await game.advance(0.1);
+  expect(await angles()).toEqual([]);
+});
+
+test('counts the rounds left while he holds a gun', async ({ game }) => {
+  await game.open();
+  const counter = (): Promise<string | null> => game.page.evaluate(() => window.__game!.ammo);
+  expect(await counter()).toBeNull();
+  const rounds = await game.page.evaluate(() => {
+    const { items, stickman } = window.__game!.sim, gun = items.find(({ kind }) => kind === 'gun')!;
+    stickman.take(gun);
+    return gun.rounds;
+  });
+  await game.advance(0.3);
+  expect(await counter()).toBe(`${rounds}`);
+  await game.hold(['a'], 0.4);
+  expect(await counter()).toBe(`${rounds - 1}`);
 });
 
 test('runs by itself in real time', async ({ game }) => {
   await game.open('');
   await game.page.keyboard.down('ArrowRight');
   await game.page.waitForFunction(() => window.__game!.sim.stickman.ragdoll.centre().x > 0.5);
+});
+
+test.describe('the fight scene', () => {
+  const playing = (game: Game): Promise<boolean> => game.page.evaluate(() => window.__game!.show !== null);
+
+  test('shift+Q starts it, a plain q does not', async ({ game }) => {
+    await game.open();
+    await game.page.keyboard.press('q');
+    await game.advance(0.1);
+    expect(await playing(game)).toBe(false);
+    await game.page.keyboard.press('Shift+Q');
+    await game.advance(3);
+    expect(await playing(game)).toBe(true);
+    expect(await game.page.evaluate(() => window.__game!.sim.crew.length)).toBeGreaterThan(1);
+  });
+
+  for (const key of ['Shift+Q', 'Escape']) {
+    test(`${key} hands back a fresh game, walking`, async ({ game }) => {
+      await game.open();
+      await game.page.keyboard.press('Shift+Q');
+      await game.advance(1);
+      await game.page.keyboard.press(key);
+      const { running, x } = await game.advance(0.1);
+      expect(await playing(game)).toBe(false);
+      expect(running).toBe(false);
+      expect(x).toBeCloseTo(0, 0);
+    });
+  }
 });

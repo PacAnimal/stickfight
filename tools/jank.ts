@@ -1,0 +1,145 @@
+import { KATA_SHOTS } from '../src/sim/attacks.ts';
+import type { Point } from '../src/sim/ragdoll.ts';
+import type { Simulation } from '../src/sim/simulation.ts';
+import { BONE_NAMES, SKELETON, type BoneName } from '../src/sim/skeleton.ts';
+import type { Stickman } from '../src/sim/stickman.ts';
+
+// what counts as broken. degrees, metres and seconds
+// a neck, on somebody standing: past its limits, or right at the end of them
+const TWISTED = { wanted: 10, bent: 48, seconds: 0.05 };
+// a blow may throw his head back this long
+const WHIPLASH = 0.3;
+const STANDING = ['idle', 'walk', 'land', 'duck', 'crawl'];
+const TORN = 0.12;
+const JUMPED = 0.3;
+const OFF_TARGET = { degrees: 15, seconds: 0.35 };
+const REACH = 0.35;
+// the blade moves on while the head comes off
+const NECK = 0.3;
+const BEHIND = { reach: 0.7, seconds: 0.1, empty: 3.5 };
+const IN_FLOOR = { depth: 0.12, seconds: 0.04 };
+const LETS_GO = { seconds: 0.22, distance: 0.3 };
+const HANGING = 35;
+// the dead lie flat, unless there is a wall to lean on
+const PROPPED = { height: 0.6, seconds: 1.5, speed: 0.1 };
+
+export interface Jank { at: number; who: string; what: string }
+
+const attached = ({ ragdoll: { lost } }: Stickman): BoneName[] => BONE_NAMES.filter(bone => !lost.includes(bone));
+const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+// Watches a fight step by step for what looks broken to somebody watching it: necks that go round, blows that land before they get there, shots that miss
+// somebody he cannot miss, swords in the floor, dead men on their heads. Reports each once per second at most.
+export class JankWatch {
+  readonly found: Jank[] = [];
+  private readonly since = new Map<string, number>();
+  private readonly reported = new Map<string, number>();
+  private readonly before = new Map<Stickman, { facing: number; bones: Map<BoneName, Point>; neck: Point; health: number; struck: number }>();
+  // the one that ended in this step is what let go of him
+  private duel: NonNullable<Stickman['attack']>['duel'] = null;
+  private readonly pieces: { figure: Stickman; bone: BoneName; time: number; away: number }[] = [];
+
+  look(sim: Simulation): void {
+    const hero = sim.stickman, figures = sim.figures();
+    figures.forEach((figure, i) => this.body(sim, figure, i === 0 ? 'he' : `enemy ${figure.number}`));
+    this.sword(sim, hero, figures);
+    this.blows(sim, hero);
+    this.cutOff(sim, figures);
+    for (const figure of figures) {
+      const { ragdoll } = figure;
+      this.before.set(figure, { facing: ragdoll.facing, neck: ragdoll.end('torso', 'start'), health: figure.health, struck: this.struck(sim, figure), bones: new Map(attached(figure).map(bone => [bone, { ...ragdoll.bodies[bone].getPosition() }])) });
+    }
+  }
+
+  private body(sim: Simulation, figure: Stickman, who: string): void {
+    const { ragdoll, target } = figure, before = this.before.get(figure);
+    for (const bone of attached(figure)) {
+      if (ragdoll.gap(bone) > TORN) this.report(sim, who, `has his ${bone} torn ${ragdoll.gap(bone).toFixed(2)} m loose`);
+      const was = before?.facing === ragdoll.facing && before.bones.get(bone), is = ragdoll.bodies[bone].getPosition();
+      if (was && distance(was, is) > JUMPED) this.report(sim, who, `has a ${bone} that jumps ${distance(was, is).toFixed(2)} m`);
+    }
+    if (attached(figure).includes('head')) {
+      const pose = ragdoll.pose(), bend = pose.head - pose.torso, wanted = target.head - target.torso, [least, most] = SKELETON.head.limits;
+      const upright = !figure.dead && STANDING.includes(figure.action);
+      if (upright && Math.max(least - wanted, wanted - most) > TWISTED.wanted) this.report(sim, who, `is after a neck bent ${wanted.toFixed(0)} degrees`);
+      if (this.lasts(sim, `${who} neck`, upright && sim.time - this.struck(sim, figure) > WHIPLASH && Math.abs(bend) > TWISTED.bent) > TWISTED.seconds) this.report(sim, who, `has his neck bent ${bend.toFixed(0)} degrees`);
+    }
+    if (figure.dead && figure.action === 'down') {
+      const heights = attached(figure).flatMap(bone => [ragdoll.end(bone, 'start').y, ragdoll.end(bone, 'end').y]), high = Math.max(...heights) - Math.min(...heights), { x, y } = ragdoll.velocity();
+      if (this.lasts(sim, `${who} ${figure.number} dead`, high > PROPPED.height && !sim.wallBehind(figure, 1) && !sim.wallBehind(figure, -1) && Math.hypot(x, y) < PROPPED.speed) > PROPPED.seconds) this.report(sim, who, `is dead with some of him ${high.toFixed(2)} m up in the air`);
+    }
+    const { attack } = figure, is = ragdoll.pose(), off = Math.abs(is.nearForearm - is.torso - target.nearForearm + target.torso);
+    if (this.lasts(sim, `${who} arm`, Boolean(attack?.duel) && off > OFF_TARGET.degrees) > OFF_TARGET.seconds) this.report(sim, who, `cannot get his arm where it should be, ${off.toFixed(0)} degrees off`);
+    if (attack?.strikes[0]?.move.kata && attack.phase === 'strike' && attack.time > 0.1 && Math.abs(ragdoll.pose().nearForearm) < HANGING) this.report(sim, who, 'swings the gun through between two shots like a pendulum');
+  }
+
+  // when he was last hurt
+  private struck(sim: Simulation, figure: Stickman): number {
+    const before = this.before.get(figure);
+    return before && figure.health < before.health ? sim.time : before?.struck ?? -Infinity;
+  }
+
+  private sword(sim: Simulation, hero: Stickman, figures: Stickman[]): void {
+    const { holding, attack, ragdoll: { facing } } = hero;
+    if (holding?.kind !== 'sword') return;
+    const at = holding.position(), along = holding.direction(), tip = { x: at.x + along.x / 2, y: at.y + along.y / 2 }, { x } = hero.ragdoll.end('torso', 'end');
+    const swinging = attack?.phase === 'strike' && attack.strikes[0]!.weapon === 'sword' && (!attack.duel || attack.duel.beat >= attack.duel.plan.beats.length) && hero.action === 'idle' && attack.time > 0.08;
+    const alone = !figures.some(figure => figure !== hero && facing * (figure.ragdoll.centre().x - x) < 0 && Math.abs(figure.ragdoll.centre().x - x) < BEHIND.empty);
+    if (this.lasts(sim, 'behind', swinging && alone && facing * (tip.x - x) < -BEHIND.reach) > BEHIND.seconds) this.report(sim, 'he', 'has his sword far behind him, where there is nobody');
+    if (this.lasts(sim, 'floor', tip.y < -IN_FLOOR.depth) > IN_FLOOR.seconds) this.report(sim, 'he', `sticks his sword ${(-tip.y).toFixed(2)} m into the floor`);
+  }
+
+  private blows(sim: Simulation, hero: Stickman): void {
+    const { attack, ragdoll } = hero, duel = attack?.duel ?? this.duel, { events } = sim;
+    this.duel = attack?.duel ?? null;
+    const limbs = (['nearForearm', 'farForearm', 'nearFoot', 'farFoot', 'nearShin', 'farShin', 'head'] as const).flatMap(bone => [ragdoll.end(bone, 'start'), ragdoll.end(bone, 'end')]);
+    for (const event of events) {
+      if (event.kind === 'hit' && duel && event.weapon === null) {
+        const near = Math.min(...limbs.map(limb => distance(limb, event)));
+        if (near > REACH) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
+      }
+      if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel) {
+        const neck = event.bone === 'torso' ? event : this.before.get(duel.foe)?.neck, blade = hero.holding;
+        const local = neck && blade ? blade.body.getLocalPoint(neck) : null;
+        if (!local || Math.abs(local.x) > 0.55 || Math.abs(local.y) > NECK) this.report(sim, 'he', `takes a ${event.bone === 'head' ? 'head off' : 'man in two'} without the blade being there`);
+      }
+    }
+    // where he can't miss
+    const sure = duel?.plan.end === 'shoot' || attack?.strikes[0]?.move.kata;
+    if (sure && events.some(({ kind }) => kind === 'shot') && !events.some(event => event.kind === 'impact' && event.material === 'flesh')) this.report(sim, 'he', `misses somebody ${duel ? 'he is executing' : `with round ${attack!.fired} of ${KATA_SHOTS.length}`}`);
+  }
+
+  // what is cut off has to come away, or it looks like it is still on
+  private cutOff(sim: Simulation, figures: Stickman[]): void {
+    for (const event of sim.events) {
+      if (event.kind !== 'sever') continue;
+      if (event.bone === 'torso') continue;
+      const figure = figures.find(({ ragdoll }) => ragdoll.lost.includes(event.bone) && distance(ragdoll.end(event.bone, 'start'), event) < 0.3);
+      if (figure) this.pieces.push({ figure, bone: event.bone, time: sim.time, away: 0 });
+    }
+    for (const piece of this.pieces) {
+      const { figure, bone, time } = piece, { parent, attach } = SKELETON[bone];
+      if (sim.time - time > LETS_GO.seconds + 0.005) continue;
+      // a body that tumbles may well pass it again
+      piece.away = Math.max(piece.away, distance(figure.ragdoll.end(bone, 'start'), figure.ragdoll.end(parent!, attach)));
+      if (Math.abs(sim.time - time - LETS_GO.seconds) > 0.005 || figure.ragdoll.lying || figure.ragdoll.lost.includes(SKELETON[bone].parent!)) continue;
+      if (piece.away < LETS_GO.distance) this.report(sim, `enemy ${figure.number}`, `still seems to have his ${bone}, never more than ${piece.away.toFixed(2)} m from where it was cut off`);
+    }
+  }
+
+  // how long it has been so
+  private lasts(sim: Simulation, what: string, is: boolean): number {
+    if (!is) this.since.delete(what);
+    else if (!this.since.has(what)) this.since.set(what, sim.time);
+    return is ? sim.time - this.since.get(what)! : 0;
+  }
+
+  private report(sim: Simulation, who: string, what: string): void {
+    const key = `${who} ${what.replace(/[\d.-]+/g, '')}`, last = this.reported.get(key);
+    if (last !== undefined && sim.time - last < 1) return;
+    this.reported.set(key, sim.time);
+    this.found.push({ at: sim.time, who, what });
+  }
+}
+
+export const describe = (found: Jank[]): string[] => found.map(({ at, who, what }) => `${at.toFixed(2)}s ${who} ${what}`);

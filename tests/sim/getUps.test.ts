@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import { GET_UPS } from '../../src/sim/getUps.ts';
+import { Playtester, type Key } from '../../src/sim/playtester.ts';
+import { eventsOf, expectIntact, expectStanding, withProps } from './helpers.ts';
+
+const BLOW = { damage: 1, launch: [1.5, 3] as [number, number], spin: 4, knockdown: true };
+
+// knocked onto his back, head away from the blow
+function floored(direction: 1 | -1, seed = 1): Playtester {
+  const player = new Playtester({ props: false, seed });
+  player.wait(0.3);
+  player.sim.stickman.hurt(BLOW, direction, player.sim);
+  while (!player.sim.stickman.ragdoll.lying) player.wait(0.05);
+  player.wait(0.5);
+  return player;
+}
+
+const headSide = ({ sim: { stickman: { ragdoll } } }: Playtester): number => Math.sign(ragdoll.end('head', 'end').x - ragdoll.end('torso', 'end').x);
+
+describe.each([1, -1] as const)('knocked down towards %d', direction => {
+  it.each(['up', 'left', 'right'] as const)('gets up both ways with %s', key => {
+    for (const again of [false, true]) {
+      const player = floored(direction);
+      if (again) {
+        player.play(`${key} 0.3, wait 2`);
+        player.sim.stickman.hurt(BLOW, direction, player.sim);
+        while (!player.sim.stickman.ragdoll.lying) player.wait(0.05);
+        player.wait(0.5);
+      }
+      expect(player.now.action).toBe('down');
+      player.hold(key, 0.3);
+      expect(player.now.action).toBe('rise');
+      player.wait(2.5);
+      expectIntact(player.frames);
+      expectStanding(player.now);
+    }
+  });
+});
+
+it('gets up differently depending on the push, and not the same way twice', () => {
+  const drawings = (key: Key, times: number): string[] => {
+    const player = floored(1), seen: string[] = [];
+    for (let i = 0; i < times; i++) {
+      player.hold(key, 0.3);
+      seen.push(JSON.stringify(player.now.target));
+      player.wait(2);
+      player.sim.stickman.hurt(BLOW, 1, player.sim);
+      while (!player.sim.stickman.ragdoll.lying) player.wait(0.05);
+      player.wait(0.5);
+    }
+    return seen;
+  };
+  const all = (['up', 'left', 'right'] as const).flatMap(key => drawings(key, 2));
+  expect(new Set(all).size).toBe(6);
+});
+
+it('rolls away over his head, or comes up towards his feet', () => {
+  const moved = (towards: 'head' | 'feet', seed: number): number => {
+    const player = floored(1, seed), side = headSide(player), { x } = player.now.centre;
+    player.hold((side === 1) === (towards === 'head') ? 'right' : 'left', 0.05);
+    player.wait(1.5);
+    return side * (player.now.centre.x - x);
+  };
+  expect(GET_UPS.head[0]!.travel).toBeLessThan(0);
+  // each seed picks its own way up
+  const furthest = (towards: 'head' | 'feet'): number => Math.max(...[1, 2, 3, 4, 5, 6].map(seed => moved(towards, seed)));
+  expect(furthest('head')).toBeGreaterThan(furthest('feet') + 0.4);
+});
+
+it('stays down a while if nobody pushes, then gets up by himself', () => {
+  const player = floored(1);
+  player.wait(0.5);
+  expect(player.now.action).toBe('down');
+  player.wait(4);
+  expectStanding(player.now);
+});
+
+it('gets up with somebody standing over him', () => {
+  const player = new Playtester({ props: false, enemy: { x: 1.2, fights: true } });
+  player.wait(12);
+  const downs = player.frames.filter((f, i, all) => f.action === 'rise' && all[i - 1]!.action === 'down').length;
+  expect(downs).toBeGreaterThan(0);
+  expect(player.frames.filter((f, i, all) => f.action !== 'rise' && all[i - 1]?.action === 'rise').length).toBeGreaterThan(0);
+  expectIntact(player.frames);
+});
+
+describe('the punching bag', () => {
+  // he stands where the bag comes back to
+  const struckAt = (speed: number): Playtester => {
+    const player = withProps();
+    player.goTo(1.75);
+    player.wait(1.5);
+    const bag = player.sim.props.find(p => p.kind === 'bag')!.body;
+    // about its hook
+    bag.setLinearVelocity({ x: -speed, y: 0 });
+    bag.setAngularVelocity(-speed / 2.05);
+    player.wait(1);
+    return player;
+  };
+
+  it('only nudges him when it swings gently', () => {
+    const player = struckAt(0.8);
+    expect(player.frames.some(f => f.action === 'hurt' || f.action === 'down')).toBe(false);
+  });
+
+  it('staggers him when it swings hard', () => {
+    const player = struckAt(2.2);
+    expect(player.frames.some(f => f.action === 'hurt')).toBe(true);
+    expect(player.frames.some(f => f.action === 'down')).toBe(false);
+    expect(player.now.health).toBeLessThan(100);
+    expect(eventsOf(player.frames, 'thud').some(e => e.material === 'leather')).toBe(true);
+  });
+
+  it('floors him when it comes flying', () => {
+    const player = struckAt(5), { x } = player.frames.at(-120)!.centre;
+    expect(player.frames.some(f => f.action === 'down')).toBe(true);
+    expect(player.now.centre.x).toBeLessThan(x - 0.5);
+    player.wait(5);
+    expectIntact(player.frames);
+    expectStanding(player.now);
+  });
+});
+
+it('gets off a pile of crates he was thrown onto', () => {
+  const player = withProps();
+  player.goTo(4.4);
+  player.sim.stickman.hurt({ damage: 1, launch: [1.5, 4.5], spin: 4, knockdown: true }, 1, player.sim);
+  player.wait(8);
+  // the bag may send another crate down on him afterwards
+  expect(player.frames.some(({ action }, i) => action === 'idle' && player.frames[i - 1]?.action === 'rise')).toBe(true);
+  expectIntact(player.frames);
+});

@@ -1,13 +1,22 @@
-import { castShadow, casingShapes, doorShape, effectLines, figureShape, itemShape, propShape, type Capsule } from '../src/render/shapes.ts';
+import { boneColour, casingShapes, doorShape, effectLines, enemies, faded, figureShape, hitStar, itemShape, LABEL_OFFSET, muzzleFlash, propShape, skeletonShape, STRAINED_COLOUR, WANTED_COLOUR, type Capsule } from '../src/render/shapes.ts';
 import type { Point } from '../src/sim/ragdoll.ts';
 import type { Simulation } from '../src/sim/simulation.ts';
+import type { Stickman } from '../src/sim/stickman.ts';
 
 const SCALE = 110;
 const CELL = { width: 260, height: 260 };
 
+const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
+
 // Collects moments of a playtest and lays them out as one SVG contact sheet.
 export class Filmstrip {
   private readonly cells: string[] = [];
+  private readonly skeletons: boolean;
+
+  // with skeletons it also draws the bones, the pose they are after and the angle of every joint
+  constructor({ skeletons = false } = {}) {
+    this.skeletons = skeletons;
+  }
 
   add(sim: Simulation, label: string): void {
     const cx = sim.stickman.ragdoll.centre().x;
@@ -15,14 +24,28 @@ export class Filmstrip {
     const Y = (y: number): string => (CELL.height - 20 - y * SCALE).toFixed(1);
     const line = ({ from, to, radius }: Capsule, colour: string): string =>
       `<path d="M${X(from.x)} ${Y(from.y)}L${X(to.x)} ${Y(to.y)}" stroke="${colour}" stroke-width="${(radius * 2 * SCALE).toFixed(1)}"/>`;
+    const skin = (colour: number): string => css(this.skeletons ? faded(colour) : colour);
+    const thin = ([from, to]: [Point, Point], colour: number, width: number, dash = ''): string =>
+      `<path d="M${X(from.x)} ${Y(from.y)}L${X(to.x)} ${Y(to.y)}" stroke="${css(colour)}" stroke-width="${width}" stroke-dasharray="${dash}"/>`;
+    const skeleton = (figure: Stickman): string => {
+      const { bones, wanted, joints } = skeletonShape(figure);
+      return [
+        ...wanted.map(line => thin(line, WANTED_COLOUR, 1, '3 3')), ...bones.map(({ name, line }) => thin(line, boneColour(name), 1.6)),
+        ...joints.map(({ name, at, degrees, strained }) => `<circle cx="${X(at.x)}" cy="${Y(at.y)}" r="2.2" fill="${css(strained ? STRAINED_COLOUR : boneColour(name))}"/>
+          <text x="${X(at.x + LABEL_OFFSET[name].x)}" y="${Y(at.y + LABEL_OFFSET[name].y)}" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="${strained ? 'bold' : 'normal'}" fill="${css(strained ? STRAINED_COLOUR : boneColour(name))}">${degrees.toFixed(0)}</text>`),
+      ].join('');
+    };
     const figure = figureShape(sim.stickman.ragdoll);
     const polygon = (points: Point[], fill: string): string =>
       `<path d="M${points.map(p => `${X(p.x)} ${Y(p.y)}`).join('L')}Z" fill="${fill}" stroke="#000"/>`;
     const props = sim.props.map(propShape).map(({ outline, centre, radius }) => outline ? polygon(outline, '#fff')
       : `<circle cx="${X(centre.x)}" cy="${Y(centre.y)}" r="${radius * SCALE}" fill="#fff" stroke="#000"/>`);
     const scenery = [...sim.doors.map(d => polygon(doorShape(d), '#fff')), ...props, ...[...sim.items.flatMap(itemShape), ...casingShapes(sim)].map(p => polygon(p, '#000'))];
-    this.cells.push(`<g stroke-linecap="round">${figure.map(c => line(castShadow(c), '#bbb')).join('')}${scenery.join('')}
-      ${figure.map(c => line(c, '#000')).join('')}
+    this.cells.push(`<g stroke-linecap="round">${scenery.join('')}
+      ${enemies(sim).flatMap(({ figure: f, colour }) => figureShape(f.ragdoll).map(c => line(c, skin(colour)))).join('')}
+      ${figure.map(c => line(c, skin(0))).join('')}
+      ${this.skeletons ? [sim.stickman, ...sim.crew.map(({ figure: f }) => f)].map(skeleton).join('') : ''}
+      ${sim.events.flatMap(e => [...hitStar(e, 0.3), ...muzzleFlash(e, 0.1)]).map(p => polygon(p, '#fe0')).join('')}
       ${sim.events.flatMap(e => effectLines(e, 0.3)).map(([from, to]) => line({ from, to, radius: 0.01 }, '#000')).join('')}</g><path d="M0 ${Y(0)}H${CELL.width}" stroke="#000" stroke-width="2"/>
       ${[-1, 0, 1].map(d => `<path d="M${X(Math.round(cx) + d)} ${Y(0)}v8" stroke="#c00"/>`).join('')}
       <text x="6" y="16" font-family="monospace" font-size="12" fill="#c00">${label}</text>`);

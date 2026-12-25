@@ -1,0 +1,99 @@
+import { ATTACKS, AXE_KICK, BACKFIST, CHEST_KICK, DOUBLE_PALM, FACE_KICK, FLASH_KICK, HOOK_KICK, LIGHT_KICKS, ONE_INCH_PUNCH, SHIN_KICK, SIDE_KICK, SPINNING_BACKFIST, STOMACH_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, STANDING_KICKS, type AttackKind, type Blow, type Move } from './attacks.ts';
+import { pose, type Pose } from './poses.ts';
+
+// Keys that belong together when they land on somebody close. Every blow but the last rocks him on the spot, the last one throws him.
+// No combo may begin with all of another, or that one could never be finished, unless both are one key over and over: the first blow settles which.
+// Several with the same keys take turns.
+export interface Combo { name: string; keys: AttackKind[]; moves: Move[] }
+
+// near arm punches, the other hand stays by the chin. all our own
+const COCKED = pose(-8, -14, [22, -10, 88], [-22, -18, 82], [-24, 122], [14, 150]);
+const quick = (strike: Pose, lunge: number, windUp = COCKED): Move =>
+  ({ drawings: { windUp: [windUp], strike: [strike], recover: [COCKED] }, seconds: { windUp: 0.05, strike: 0.12, recover: 0.08 }, lunge });
+const JAB = quick(pose(-9, -12, [22, -8, 88], [-24, -16, 80], [88, 92], [12, 148]), 1.2);
+const CROSS = quick(pose(-20, -14, [32, -8, 88], [-36, -28, 62], [90, 95], [-20, 140]), 1.5);
+const CHAIN = quick(pose(-6, -8, [20, -8, 88], [-20, -14, 82], [82, 92], [40, 120]), 1);
+const HOOK = quick(pose(-10, -4, [24, -12, 88], [-26, -14, 78], [74, 130], [14, 150]), 1.3);
+const BODY_HOOK = quick(pose(-27, -22, [42, -20, 88], [-26, -42, 66], [60, 84], [16, 150]), 1.3);
+const SHORT_UPPERCUT: Move = { ...quick(pose(-3, 4, [20, -4, 88], [-22, -14, 80], [66, 152], [10, 146]), 1.3, pose(-20, -18, [34, -26, 88], [-16, -44, 76], [4, 70], [14, 150])), close: 0.3 };
+
+// whole body behind it, but the next one is already on its way
+const heavy = (windUp: Pose, strike: Pose): Move => ({ drawings: { windUp: [windUp], strike: [strike], recover: [COCKED] }, seconds: { windUp: 0.1, strike: 0.15, recover: 0.1 }, lunge: 1.8 });
+const LIVER = heavy(pose(-24, -20, [48, -32, 90], [-10, -58, 64], [-48, 50], [22, 150]), pose(-30, -18, [54, -18, 88], [-36, -52, 54], [58, 90], [-40, 110]));
+const HAYMAKER = heavy(pose(4, -10, [18, -12, 88], [-20, -26, 82], [-66, 40], [26, 148]), pose(-20, -4, [44, -8, 88], [-42, -36, 54], [86, 116], [-60, 60]));
+
+const winding = { windUp: 0.13, strike: 0.2, recover: 0.16 };
+const OVERHAND: Move = {
+  drawings: { windUp: [pose(12, 2, [12, -12, 88], [-20, -26, 84], [168, 226], [28, 146])], strike: [pose(-29, -18, [50, -10, 88], [-46, -42, 48], [92, 84], [-56, 50])], recover: [] },
+  seconds: winding, lunge: 2.4,
+};
+// out of the knees and all the way through
+const UPPERCUT: Move = {
+  drawings: {
+    windUp: [pose(-32, -26, [54, -38, 90], [-8, -66, 60], [-24, 56], [20, 150])],
+    strike: [pose(-8, 4, [30, -12, 88], [-24, -36, 70], [82, 146], [-10, 110]), pose(8, 20, [18, 0, 84], [-24, -30, 58], [138, 174], [-36, 16])], recover: [],
+  },
+  seconds: winding, lunge: 2.4,
+};
+const BIG_HOOK: Move = {
+  drawings: { windUp: [pose(4, -18, [16, -14, 88], [-20, -30, 82], [-58, 60], [22, 150])], strike: [pose(-17, 2, [50, -6, 88], [-46, -42, 46], [82, 122], [-78, 30])], recover: [] },
+  seconds: winding, lunge: 2.4,
+};
+
+// the knee comes up before the foot goes out
+const chambered = (move: Move, windUp: number, strike: number): Move => ({ ...move, seconds: { windUp, strike, recover: 0.12 } });
+const [THRUST, SNAP, STOMACH] = LIGHT_KICKS.map(move => chambered(move, 0.11, 0.14)) as [Move, Move, Move];
+const [ROUNDHOUSE, HEAD_KICK] = STANDING_KICKS.map(move => chambered(move, 0.15, 0.24)) as [Move, Move];
+
+// Muay Thai: the elbow across, then both hands behind his neck and the knee up into him
+const ELBOW: Move = { ...heavy(pose(2, -8, [22, -14, 88], [-20, -30, 82], [-30, 110], [26, 148]), pose(-24, -6, [44, -10, 88], [-40, -38, 54], [92, 196], [-30, 90])), joint: 'nearUpperArm', close: 0.3 };
+const KNEE: Move = {
+  drawings: {
+    windUp: [pose(-16, -12, [-26, -60, 40], [18, 0, 88], [84, 100], [78, 96])],
+    strike: [pose(16, -20, [100, -10, 50], [-14, -18, 84], [58, 40], [52, 36])], recover: [],
+  },
+  seconds: { windUp: 0.13, strike: 0.2, recover: 0.14 }, joint: 'nearThigh', close: 0.55, pulls: 2,
+};
+// drunken: he sways out of the way, trips over his own feet, and there is always a cup in his hand
+const TIPSY = quick(pose(-22, 14, [44, -6, 88], [-14, -46, 76], [78, 104], [-60, -96]), 1.6, pose(20, 24, [14, -16, 88], [-6, -34, 84], [-20, 128], [70, 150]));
+const [STUMBLE, REEL] = [[84, 78, 26], [112, 108, 38]].map(([thigh, shin, back]): Move => ({
+  drawings: { windUp: [pose(-18, 20, [70, -46, 60], [4, -16, 86], [96, 130], [-70, -30])], strike: [pose(back!, 26, [thigh!, shin!, shin! + 56], [-14, -24, 80], [70, 128], [-80, -110])], recover: [] },
+  seconds: { windUp: 0.13, strike: 0.2, recover: 0.12 },
+})) as [Move, Move];
+
+const KEYS: Record<string, AttackKind> = { p: 'lightPunch', P: 'heavyPunch', k: 'lightKick', K: 'heavyKick' };
+const combo = (name: string, keys: string, ...moves: Move[]): Combo => ({ name, keys: [...keys].map(key => KEYS[key]!), moves });
+
+export const COMBOS: Combo[] = [
+  combo('Speed bag', 'ppppp', JAB, CROSS, HOOK, CROSS, OVERHAND),
+  combo('Speed bag', 'ppppp', JAB, JAB, BODY_HOOK, SHORT_UPPERCUT, BIG_HOOK),
+  combo('Speed bag', 'ppppp', JAB, CROSS, BODY_HOOK, HOOK, UPPERCUT),
+  combo('Speed bag', 'ppppp', HOOK, BODY_HOOK, SHORT_UPPERCUT, HOOK, OVERHAND),
+  // straight down the middle, one fist rolling over the other
+  combo('Speed bag', 'ppppp', CHAIN, CHAIN, BACKFIST, CHAIN, ONE_INCH_PUNCH),
+  combo('Lights out', 'ppP', JAB, CROSS, OVERHAND),
+  combo('Lights out', 'ppP', JAB, BACKFIST, ONE_INCH_PUNCH),
+  combo('Door knocker', 'ppK', JAB, CROSS, HEAD_KICK),
+  combo('Door knocker', 'ppK', JAB, BACKFIST, SIDE_KICK),
+  combo('Demolition', 'PPP', LIVER, HAYMAKER, UPPERCUT),
+  combo('Demolition', 'PPP', HAYMAKER, LIVER, DOUBLE_PALM),
+  combo('Wrecking ball', 'PPK', HAYMAKER, LIVER, SPINNING_BACK_KICK),
+  combo('Sandwich', 'PkP', HAYMAKER, STOMACH, UPPERCUT),
+  combo('Knock knock', 'kkk', STOMACH_KICK, STOMACH_KICK, { ...FACE_KICK, seconds: { windUp: 0.15, strike: 0.2, recover: 0.16 } }),
+  // a little higher every time, until there is nowhere left to go
+  combo('Stairway to heaven', 'kkkkk', ...[SHIN_KICK, STOMACH_KICK, CHEST_KICK, FACE_KICK].map(move => chambered(move, 0.08, 0.16)), FLASH_KICK),
+  combo('Clinch', 'PKP', ELBOW, KNEE, SPINNING_BACKFIST),
+  combo('Clinch', 'PKP', ELBOW, KNEE, UPPERCUT),
+  combo('Tornado', 'KKK', ...[ROUNDHOUSE, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK].map(move => chambered(move, 0.14, 0.22))),
+  combo('Tornado', 'KKK', ...[SIDE_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK].map(move => chambered(move, 0.14, 0.22))),
+  combo('Drunken master', 'pkk', TIPSY, STUMBLE, REEL),
+  combo('Staircase', 'kkK', STOMACH, THRUST, AXE_KICK),
+  combo('Staircase', 'kkK', STOMACH, THRUST, HOOK_KICK),
+  combo('Switchblade', 'pkpK', JAB, STOMACH, HOOK, ROUNDHOUSE),
+  combo('Up and down', 'pPkK', JAB, LIVER, SNAP, SPINNING_HEEL_KICK),
+  combo('Up and down', 'pPkK', JAB, LIVER, SNAP, SPINNING_HOOK_KICK),
+];
+
+// keeps him where the next one can find him
+export const chainedBlow = (kind: AttackKind): Blow => ({ ...ATTACKS[kind].blow, launch: [0.3, 0], rocks: true });
+export const finishingBlow = (kind: AttackKind): Blow => ATTACKS[kind].limb === 'leg' ? { damage: 28, launch: [7, 3.6], spin: 5, knockdown: true } : { damage: 26, launch: [5.6, 3.8], spin: 6, knockdown: true };

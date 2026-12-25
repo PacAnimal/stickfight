@@ -45,8 +45,8 @@ describe.each(SIDES)('going %s', (key, sign) => {
     it('puts each foot well in front of the other in turn', () => {
       const strides = frames.map(f => (Math.abs(lead(f)) > 0.6 ? Math.sign(lead(f)) : 0)).filter(side => side !== 0);
       const turns = strides.filter((side, i) => side !== strides[i - 1]);
-      expect(turns.length).toBeGreaterThanOrEqual(6);
-      expect(turns.length).toBeLessThanOrEqual(8);
+      expect(turns.length).toBeGreaterThanOrEqual(9);
+      expect(turns.length).toBeLessThanOrEqual(12);
     });
 
     it('swings the back foot through without catching on the floor', () => {
@@ -95,7 +95,7 @@ describe.each(SIDES)('going %s', (key, sign) => {
 });
 
 it('is mirrored exactly when going left', () => {
-  const script = (key: string): string => `${key} 1, up, wait 1, punch, wait 0.5, flyingKick, wait 1`;
+  const script = (key: string): string => `${key} 1, up, wait 1, lightPunch, wait 0.5, heavyKick, wait 1`;
   const right = alone(), left = alone();
   // start both from the same turned figure
   right.play(`left 0.05, wait 2, ${script('right')}`);
@@ -169,14 +169,6 @@ describe('ducking', () => {
     player.wait(1.5);
     expectStanding(player.now);
   });
-
-  it('does not walk', () => {
-    const player = alone();
-    player.hold('down', 1);
-    const { x } = player.now.centre;
-    player.hold(['down', 'right'], 1);
-    expect(Math.abs(player.now.centre.x - x)).toBeLessThan(0.2);
-  });
 });
 
 it('shoves crates out of the way', () => {
@@ -186,4 +178,49 @@ it('shoves crates out of the way', () => {
   player.tap('run');
   player.hold('right', 4);
   expect(crate.body.getPosition().x).toBeGreaterThan(before + 0.2);
+});
+
+describe.each(SIDES)('crouch walking %s', (key, sign) => {
+  it('creeps along low, stepping with both feet', () => {
+    const player = alone();
+    player.hold('down', 0.6);
+    const frames = player.hold(['down', key], 3);
+    expectIntact(frames);
+    expect(player.now.action).toBe('crawl');
+    expect(sign * player.now.centre.x).toBeGreaterThan(1.8);
+    expect(highest(frames, f => f.headTop)).toBeLessThan(1.45);
+    const lead = frames.map(f => Math.sign(sign * (f.joints.nearFoot.start.x - f.joints.farFoot.start.x)));
+    expect(lead.filter((side, i) => side !== lead[i - 1]).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('stops where he is and stands up again', () => {
+    const player = alone();
+    player.hold(['down', key], 2);
+    player.hold('down', 0.6);
+    expect(player.now.action).toBe('duck');
+    player.wait(1.5);
+    expectStanding(player.now);
+  });
+});
+
+it('turns by way of a pose that looks the same from both sides', () => {
+  const player = alone();
+  player.play('right 0.05, wait 0.5');
+  const frames = player.hold('left', 0.5);
+  const flip = frames.findIndex(f => f.facing === -1);
+  expect(frames[flip]!.time - frames[0]!.time).toBeGreaterThan(0.05);
+  const [before, after] = [frames[flip - 1]!, frames[flip]!];
+  const jump = (bone: 'head' | 'nearFoot' | 'farFoot' | 'nearForearm'): number => Math.abs(after.joints[bone].end.x - before.joints[bone].end.x);
+  expect(jump('head')).toBeLessThan(0.12);
+  expect(Math.min(jump('nearFoot'), Math.abs(after.joints.nearFoot.end.x - before.joints.farFoot.end.x))).toBeLessThan(0.3);
+});
+
+it('stops dead when he ducks out of a walk', () => {
+  for (const seconds of [0.8, 0.9, 1, 1.1]) {
+    const player = alone();
+    player.hold('right', seconds);
+    const { x } = player.now.centre;
+    player.hold('down', 0.8);
+    expect(player.now.centre.x - x).toBeLessThan(0.3);
+  }
 });

@@ -1,8 +1,12 @@
+import type { AttackKind, Spot } from '../sim/attacks.ts';
 import type { Material, SimEvent } from '../sim/events.ts';
+import type { ItemKind } from '../sim/items.ts';
 
 export const SOUNDS = [
-  'stepFloor1', 'stepFloor2', 'stepWood', 'jump', 'land', 'punchSwing', 'kickSwing', 'punchHit1', 'punchHit2', 'kickHit',
-  'swordSwing', 'swordHit', 'swordPickup', 'gunPickup', 'weaponDrop', 'gunshot', 'casing', 'bulletImpact', 'doorOpen', 'doorShut', 'crate', 'ball',
+  'stepFloor1', 'stepFloor2', 'stepWood', 'leap', 'land', 'skid', 'punchSwing', 'kickSwing', 'spinSwing',
+  'punchHit1', 'punchHit2', 'jabHit', 'kickHit', 'bodyHit', 'headHit', 'finisher', 'haymaker', 'groinHit', 'groinCry', 'bodyFall',
+  'swordSwing', 'swordSlice', 'swordCut', 'swordPickup', 'swordDraw', 'gunPickup', 'rifleRack', 'shotgunPump', 'weaponDrop', 'pistolWhip',
+  'pistolShot', 'shotgunShot', 'rifleShot', 'casing', 'bulletImpact', 'ricochet', 'bulletFlesh', 'doorOpen', 'doorShut', 'doorKick', 'crate', 'ball',
 ] as const;
 export type SoundName = (typeof SOUNDS)[number];
 
@@ -27,28 +31,55 @@ const THUDS: Record<Material, (strength: number) => Cue> = {
   leather: s => cue('punchHit1', 0.4 * force(s, 5), 2, -5),
   rubber: s => cue('ball', 0.8 * force(s, 5), 1),
   steel: s => cue('weaponDrop', 0.6 * force(s, 4), 1.5),
+  flesh: s => cue('bodyFall', 0.9 * force(s, 6), 2),
   brass: s => cue('casing', 0.45 * force(s, 4), 3, 2),
 };
+
+const SWINGS: Record<AttackKind, Cue> = {
+  lightPunch: cue('punchSwing', 0.4, 2), heavyPunch: cue('punchSwing', 0.5, 1.5, -3), lightKick: cue('kickSwing', 0.5, 1.5), heavyKick: cue('kickSwing', 0.6, 1.5, -3),
+};
+const HITS: Record<AttackKind, Cue> = {
+  lightPunch: cue(['jabHit', 'punchHit1', 'punchHit2'], 0.7, 2), heavyPunch: cue(['punchHit2', 'bodyHit'], 0.9, 1.5, -2), lightKick: cue(['kickHit', 'jabHit'], 0.75, 1.5, -1), heavyKick: cue(['kickHit', 'bodyHit'], 0.95, 1.5, -2),
+};
+
+const SHOTS: Record<Exclude<ItemKind, 'sword'>, Cue> = { gun: cue('pistolShot', 0.8, 0.8), shotgun: cue('shotgunShot', 1, 0.8), rifle: cue('rifleShot', 0.7, 0.8) };
+const PICKUPS: Record<ItemKind, Cue> = { sword: cue(['swordDraw', 'swordPickup'], 0.6, 1), gun: cue('gunPickup', 0.6, 1), shotgun: cue('shotgunPump', 0.6, 1), rifle: cue('rifleRack', 0.6, 1) };
+
+function hitCue({ attack, weapon, thrown, combo, spot }: SimEvent & { kind: 'hit' }): Cue {
+  if (weapon === 'sword') return cue('swordCut', thrown ? 0.95 : 0.7, 2, thrown ? -3 : 0);
+  if (weapon) return cue('pistolWhip', 0.9, 1.5, weapon === 'gun' ? 0 : -3);
+  if (spot === 'groin') return cue('groinHit', 0.95, 1);
+  if (thrown) return combo ? cue('haymaker', 1, 0.8) : cue('finisher', 0.85, 1, 1);
+  return spot === 'head' ? cue('headHit', 0.9, 1.5) : HITS[attack];
+}
+
+function impactCue(material: Material, spot?: Spot): Cue {
+  if (material === 'flesh') return cue(spot === 'head' ? 'headHit' : 'bulletFlesh', spot === 'head' ? 0.9 : 0.7, 2, spot === 'groin' ? 4 : 0);
+  return material === 'wood' ? cue('crate', 0.6, 2, 4) : cue(['bulletImpact', 'ricochet'], 0.5, 3);
+}
 
 export function cueFor(event: SimEvent): Cue | null {
   const { strength } = event;
   switch (event.kind) {
     case 'step': return cue(event.material === 'wood' ? 'stepWood' : ['stepFloor1', 'stepFloor2'], 0.18 + 0.3 * force(strength, 5), 2);
-    case 'jump': return cue('jump', 0.35, 2);
+    case 'skid': return cue('skid', 0.6 * force(strength, 5), 2);
+    case 'jump': return cue('leap', 0.4, 2);
     case 'land': return cue(event.material === 'wood' ? 'stepWood' : 'land', 0.7 * force(strength, 5), 1.5, event.material === 'wood' ? -4 : 0);
     case 'swing':
-      if (event.weapon === 'sword') return cue('swordSwing', 0.5, 2);
-      return event.attack === 'punch' ? cue('punchSwing', 0.4, 2) : event.attack === 'uppercut' ? cue('punchSwing', 0.5, 1.5, -3)
-        : cue('kickSwing', 0.6, 1.5, event.attack === 'flyingKick' ? -3 : 0);
-    case 'hit':
-      if (event.weapon === 'sword') return cue('swordHit', 0.6, 2);
-      if (event.attack === 'punch') return cue(['punchHit1', 'punchHit2'], 0.8, 2);
-      return event.attack === 'uppercut' ? cue('punchHit2', 0.9, 1.5, -3) : cue('kickHit', 1, 1.5, event.attack === 'flyingKick' ? -3 : 0);
-    case 'shot': return cue('gunshot', 0.8, 0.8);
-    case 'impact': return event.material === 'wood' ? cue('crate', 0.6, 2, 4) : cue('bulletImpact', 0.5, 3);
+      if (event.weapon === 'sword') return cue(['swordSwing', 'swordSlice'], 0.5, 2, event.round ? -3 : 0);
+      return event.round ? cue('spinSwing', 0.6, 1.5) : SWINGS[event.attack];
+    case 'hit': return hitCue(event);
+    // it takes him a moment to feel it
+    case 'cry': return cue('groinCry', 0.8, 2);
+    case 'sever': return cue('swordSlice', 1, 1.5, -5);
+    case 'bleed': return null;
+    case 'stab': return event.out ? cue('swordSlice', 0.6, 2, -7) : cue('bulletFlesh', 1, 1.5, -5);
+    case 'rack': return cue('shotgunPump', 0.7, 0.8);
+    case 'shot': return SHOTS[event.weapon as Exclude<ItemKind, 'sword'>];
+    case 'impact': return impactCue(event.material, event.spot);
     case 'thud': return THUDS[event.material](strength);
-    case 'door': return cue(event.open ? 'doorOpen' : 'doorShut', 0.7, 1.5);
-    case 'pickup': return cue(event.item === 'sword' ? 'swordPickup' : 'gunPickup', 0.6, 1);
+    case 'door': return event.kicked ? cue('doorKick', 1, 1.5) : cue(event.open ? 'doorOpen' : 'doorShut', 0.7, 1.5);
+    case 'pickup': return PICKUPS[event.item];
     // it is heard when it reaches the floor
     case 'drop': return null;
   }

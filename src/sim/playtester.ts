@@ -18,13 +18,15 @@ export interface Frame {
   grounded: boolean;
   holding: string | null;
   running: boolean;
+  health: number;
+  enemy: { action: Action; health: number; centre: Point; headTop: number } | null;
   centre: Point;
   velocity: Point;
   headTop: number;
   lowestFoot: number;
   joints: Record<BoneName, { start: Point; end: Point }>;
   // actual bone angles, degrees facing right, comparable with target
-  pose: Pose;
+  pose: Required<Pose>;
   target: Pose;
   // worst gap between two bones that should meet, metres
   jointGap: number;
@@ -90,21 +92,21 @@ export class Playtester {
 }
 
 export function capture(sim: Simulation): Frame {
-  const { stickman } = sim;
+  const { stickman, enemy } = sim;
   const { ragdoll } = stickman;
   const joints = {} as Frame['joints'];
-  const pose = {} as Pose;
   let jointGap = 0;
   for (const name of BONE_NAMES) {
     joints[name] = { start: { ...point(ragdoll.end(name, 'start')) }, end: { ...point(ragdoll.end(name, 'end')) } };
-    pose[name] = wrapDegrees(ragdoll.facing * ragdoll.bodies[name].getAngle() * 180 / Math.PI);
     jointGap = Math.max(jointGap, ragdoll.gap(name));
   }
   return {
     time: sim.time, action: stickman.action, attack: stickman.attack?.kind ?? null, attackPhase: stickman.attack?.phase ?? null, facing: ragdoll.facing, grounded: stickman.grounded, holding: stickman.holding?.kind ?? null, running: stickman.running,
+    health: stickman.health,
+    enemy: enemy && { action: enemy.action, health: enemy.health, centre: enemy.ragdoll.centre(), headTop: enemy.ragdoll.end('head', 'end').y },
     centre: ragdoll.centre(), velocity: ragdoll.velocity(),
     headTop: joints.head.end.y, lowestFoot: Math.min(...[joints.nearFoot, joints.farFoot].flatMap(f => [f.start.y, f.end.y])),
-    joints, pose, target: stickman.target, jointGap, events: sim.events,
+    joints, pose: ragdoll.pose(), target: stickman.target, jointGap, events: sim.events,
   };
 }
 

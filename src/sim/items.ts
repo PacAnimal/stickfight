@@ -1,11 +1,28 @@
 import { Box, RevoluteJoint, Vec2, type Body, type World } from 'planck';
-import type { AttackKind } from './attacks.ts';
+import { GUN_MOVES, RIFLE_MOVES, SHOTGUN_MOVES, SWORD_MOVES, type AttackKind, type Move } from './attacks.ts';
 import { madeOf } from './events.ts';
-import { FIGURE_GROUP, GROUND_CATEGORY, insideSomething, type Point, type Ragdoll } from './ragdoll.ts';
+import type { Arm } from './poses.ts';
+import { FIGURE_CATEGORY, FIGURE_GROUP, GROUND_CATEGORY, LITTER_CATEGORY, TANGLED_GAP, insideSomething, type Point, type Ragdoll } from './ragdoll.ts';
 import { SKELETON } from './skeleton.ts';
 
-export type ItemKind = 'sword' | 'gun';
-type Arm = [upper: number, fore: number];
+export type ItemKind = 'sword' | 'gun' | 'shotgun' | 'rifle';
+
+export interface Firearm {
+  // the front end of the barrel, seen from the middle of the gun
+  muzzle: Point;
+  pellets: number;
+  // degrees to either side
+  spread: number;
+  // share of an ordinary bullet each of them does
+  power: number;
+  // fewest and most rounds it is found with
+  load: [number, number];
+  // seconds between shots for as long as he holds the trigger, if it does that
+  auto?: number;
+  recoil: number;
+  // where the other hand holds it, if it takes two
+  fore?: number;
+}
 
 interface ItemSpec {
   length: number;
@@ -16,51 +33,93 @@ interface ItemSpec {
   // item direction relative to the forearm, degrees
   angle: number;
   carry: Arm;
+  // out of the way of his own leg
+  kicking: Arm;
   // attacks where the weapon does the work
-  moves: Partial<Record<AttackKind, { windUp: Arm; strike: Arm }>>;
+  moves: Partial<Record<AttackKind, Move[]>>;
+  fires?: Firearm;
 }
 
 export const ITEMS: Record<ItemKind, ItemSpec> = {
-  sword: {
-    length: 1, height: 0.05, density: 20, grip: 0.42, angle: -60, carry: [-15, 80],
-    moves: { punch: { windUp: [120, 170], strike: [85, 65] }, uppercut: { windUp: [-30, 10], strike: [120, 150] } },
-  },
+  sword: { length: 1, height: 0.05, density: 20, grip: 0.42, angle: -60, carry: [-15, 80], kicking: [-55, -70], moves: SWORD_MOVES },
+  // how it is carried
   gun: {
-    length: 0.32, height: 0.16, density: 18, grip: 0.1, angle: -90, carry: [-20, 60],
-    moves: { punch: { windUp: [90, 90], strike: [90, 90] }, uppercut: { windUp: [135, 135], strike: [135, 135] } },
+    length: 0.32, height: 0.16, density: 18, grip: 0.1, angle: -90, carry: [16, 48], kicking: [-45, -15], moves: GUN_MOVES,
+    fires: { muzzle: { x: 0.16, y: 0.045 }, pellets: 1, spread: 0, power: 1, load: [12, 21], recoil: 0.5 },
+  },
+  // carried across him, barrel down
+  shotgun: {
+    length: 0.86, height: 0.1, density: 22, grip: 0.17, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SHOTGUN_MOVES,
+    fires: { muzzle: { x: 0.43, y: 0.025 }, pellets: 8, spread: 5, power: 0.4, load: [5, 8], recoil: 2.2, fore: 0.14 },
+  },
+  rifle: {
+    length: 0.9, height: 0.12, density: 20, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: RIFLE_MOVES,
+    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 0.7, load: [20, 30], auto: 0.085, recoil: 0.7, fore: 0.14 },
   },
 };
 
+export const isGun = (kind: ItemKind | null | undefined): boolean => !!kind && ITEMS[kind].fires !== undefined;
+
 const WRIST_TORQUE = 300;
+const BREECH = 0.3;
+// radians a step
+const LEVELLING = 0.05;
+// how close to the blade is cut, metres
+const EDGE = 0.12;
+// an empty gun is no use to anybody
+const SPENT_SECONDS = 4;
+const FADING_SECONDS = 1;
 
 // Something that lies around until picked up. Points along +x when facing right and is mirrored when facing left.
 export class Item {
   readonly kind: ItemKind;
   readonly body: Body;
   facing: 1 | -1 = 1;
+  // relative to the forearm, when a move holds it some other way
+  wrist: number | null = null;
+  // left in it
+  rounds: number;
+  // who threw it, for as long as it flies
+  thrower: Ragdoll | null = null;
+  private spentTime = 0;
   private grip: RevoluteJoint | null = null;
+  private holder: Ragdoll | null = null;
+  // the hand it is in has been cut off
+  private orphaned = false;
   private readonly world: World;
 
-  constructor(world: World, kind: ItemKind, x: number) {
+  // luck from 0 to 1 decides how full it is
+  constructor(world: World, kind: ItemKind, x: number, luck = 0.5) {
     this.world = world;
     this.kind = kind;
-    const { length, height, density } = ITEMS[kind];
+    const { length, height, density, fires } = ITEMS[kind], [fewest, most] = fires?.load ?? [Infinity, Infinity];
+    this.rounds = fires ? fewest + Math.floor(luck * (most - fewest + 1)) : Infinity;
     this.body = world.createBody({ type: 'dynamic', position: new Vec2(x, height / 2 + 0.01), bullet: true, angularDamping: 0.5 });
     madeOf(this.body, 'steel');
-    // sharing the figure's group keeps items from tripping him
-    this.body.createFixture(new Box(length / 2, height / 2), { density, friction: 0.7, filterGroupIndex: FIGURE_GROUP });
+    this.body.createFixture(new Box(length / 2, height / 2), { density, friction: 0.7 });
+    this.lieAround();
   }
 
   get held(): boolean {
-    return this.grip !== null;
+    return this.grip !== null && !this.orphaned;
+  }
+
+  get spent(): boolean {
+    return this.rounds === 0;
+  }
+
+  // 0 is all there, 1 is gone
+  get fading(): number {
+    return Math.max(0, Math.min(1, 1 + (this.spentTime - SPENT_SECONDS) / FADING_SECONDS));
   }
 
   // also re-grips after the figure turns
-  attach(ragdoll: Ragdoll): void {
+  attach(ragdoll: Ragdoll, facing = ragdoll.facing): void {
     const lying = Math.atan(Math.tan(this.body.getAngle()));
     const angle = this.held ? -this.body.getAngle() : lying;
     this.detach();
-    this.facing = ragdoll.facing;
+    this.facing = facing;
+    this.holder = ragdoll;
     const forearm = ragdoll.bodies.nearForearm;
     const hand = ragdoll.end('nearForearm', 'end');
     const reach = this.facing * ITEMS[this.kind].grip;
@@ -77,17 +136,39 @@ export class Item {
   }
 
   // the wrist turns the item to its angle in the hand
-  step(): void {
-    if (!this.grip) return;
+  step(dt: number): void {
+    if (this.spent && !this.held) this.spentTime += dt;
+    if (!this.grip || this.orphaned) return;
     // gripping or turning may have swung it into something, where it stays intangible
-    if (this.body.getFixtureList()!.getFilterMaskBits() === 0 && !insideSomething(this.world, this.body)) this.collideWith(0xffff & ~GROUND_CATEGORY);
-    const wanted = this.facing * ITEMS[this.kind].angle * Math.PI / 180;
-    this.grip.setMotorSpeed(Math.max(-25, Math.min(25, (wanted - this.grip.getJointAngle()) * 25)));
+    const is = this.body.getFixtureList()!.getFilterMaskBits(), mask = 0xffff & ~GROUND_CATEGORY & ~LITTER_CATEGORY & ~FIGURE_CATEGORY;
+    // wedged across a door frame it would pull his arm off
+    if (this.holder!.gap('nearForearm') > TANGLED_GAP) this.collideWith(0);
+    else if ((mask & ~is) === 0 || !insideSomething(this.world, this.body)) this.collideWith(mask);
+    this.grip.setMotorSpeed(Math.max(-25, Math.min(25, (this.turned() - this.grip.getJointAngle()) * 25)));
+  }
+
+  // where the wrist wants it, from the forearm
+  private turned(): number {
+    return this.facing * (this.wrist ?? ITEMS[this.kind].angle) * Math.PI / 180;
+  }
+
+  // goes with the hand, which keeps its grip on it
+  goWith({ bodies: { nearForearm } }: Ragdoll): void {
+    this.orphaned = true;
+    this.grip!.setMotorSpeed(0);
+    this.lieAround();
+    this.body.setLinearVelocity(nearForearm.getLinearVelocityFromWorldPoint(this.body.getPosition()));
+    this.body.setAngularVelocity(nearForearm.getAngularVelocity());
+  }
+
+  // before his body is taken away
+  leave(ragdoll: Ragdoll): void {
+    if (this.orphaned && this.holder === ragdoll) this.release();
   }
 
   release(): void {
     this.detach();
-    this.collideWith(0xffff);
+    this.lieAround();
     // a blade held low may poke through the floor
     const { x, y } = this.body.getPosition();
     const { length, height } = ITEMS[this.kind];
@@ -96,14 +177,29 @@ export class Item {
     if (y < extent) this.body.setTransform(new Vec2(x, extent + 0.01), angle);
   }
 
+  // end over end, and it gets there whatever the distance
+  hurl(thrower: Ragdoll, at: Point, speed: number, spin: number): void {
+    this.release();
+    const { x, y } = this.position(), dx = at.x - x, seconds = Math.max(0.05, Math.abs(dx) / speed);
+    this.thrower = thrower;
+    this.body.setLinearVelocity(new Vec2(dx / seconds, (at.y - y) / seconds - this.world.getGravity().y * seconds / 2));
+    this.body.setAngularVelocity(-Math.sign(dx) * spin);
+  }
+
   private detach(): void {
     if (this.grip) this.world.destroyJoint(this.grip);
     this.grip = null;
+    this.orphaned = false;
   }
 
-  private collideWith(maskBits: number): void {
+  // nobody trips over what lies on the floor
+  private lieAround(): void {
+    this.collideWith(0xffff & ~FIGURE_CATEGORY, LITTER_CATEGORY);
+  }
+
+  private collideWith(maskBits: number, categoryBits = 1): void {
     const fixture = this.body.getFixtureList()!;
-    if (fixture.getFilterMaskBits() !== maskBits) fixture.setFilterData({ groupIndex: FIGURE_GROUP, categoryBits: 1, maskBits });
+    if (fixture.getFilterMaskBits() !== maskBits || fixture.getFilterCategoryBits() !== categoryBits) fixture.setFilterData({ groupIndex: FIGURE_GROUP, categoryBits, maskBits });
   }
 
   // the way it points
@@ -112,12 +208,72 @@ export class Item {
     return { x: this.facing * Math.cos(angle), y: this.facing * Math.sin(angle) };
   }
 
+  // stuck fast in something: turns about the fist until it is level, and stays so
+  level(): void {
+    const reach = this.facing * ITEMS[this.kind].grip, hand = this.body.getWorldPoint(new Vec2(-reach, 0)).clone();
+    const angle = this.body.getAngle() - Math.max(-LEVELLING, Math.min(LEVELLING, this.body.getAngle()));
+    this.body.setTransform(new Vec2(hand.x + Math.cos(angle) * reach, hand.y + Math.sin(angle) * reach), angle);
+    this.body.setAngularVelocity(0);
+  }
+
+  // the tip slides along the floor instead of going through it, and past his feet if it is on its way to the other side
+  skim(): void {
+    if (!this.held) return;
+    const floor = this.holder!.floor().height;
+    const { length, grip } = ITEMS[this.kind], reach = this.facing * grip, hand = this.body.getWorldPoint(new Vec2(-reach, 0)).clone(), out = length / 2 + grip;
+    const { y } = this.direction(), above = hand.y - floor;
+    if (above <= 0 || above >= out || above + y * out >= 0) return;
+    const down = Math.asin(above / out), ahead = Math.cos(this.holder!.bodies.nearForearm.getAngle() + this.turned()) >= 0, angle = ahead ? -this.facing * down : this.facing * (down - Math.PI);
+    this.body.setTransform(new Vec2(hand.x + Math.cos(angle) * reach, hand.y + Math.sin(angle) * reach), angle);
+  }
+
+  // whether the edge is there
+  cuts({ x, y }: Point): boolean {
+    const at = this.body.getLocalPoint(new Vec2(x, y));
+    return Math.abs(at.x) < ITEMS[this.kind].length / 2 && Math.abs(at.y) < EDGE;
+  }
+
   position(): Point {
     return this.body.getPosition();
+  }
+
+  turn(angle: number): void {
+    this.body.setTransform(this.body.getPosition(), this.body.getAngle() + angle);
+  }
+
+  muzzle(): Point {
+    const { muzzle } = ITEMS[this.kind].fires!;
+    return this.body.getWorldPoint(new Vec2(this.facing * muzzle.x, muzzle.y));
+  }
+
+  // turns in the hand until the barrel points straight at it
+  aimAt(at: Point): void {
+    const reach = this.facing * ITEMS[this.kind].grip;
+    const hand = this.body.getWorldPoint(new Vec2(-reach, 0)).clone();
+    // the barrel sits above the hand, so turning moves it a little too
+    for (let i = 0; i < 4; i++) {
+      const { x, y } = this.breech(), from = this.direction(), dx = at.x - x, dy = at.y - y;
+      const angle = this.body.getAngle() + Math.atan2(from.x * dy - from.y * dx, from.x * dx + from.y * dy);
+      this.body.setTransform(new Vec2(hand.x + Math.cos(angle) * reach, hand.y + Math.sin(angle) * reach), angle);
+    }
+  }
+
+  // behind the hand on the line of the barrel, so that nobody is too close to be shot
+  breech(): Point {
+    const { x, y } = this.muzzle(), along = this.direction();
+    const back = ITEMS[this.kind].fires!.muzzle.x + BREECH;
+    return { x: x - along.x * back, y: y - along.y * back };
+  }
+
+  // where the second hand goes
+  fore(): Point | null {
+    const fore = ITEMS[this.kind].fires?.fore;
+    return fore === undefined ? null : this.body.getWorldPoint(new Vec2(this.facing * fore, -0.02));
   }
 }
 
 const DOOR_SECONDS = 0.3;
+const KICKED_DOOR_SECONDS = 0.07;
 
 // Blocks the way while shut. Swings towards the viewer.
 export class Door {
@@ -128,7 +284,8 @@ export class Door {
   open = false;
   // 0 shut, 1 fully open
   swing = 0;
-  private readonly body: Body;
+  readonly body: Body;
+  private seconds = DOOR_SECONDS;
 
   constructor(world: World, x: number) {
     this.x = x;
@@ -138,14 +295,23 @@ export class Door {
   }
 
   // refuses to shut on somebody standing in it, and says whether it moved
-  toggle(ragdoll: Ragdoll): boolean {
-    if (this.open && Object.values(ragdoll.bodies).some(b => Math.abs(b.getPosition().x - this.x) < 0.3)) return false;
-    this.open = !this.open;
-    this.body.getFixtureList()!.setSensor(this.open);
+  toggle(figures: { ragdoll: Ragdoll }[]): boolean {
+    if (this.open && figures.some(({ ragdoll }) => ragdoll.within(0.18, this.x) || ragdoll.across(this.x))) return false;
+    this.move(!this.open, DOOR_SECONDS);
     return true;
   }
 
+  kickOpen(): void {
+    this.move(true, KICKED_DOOR_SECONDS);
+  }
+
+  private move(open: boolean, seconds: number): void {
+    this.open = open;
+    this.seconds = seconds;
+    this.body.getFixtureList()!.setSensor(open);
+  }
+
   step(dt: number): void {
-    this.swing = Math.max(0, Math.min(1, this.swing + (this.open ? dt : -dt) / DOOR_SECONDS));
+    this.swing = Math.max(0, Math.min(1, this.swing + (this.open ? dt : -dt) / this.seconds));
   }
 }

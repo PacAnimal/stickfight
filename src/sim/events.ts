@@ -1,18 +1,25 @@
 import type { Body } from 'planck';
-import type { AttackKind } from './attacks.ts';
+import type { AttackKind, Spot } from './attacks.ts';
 import type { ItemKind } from './items.ts';
 import type { Point } from './ragdoll.ts';
+import type { BoneName } from './skeleton.ts';
 
-export type Material = 'concrete' | 'wood' | 'leather' | 'rubber' | 'steel' | 'brass';
+export type Material = 'concrete' | 'wood' | 'leather' | 'rubber' | 'steel' | 'brass' | 'flesh';
 
 // What just happened, for sounds and effects. Strength is the speed of the impact in m/s.
 export type SimEvent = Point & { strength: number } & (
-  | { kind: 'step' | 'land' | 'impact' | 'thud'; material: Material }
-  | { kind: 'jump' }
-  | { kind: 'swing'; attack: AttackKind; weapon: ItemKind | null }
-  | { kind: 'hit'; attack: AttackKind; weapon: ItemKind | null; material: Material }
-  | { kind: 'shot'; to: Point }
-  | { kind: 'door'; open: boolean }
+  | { kind: 'step' | 'land' | 'impact' | 'thud'; material: Material; spot?: Spot }
+  | { kind: 'jump' | 'skid' | 'cry' | 'rack' }
+  // bleed is a spurt, from a stump or, when it sprays that way in m/s, a nose
+  | { kind: 'sever'; bone: BoneName }
+  | { kind: 'bleed'; spray?: Point }
+  // a blade through somebody, and which way the blood goes
+  | { kind: 'stab'; direction: number; out: boolean }
+  | { kind: 'swing'; attack: AttackKind; weapon: ItemKind | null; round: boolean }
+  | { kind: 'hit'; attack: AttackKind; weapon: ItemKind | null; material: Material; thrown: boolean; combo?: string; spot?: Spot }
+  // others are the rest of a load of shot
+  | { kind: 'shot'; weapon: ItemKind; to: Point; others: Point[] }
+  | { kind: 'door'; open: boolean; kicked: boolean }
   | { kind: 'pickup' | 'drop'; item: ItemKind }
 );
 

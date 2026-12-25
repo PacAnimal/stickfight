@@ -1,30 +1,49 @@
 import Phaser from 'phaser';
-import { Simulation, ARENA_HALF_WIDTH, STEP, WALL_TOP } from '../sim/simulation.ts';
-import { Door } from '../sim/items.ts';
+import { Showdown } from '../sim/showdown.ts';
+import { Simulation, STEP, WALL_TOP } from '../sim/simulation.ts';
+import { Door, isGun } from '../sim/items.ts';
 import type { SimEvent } from '../sim/events.ts';
-import { NO_INPUT, type Control } from '../sim/stickman.ts';
+import { MAX_HEALTH, NO_INPUT, type Control } from '../sim/stickman.ts';
 import type { Point } from '../sim/ragdoll.ts';
 import { cueFor, SOUNDS } from './sounds.ts';
-import { castShadow, casingShapes, doorShape, EFFECT_SECONDS, effectLines, figureShape, itemShape, propShape, type Capsule } from './shapes.ts';
+import { BLOOD_SECONDS, bloodSpecks, boneColour, casingShapes, doorShape, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, figureShape, hitStar, itemShape, LABEL_OFFSET, muzzleFlash, propShape, skeletonShape, STRAINED_COLOUR, WANTED_COLOUR, type Capsule } from './shapes.ts';
 
 const PIXELS_PER_METRE = 100;
 const VIEW_HEIGHT_METRES = 6;
 const GROUND_FROM_BOTTOM_METRES = 0.85;
 // a stalled tab resumes where it left off instead of fast-forwarding
 const MAX_CATCH_UP_SECONDS = 0.1;
+// behind the door
+const ENEMY_X = -4.7;
+// the world holds its breath when a blow throws somebody
+const HIT_STOP_SECONDS = { thrown: 0.09, combo: 0.17 };
+const SHAKE = { milliseconds: 160, strength: { thrown: 0.006, combo: 0.013 } };
+// the film: closer, wider when they spread out, black bars above and below
+const FILM = { closest: 4.2, widest: 6.4, bar: 0.09, ease: 2.5, reach: 4.5 };
+// he can shift this far without the camera minding, metres. breathing and swaying take less
+// more when he stands still, so that breathing never reaches the end of it
+const SLACK = { x: 0.1, still: 0.2, height: 0.2, ease: 4 };
+const ROUND = { width: 0.05, height: 0.2, gap: 0.035 };
+const BAR = { width: 2.4, height: 0.12, margin: 0.25 };
 
 const KEYS: Record<string, Control> = {
   LEFT: 'left', RIGHT: 'right', UP: 'up', DOWN: 'down', SPACE: 'interact', SHIFT: 'run',
-  A: 'punch', S: 'kick', D: 'uppercut', F: 'flyingKick',
+  A: 'lightPunch', S: 'heavyPunch', D: 'lightKick', F: 'heavyKick', T: 'taunt',
 };
 
 export interface GameHandle {
-  sim: Simulation;
+  readonly sim: Simulation;
+  // the fight that shift+Q plays, while it plays
+  readonly show: Showdown | null;
   // with ?manual the clock only moves through here
   advance(seconds: number): Promise<void>;
   toScreen(point: Point): Point;
   // names of the sounds started so far
   heard: string[];
+  // what the counter says, if it is there
+  readonly ammo: string | null;
+  // the angles that shift+W writes beside the joints
+  readonly angles: string[];
 }
 
 declare global {
@@ -32,13 +51,22 @@ declare global {
 }
 
 export class GameScene extends Phaser.Scene {
-  private readonly sim = new Simulation();
   private readonly manual = new URLSearchParams(window.location.search).has('manual');
+  private sim = this.newGame();
+  private show: Showdown | null = null;
+  private view = { x: 0, height: VIEW_HEIGHT_METRES };
+  private slack = SLACK.still;
+  // what the film camera is moving towards
+  private shot = this.view;
   private readonly down = new Set<Control>();
   // keys tapped and released between two steps still count once
   private readonly tapped = new Set<Control>();
   private pen!: Phaser.GameObjects.Graphics;
+  private ammo!: Phaser.GameObjects.Text;
+  private skeletons = false;
+  private readonly labels: Phaser.GameObjects.Text[] = [];
   private pending = 0;
+  private stopped = 0;
   private effects: { event: SimEvent; born: number }[] = [];
   private readonly heard: string[] = [];
 
@@ -48,14 +76,22 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     this.pen = this.add.graphics();
+    this.ammo = this.add.text(0, 0, '', { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 28, color: '#000' }).setOrigin(0, 0.5).setVisible(false);
     for (const [code, control] of Object.entries(KEYS)) {
       const key = this.input.keyboard!.addKey(code);
       key.on('down', () => { this.down.add(control); this.tapped.add(control); });
       key.on('up', () => this.down.delete(control));
     }
+    this.input.keyboard!.on('keydown', ({ key, repeat }: KeyboardEvent) => {
+      if (key === 'Q' && !repeat) this.play(this.show ? null : new Showdown(this.seed()));
+      if (key === 'W' && !repeat) this.skeletons = !this.skeletons;
+      if (key === 'Escape' && this.show) this.play(null);
+    });
     this.game.events.on(Phaser.Core.Events.BLUR, () => this.down.clear());
+    const current = { sim: () => this.sim, show: () => this.show, ammo: () => this.ammo.visible ? this.ammo.text : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
     window.__game = {
-      sim: this.sim,
+      get sim() { return current.sim(); },
+      get show() { return current.show(); },
       advance: async seconds => {
         await this.nextFrame();
         for (let i = Math.round(seconds / STEP); i > 0; i--) this.step();
@@ -63,27 +99,56 @@ export class GameScene extends Phaser.Scene {
       },
       toScreen: p => this.toScreen(p),
       heard: this.heard,
+      get ammo() { return current.ammo(); },
+      get angles() { return current.angles(); },
     };
   }
 
   override update(_time: number, delta: number): void {
     if (!this.manual) {
-      this.pending = Math.min(this.pending + delta / 1000, MAX_CATCH_UP_SECONDS);
-      for (; this.pending >= STEP; this.pending -= STEP) this.step();
+      const seconds = delta / 1000;
+      this.stopped = Math.max(0, this.stopped - seconds);
+      if (this.stopped === 0) this.pending = Math.min(this.pending + seconds * (this.show?.pace ?? 1), MAX_CATCH_UP_SECONDS);
+      for (; this.pending >= STEP && this.stopped === 0; this.pending -= STEP) this.step();
     }
-    this.follow();
+    this.follow(delta / 1000);
     this.draw();
+  }
+
+  private seed(): number {
+    return this.manual ? 1 : Phaser.Math.RND.between(1, 1e5);
+  }
+
+  private newGame(): Simulation {
+    return new Simulation({ enemy: { x: ENEMY_X }, seed: this.seed() });
+  }
+
+  // the fight takes the stage, or hands it back
+  private play(show: Showdown | null): void {
+    this.show = show;
+    this.sim = show?.sim ?? this.newGame();
+    this.effects = [];
+    this.tapped.clear();
+    this.pending = this.stopped = 0;
+    this.view = this.shot = { x: 0, height: VIEW_HEIGHT_METRES };
   }
 
   private step(): void {
     const input = { ...NO_INPUT };
     for (const control of [...this.down, ...this.tapped]) input[control] = true;
-    this.sim.step(input);
+    if (this.show) this.show.step();
+    else this.sim.step(input);
     this.tapped.clear();
     for (const event of this.sim.events) {
       this.effects.push({ event, born: this.sim.time });
       this.playSound(event);
+      if (event.kind === 'hit' && event.thrown && !this.manual) {
+        const force = event.combo ? 'combo' : 'thrown';
+        this.stopped = HIT_STOP_SECONDS[force];
+        this.cameras.main.shake(SHAKE.milliseconds, SHAKE.strength[force]);
+      }
     }
+    if (this.show?.done) this.play(null);
   }
 
   private playSound(event: SimEvent): void {
@@ -105,13 +170,27 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < 2; i++) await new Promise(resolve => this.game.events.once(Phaser.Core.Events.POST_RENDER, resolve));
   }
 
-  private follow(): void {
-    const camera = this.cameras.main;
-    camera.setZoom(camera.height / (VIEW_HEIGHT_METRES * PIXELS_PER_METRE));
+  private follow(seconds: number): void {
+    this.slack += ((this.sim.stickman.action === 'idle' ? SLACK.still : SLACK.x) - this.slack) * (1 - Math.exp(-SLACK.ease * seconds));
+    const camera = this.cameras.main, hero = this.sim.stickman.ragdoll.centre().x;
+    this.view = this.show ? this.frame(hero, 1 - Math.exp(-FILM.ease * seconds)) : { x: within(this.view.x, hero, this.slack), height: VIEW_HEIGHT_METRES };
+    camera.setZoom(camera.height / (this.view.height * PIXELS_PER_METRE));
     const halfView = camera.width / camera.zoom / 2;
-    const limit = Math.max(0, (ARENA_HALF_WIDTH + 0.3) * PIXELS_PER_METRE - halfView);
-    const x = this.sim.stickman.ragdoll.centre().x * PIXELS_PER_METRE;
-    camera.centerOn(Phaser.Math.Clamp(x, -limit, limit), -(VIEW_HEIGHT_METRES / 2 - GROUND_FROM_BOTTOM_METRES) * PIXELS_PER_METRE);
+    const limit = Math.max(0, (this.sim.halfWidth + 0.3) * PIXELS_PER_METRE - halfView);
+    camera.centerOn(Phaser.Math.Clamp(this.view.x * PIXELS_PER_METRE, -limit, limit), -(this.view.height / 2 - this.floorMargin()) * PIXELS_PER_METRE);
+  }
+
+  private floorMargin(): number {
+    return this.show ? this.view.height * (FILM.bar + 0.05) : GROUND_FROM_BOTTOM_METRES;
+  }
+
+  // eases towards a shot with him and everybody near him in it
+  private frame(hero: number, ease: number): { x: number; height: number } {
+    const xs = [hero, ...this.sim.crew.map(({ figure }) => figure.ragdoll.centre().x).filter(x => Math.abs(x - hero) < FILM.reach)];
+    const left = Math.min(...xs), right = Math.max(...xs), { width, height } = this.cameras.main;
+    const wanted = Phaser.Math.Clamp((right - left + 3) * height / width, FILM.closest, FILM.widest);
+    this.shot = { x: within(this.shot.x, (left + right + hero) / 3, this.slack), height: within(this.shot.height, wanted, SLACK.height) };
+    return { x: this.view.x + (this.shot.x - this.view.x) * ease, height: this.view.height + (this.shot.height - this.view.height) * ease };
   }
 
   // css pixels
@@ -127,12 +206,11 @@ export class GameScene extends Phaser.Scene {
 
   private draw(): void {
     const { stickman, props, items, doors } = this.sim;
-    const figure = figureShape(stickman.ragdoll);
+    const others = enemies(this.sim);
     this.pen.clear();
-    for (const bone of figure) this.capsule(castShadow(bone), 0xbbbbbb);
     this.pen.lineStyle(2, 0x000000);
-    this.line({ x: -ARENA_HALF_WIDTH, y: 0 }, { x: ARENA_HALF_WIDTH, y: 0 });
-    for (const x of [-ARENA_HALF_WIDTH, ARENA_HALF_WIDTH]) this.line({ x, y: 0 }, { x, y: WALL_TOP });
+    this.line({ x: -this.sim.halfWidth, y: 0 }, { x: this.sim.halfWidth, y: 0 });
+    for (const x of [-this.sim.halfWidth, this.sim.halfWidth]) this.line({ x, y: 0 }, { x, y: WALL_TOP });
     for (const door of doors) {
       const half = Door.thickness / 2;
       this.polygon([{ x: door.x - half, y: Door.height }, { x: door.x - half, y: WALL_TOP }, { x: door.x + half, y: WALL_TOP }, { x: door.x + half, y: Door.height }], 0xffffff);
@@ -149,12 +227,91 @@ export class GameScene extends Phaser.Scene {
         this.line(centre, { x: centre.x + Math.cos(angle) * radius, y: centre.y + Math.sin(angle) * radius });
       }
     }
-    for (const item of items) for (const part of itemShape(item)) this.polygon(part, 0x000000);
+    // blinks before it goes
+    for (const item of items) if (Math.floor(item.fading * 10) % 2 === 0) for (const part of itemShape(item)) this.polygon(part, 0x000000);
     for (const casing of casingShapes(this.sim)) this.polygon(casing, 0x000000);
-    for (const bone of figure) this.capsule(bone, 0x000000);
-    this.effects = this.effects.filter(({ born }) => this.sim.time - born < EFFECT_SECONDS);
-    this.pen.lineStyle(4, 0x000000);
-    for (const { event, born } of this.effects) for (const [from, to] of effectLines(event, (this.sim.time - born) / EFFECT_SECONDS)) this.line(from, to);
+    for (const { figure, colour } of others) for (const bone of figureShape(figure.ragdoll)) this.capsule(bone, this.skeletons ? faded(colour) : colour);
+    for (const bone of figureShape(stickman.ragdoll)) this.capsule(bone, this.skeletons ? faded(0x000000) : 0x000000);
+    this.drawSkeletons();
+    this.drawEffects();
+    if (this.show) this.letterbox();
+    this.ammoCounter();
+    const enemy = others.at(-1);
+    if (enemy && this.sim.enemy && !this.show) {
+      this.healthBar('left', stickman.health, 0x000000);
+      this.healthBar('right', enemy.figure.health, enemy.colour);
+    }
+  }
+
+  // what shift+W shows
+  private drawSkeletons(): void {
+    const shapes = this.skeletons ? this.sim.figures().map(skeletonShape) : [];
+    for (const { bones, wanted } of shapes) {
+      this.pen.lineStyle(1.5, WANTED_COLOUR, 0.6);
+      for (const [from, to] of wanted) this.line(from, to);
+      for (const { name, line: [from, to] } of bones) {
+        this.pen.lineStyle(3, boneColour(name));
+        this.line(from, to);
+      }
+    }
+    const joints = shapes.flatMap(shape => shape.joints);
+    while (this.labels.length < joints.length) this.labels.push(this.add.text(0, 0, '', { fontFamily: 'sans-serif', fontSize: 13 }).setOrigin(0.5));
+    for (const [i, label] of this.labels.entries()) {
+      const joint = joints[i];
+      label.setVisible(joint !== undefined);
+      if (!joint) continue;
+      const { name, at, degrees, strained } = joint, colour = strained ? STRAINED_COLOUR : boneColour(name);
+      this.pen.fillStyle(colour).fillCircle(at.x * PIXELS_PER_METRE, -at.y * PIXELS_PER_METRE, 4);
+      label.setText(degrees.toFixed(0)).setColor(`#${colour.toString(16).padStart(6, '0')}`).setPosition((at.x + LABEL_OFFSET[name].x) * PIXELS_PER_METRE, -(at.y + LABEL_OFFSET[name].y) * PIXELS_PER_METRE);
+    }
+  }
+
+  private drawEffects(): void {
+    this.effects = this.effects.filter(({ born }) => this.sim.time - born < BLOOD_SECONDS);
+    for (const { event, born } of this.effects) {
+      const time = this.sim.time - born, age = time / EFFECT_SECONDS;
+      for (const speck of bloodSpecks(event, time)) this.capsule(speck, 0xd00000);
+      for (const speck of dustSpecks(event, time)) this.capsule(speck, 0xbbbbbb);
+      if (age >= 1) continue;
+      this.pen.lineStyle(1.5, 0xd8a800);
+      for (const spike of [...hitStar(event, age), ...muzzleFlash(event, age)]) this.polygon(spike, 0xffee00);
+      this.pen.lineStyle(event.kind === 'shot' ? 1 : 4, event.kind === 'shot' ? 0x777777 : 0x000000);
+      for (const [from, to] of effectLines(event, age)) this.line(from, to);
+    }
+  }
+
+  private letterbox(): void {
+    const camera = this.cameras.main, { height } = this.view, wide = camera.width / camera.zoom / PIXELS_PER_METRE;
+    const x = camera.midPoint.x / PIXELS_PER_METRE - wide, floor = -this.floorMargin(), bar = height * FILM.bar;
+    this.pen.fillStyle(0x000000);
+    for (const y of [floor, floor + height - bar]) this.fill([{ x, y: y - (y === floor ? 1 : 0) }, { x: x + 2 * wide, y: y - (y === floor ? 1 : 0) }, { x: x + 2 * wide, y: y + bar + (y === floor ? 0 : 1) }, { x, y: y + bar + (y === floor ? 0 : 1) }]);
+  }
+
+  // one mark for every round left, and how many that is
+  private ammoCounter(): void {
+    const { holding } = this.sim.stickman, camera = this.cameras.main, scale = this.view.height / VIEW_HEIGHT_METRES;
+    this.ammo.setVisible(isGun(holding?.kind));
+    if (!this.ammo.visible) return;
+    const { rounds } = holding!, { width, height, gap } = ROUND, step = (width + gap) * scale;
+    const left = (camera.midPoint.x - camera.width / camera.zoom / 2) / PIXELS_PER_METRE + BAR.margin * scale;
+    const top = this.view.height * (1 - (this.show ? FILM.bar : 0)) - this.floorMargin() - (BAR.margin + (this.show ? 0 : BAR.height + BAR.margin)) * scale;
+    this.pen.lineStyle(1, 0x000000);
+    for (let i = 0; i < rounds; i++) {
+      const x = left + i * step, right = x + width * scale, bottom = top - height * scale, shoulder = top - height * scale / 3;
+      this.polygon([{ x, y: bottom }, { x, y: shoulder }, { x: (x + right) / 2, y: top }, { x: right, y: shoulder }, { x: right, y: bottom }], 0x000000);
+    }
+    this.ammo.setText(`${rounds}`).setScale(scale).setPosition((left + rounds * step + 0.06 * scale) * PIXELS_PER_METRE, -(top - height * scale / 2) * PIXELS_PER_METRE);
+  }
+
+  // drains towards its own edge of the screen
+  private healthBar(side: 'left' | 'right', health: number, colour: number): void {
+    const camera = this.cameras.main, sign = side === 'left' ? 1 : -1;
+    const edge = camera.midPoint.x / PIXELS_PER_METRE - sign * (camera.width / camera.zoom / 2 / PIXELS_PER_METRE - BAR.margin);
+    const top = VIEW_HEIGHT_METRES - GROUND_FROM_BOTTOM_METRES - BAR.margin;
+    const box = (width: number): Point[] => [{ x: edge, y: top }, { x: edge + sign * width, y: top }, { x: edge + sign * width, y: top - BAR.height }, { x: edge, y: top - BAR.height }];
+    this.pen.lineStyle(2, 0x000000);
+    this.polygon(box(BAR.width), 0xffffff);
+    if (health > 0) this.polygon(box(BAR.width * health / MAX_HEALTH), colour);
   }
 
   private capsule({ from, to, radius }: Capsule, colour: number): void {
@@ -183,3 +340,5 @@ export class GameScene extends Phaser.Scene {
 }
 
 const toPixels = ({ x, y }: Point): Phaser.Math.Vector2 => new Phaser.Math.Vector2(x * PIXELS_PER_METRE, -y * PIXELS_PER_METRE);
+
+const within = (value: number, middle: number, slack: number): number => Phaser.Math.Clamp(value, middle - slack, middle + slack);
