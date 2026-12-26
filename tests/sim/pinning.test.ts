@@ -20,7 +20,8 @@ function finish(player: Playtester, kind: AttackKind, move: Move): void {
   player.sim.stickman.flurry.land = () => true;
   player.tap(kind);
   player.sim.stickman.attack!.strikes[0]!.move = move;
-  player.wait(0.45);
+  // some go all the way round first
+  player.wait(Math.max(0.45, move.seconds.windUp + (move.late ?? 0) + 0.1));
 }
 
 describe.each(cases)('%s %i against a wall', (kind, _, move) => {

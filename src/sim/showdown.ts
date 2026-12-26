@@ -60,7 +60,7 @@ const ACTS: Act[] = [
       { x: -OUTSIDE, after: 6, runs: true, health: 60 }, { x: OUTSIDE, after: 6.4, runs: true, health: 60 },
     ],
     strokes: ['lightPunch', 'heavyPunch', 'lightKick', 'heavyPunch', 'lightPunch', 'heavyKick'],
-    stunts: [RAISE_THE_BLADE, SLIDING_CUT, BOTH_WAYS, COUP_DE_GRACE, THROW_THE_SWORD],
+    stunts: [SLIDING_CUT, RAISE_THE_BLADE, BOTH_WAYS, COUP_DE_GRACE, THROW_THE_SWORD],
   },
   {
     fetch: 'gun',
@@ -125,8 +125,11 @@ const CHOSEN_DISTANCE = 2;
 const GUN_RANGE = 5.5;
 // rounds he lets go at once, every other time
 const BURST = 7;
+const KICKED_FROM_THE_FLOOR = 1.3;
 // he is the hero after all
 const HERO_HEALTH = 60;
+const SPARED_HEALTH = 100;
+const SPARED_SECONDS = 2.5;
 // thrown with less than this left, they stay down
 const BEATEN_HEALTH = 30;
 // the next ones hurry when nobody is on his feet
@@ -147,6 +150,7 @@ export class Showdown implements Stage {
   act = 0;
   // the stunts of this act he has done, or tried
   readonly tried = new Set<Stunt>();
+  private spared = 0;
   private unsuited = 0;
   private ran = false;
   private stunt: { plan: Stunt; keys: Generator<Input, void, void> } | null = null;
@@ -194,13 +198,15 @@ export class Showdown implements Stage {
     // only a new press starts or stops him running
     input.run &&= !this.ran;
     this.ran = input.run;
-    if (!this.opening) {
+    if (!this.opening && !this.stunt?.plan.spares) {
       this.time += this.ready().length > 0 || this.stunt ? STEP : HURRY * STEP;
       this.enter();
     }
     this.rest -= STEP;
     hero.health = Math.max(hero.health, HERO_HEALTH);
     if (!this.sparing) for (const figure of this.standing()) if (figure !== this.boss && figure.action === 'down' && figure.health < BEATEN_HEALTH) figure.health = 0;
+    // the last one is hard to kill for a while, so he ends up on the floor alive
+    else if (this.left === 1 && !this.stunt && (this.spared += STEP) < SPARED_SECONDS) for (const figure of this.standing()) figure.health = Math.max(figure.health, SPARED_HEALTH);
     this.corner();
     sim.step(input);
     this.slow = Math.max(0, this.slow - STEP);
@@ -220,6 +226,11 @@ export class Showdown implements Stage {
   // still to come before anybody else does
   private get opening(): boolean {
     return (ACTS[this.act]!.stunts ?? []).some(stunt => stunt.opens && (!this.tried.has(stunt) || this.stunt?.plan === stunt));
+  }
+
+  private get arming(): boolean {
+    const { fetch, stunts = [] } = ACTS[this.act]!;
+    return this.opening && !this.stunt && !this.sim.stickman.helpless && fetch !== undefined && this.sim.stickman.holding?.kind !== fetch && !this.blocked(fetch) && stunts.some(stunt => stunt.armed && !this.tried.has(stunt));
   }
 
   private get sparing(): boolean {
@@ -250,7 +261,7 @@ export class Showdown implements Stage {
   // the next step of the stunt he is in the middle of, or the first of one that suits him now
   private perform(): Input | null {
     const { stickman } = this.sim;
-    if (this.stunt && stickman.helpless) this.stunt = null;
+    if (this.stunt && stickman.helpless) this.drop();
     if (!this.stunt && !this.jump && !stickman.helpless) {
       const plan = (ACTS[this.act]!.stunts ?? []).find(stunt => !this.tried.has(stunt) && stunt.when(this));
       if (plan) {
@@ -265,9 +276,14 @@ export class Showdown implements Stage {
     return null;
   }
 
+  private drop(): void {
+    this.stunt?.keys.return();
+    this.stunt = null;
+  }
+
   // nothing comes in before an opening, so one that never suits him is off
   private giveUp(): void {
-    this.unsuited = this.opening && !this.stunt ? this.unsuited + STEP : 0;
+    this.unsuited = this.opening && !this.stunt && !this.arming ? this.unsuited + STEP : 0;
     if (this.unsuited < UNSUITED_SECONDS) return;
     for (const stunt of ACTS[this.act]!.stunts!) if (stunt.opens) this.tried.add(stunt);
   }
@@ -282,10 +298,11 @@ export class Showdown implements Stage {
     } else if (this.pause > PAUSE_SECONDS) {
       this.act++;
       this.waiting = [...ACTS[this.act]!.crew];
-      this.time = this.pause = this.beat = this.performed = this.crouched = this.below = this.kept = 0;
+      this.time = this.spared = this.pause = this.beat = this.performed = this.crouched = this.below = this.kept = 0;
       // the last one gets it from below right away, and so do the others until he has shown all of it
       this.swept = ACTS[this.act]!.shut || this.ducks < FROM_BELOW.length - 1 ? -1 : 0;
-      this.jump = this.stunt = null;
+      this.jump = null;
+      this.drop();
       this.tried.clear();
       this.armed = this.taunted = this.heaved = this.vaulted = false;
     }
@@ -327,13 +344,21 @@ export class Showdown implements Stage {
 
   private direct(): Input {
     const hero = this.sim.stickman, { fetch } = ACTS[this.act]!;
-    if (hero.action === 'down') return press(this.beat % 2 ? 'up' : 'left');
+    if (hero.action === 'down') return this.rise();
     const stunt = this.perform();
     if (stunt) return stunt;
+    if (this.arming) return this.handle(fetch!);
     if (hero.helpless || this.opening) return this.settle();
     if (this.pause > 0) return this.prepare();
     if (fetch ? !this.armed && !this.blocked(fetch) : hero.holding) return this.handle(fetch ?? null);
     return this.fight();
+  }
+
+  // feet first, if somebody stands over him
+  private rise(): Input {
+    const { x } = this.sim.stickman.ragdoll.centre(), gap = this.opponent ? this.opponent.ragdoll.centre().x - x : Infinity;
+    if (Math.abs(gap) < KICKED_FROM_THE_FLOOR) return press(gap > 0 ? 'right' : 'left', 'heavyKick');
+    return press(this.beat % 2 ? 'up' : 'left');
   }
 
   // back to the middle, ready for whoever is next

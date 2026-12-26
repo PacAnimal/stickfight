@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { eventsOf, expectIntact, expectStanding, pickUp, withProps } from './helpers.ts';
+import { eventsOf, expectIntact, expectStanding, hangDummy, pickUp, withProps } from './helpers.ts';
 import { Vec2 } from 'planck';
 import { Playtester } from '../../src/sim/playtester.ts';
 
@@ -12,12 +12,12 @@ function armed(): Playtester {
 describe('gun', () => {
   it('shoots what is in front of him', () => {
     const player = armed();
-    const bag = player.sim.props.find(p => p.kind === 'bag')!.body;
+    const dummy = hangDummy(player);
     const frames = player.play('lightPunch, wait 0.3');
     const [shot] = eventsOf(frames, 'shot');
     expect(shot!.to.x).toBeCloseTo(2.6, 0);
     expect(eventsOf(frames, 'impact')).toMatchObject([{ material: 'leather' }]);
-    expect(Math.abs(bag.getAngle())).toBeGreaterThan(0.01);
+    expect(Math.abs(dummy.getAngle())).toBeGreaterThan(0.01);
     player.wait(1);
     expectStanding(player.now);
   });

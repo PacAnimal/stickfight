@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { COUPS_DE_GRACE, FIST_KILLS, FLOOR_STABS, PISTOL_KILLS, RIFLE_KILLS, SHOTGUN_KILLS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
+import { COUPS_DE_GRACE, EXTINGUISHER_KILLS, FIST_KILLS, FLOOR_STABS, PISTOL_KILLS, RIFLE_KILLS, SHOTGUN_KILLS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import { Showdown } from '../../src/sim/showdown.ts';
 import { describe as say, JankWatch } from '../../tools/jank.ts';
 
 const STEP = 1 / 120;
+const LONGEST_SECONDS = 140;
 
 describe('nothing looks broken', () => {
   it.each([1, 3, 5, 7])('in demo fight %i', seed => {
     const show = new Showdown(seed), watch = new JankWatch();
-    for (let i = 0; i < 120 / STEP && !show.done; i++) {
+    for (let i = 0; i < LONGEST_SECONDS / STEP && !show.done; i++) {
       show.step();
       watch.look(show.sim);
     }
@@ -39,7 +40,7 @@ describe('nothing looks broken', () => {
     for (const { body } of [...player.sim.props, ...player.sim.items]) expect(body.getPosition().y).toBeGreaterThan(-20);
   }, 120_000);
 
-  const kills: [ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]][] = [['sword', 'lightPunch', [...SKEWERS, ...SWORD_KILLS]], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]];
+  const kills: [ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]][] = [['sword', 'lightPunch', [...SKEWERS, ...SWORD_KILLS]], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['extinguisher', 'lightPunch', EXTINGUISHER_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]];
   it.each(kills.flatMap(([weapon, key, duels]) => duels.map(duel => [duel.name, weapon, key, duel] as const)))('in %s', (_, weapon, key, duel) => {
     for (const side of [1, -1]) {
       const player = new Playtester({ props: false, seed: 2 }), { sim } = player, watch = new JankWatch();

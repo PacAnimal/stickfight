@@ -1,11 +1,12 @@
 import { Box, RevoluteJoint, Vec2, type Body, type World } from 'planck';
-import { GUN_MOVES, RIFLE_MOVES, SHOTGUN_MOVES, SWORD_MOVES, type AttackKind, type Move } from './attacks.ts';
+import { BAT_MOVES, EXTINGUISHER_MOVES, GUN_MOVES, RIFLE_MOVES, SHOTGUN_MOVES, SWORD_MOVES, type AttackKind, type Move } from './attacks.ts';
 import { madeOf } from './events.ts';
 import type { Arm } from './poses.ts';
-import { FIGURE_CATEGORY, FIGURE_GROUP, GROUND_CATEGORY, LITTER_CATEGORY, TANGLED_GAP, insideSomething, type Point, type Ragdoll, place } from './ragdoll.ts';
+import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, GROUND_CATEGORY, LITTER_CATEGORY, TANGLED_GAP, insideSomething, type Point, type Ragdoll, place } from './ragdoll.ts';
 import { SKELETON } from './skeleton.ts';
 
-export type ItemKind = 'sword' | 'gun' | 'shotgun' | 'rifle';
+export type GunKind = 'gun' | 'shotgun' | 'rifle';
+export type ItemKind = GunKind | 'sword' | 'bat' | 'extinguisher';
 
 export interface Firearm {
   // the front end of the barrel, seen from the middle of the gun
@@ -19,7 +20,10 @@ export interface Firearm {
   load: [number, number];
   // seconds between shots for as long as he holds the trigger, if it does that
   auto?: number;
-  recoil: number;
+  // how far the muzzle jumps, degrees, how far it shoves his hands back, metres, and how long until it is down again
+  recoil: { climb: number; back: number; seconds: number };
+  // goes through a shut door, and hits whoever is behind it
+  pierces?: true;
   // where the other hand holds it, if it takes two
   fore?: number;
 }
@@ -42,19 +46,23 @@ interface ItemSpec {
 
 export const ITEMS: Record<ItemKind, ItemSpec> = {
   sword: { length: 1, height: 0.05, density: 20, grip: 0.42, angle: -60, carry: [-15, 80], kicking: [-55, -70], moves: SWORD_MOVES },
+  // over his shoulder
+  bat: { length: 0.86, height: 0.07, density: 18, grip: 0.34, angle: -14, carry: [8, 138], kicking: [10, 140], moves: BAT_MOVES },
+  // by its neck
+  extinguisher: { length: 0.66, height: 0.26, density: 15, grip: 0.27, angle: -78, carry: [-10, 22], kicking: [-40, 0], moves: EXTINGUISHER_MOVES },
   // how it is carried
   gun: {
     length: 0.32, height: 0.16, density: 18, grip: 0.1, angle: -90, carry: [16, 48], kicking: [-45, -15], moves: GUN_MOVES,
-    fires: { muzzle: { x: 0.16, y: 0.045 }, pellets: 1, spread: 0, power: 1, load: [12, 21], recoil: 0.5 },
+    fires: { muzzle: { x: 0.16, y: 0.045 }, pellets: 1, spread: 0, power: 1, load: [12, 21], recoil: { climb: 20, back: 0.05, seconds: 0.2 } },
   },
   // carried across him, barrel down
   shotgun: {
     length: 0.86, height: 0.1, density: 22, grip: 0.17, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SHOTGUN_MOVES,
-    fires: { muzzle: { x: 0.43, y: 0.025 }, pellets: 8, spread: 5, power: 0.4, load: [5, 8], recoil: 2.2, fore: 0.14 },
+    fires: { muzzle: { x: 0.43, y: 0.025 }, pellets: 8, spread: 5, power: 0.4, load: [5, 8], recoil: { climb: 24, back: 0.13, seconds: 0.36 }, fore: 0.14 },
   },
   rifle: {
     length: 0.9, height: 0.12, density: 20, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: RIFLE_MOVES,
-    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 0.7, load: [20, 30], auto: 0.085, recoil: 0.7, fore: 0.14 },
+    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 0.7, load: [20, 30], auto: 0.085, pierces: true, recoil: { climb: 7, back: 0.06, seconds: 0.16 }, fore: 0.14 },
   },
 };
 
@@ -84,6 +92,8 @@ export class Item {
   rounds: number;
   // who threw it, for as long as it flies
   thrower: Ragdoll | null = null;
+  // on a wall or against it, until somebody takes it
+  propped = false;
   private spentTime = 0;
   private grip: RevoluteJoint | null = null;
   private holder: Ragdoll | null = null;
@@ -118,10 +128,24 @@ export class Item {
     return Math.max(0, Math.min(1, 1 + (this.spentTime - SPENT_SECONDS) / FADING_SECONDS));
   }
 
+  // lean is degrees from straight down
+  prop({ x, y }: Point, lean = 0): void {
+    this.propped = true;
+    place(this.body, new Vec2(x, y), (lean - 90) * Math.PI / 180);
+    this.body.setActive(false);
+  }
+
+  // where a fist closes round it
+  handle(): Point {
+    return this.body.getWorldPoint(new Vec2(-this.facing * ITEMS[this.kind].grip, 0));
+  }
+
   // also re-grips after the figure turns
   attach(ragdoll: Ragdoll, facing = ragdoll.facing): void {
     const lying = Math.atan(Math.tan(this.body.getAngle()));
-    const angle = this.held ? -this.body.getAngle() : lying;
+    const angle = this.held ? -this.body.getAngle() : this.propped ? facing * this.body.getAngle() : lying;
+    if (this.propped) this.body.setActive(true);
+    this.propped = false;
     this.detach();
     this.facing = facing;
     this.holder = ragdoll;
@@ -317,12 +341,24 @@ export class Item {
 
 const DOOR_SECONDS = 0.3;
 const KICKED_DOOR_SECONDS = 0.07;
+// how much battering it takes, once the glass is gone
+const DOOR_STRENGTH = 3;
+// a door off its hinges: how fast it starts to go over, radians a second, and how much of that it bounces back with
+const TOPPLING_DOOR = { speed: 1.9, pull: 11, bounce: 0.16 };
+// and one that a load of shot takes along, m/s, with how the floor slows it down
+const BLASTED_DOOR = { speed: 2.4, away: 6, up: 1.7, friction: 8 };
+// how far there is to the next wall, and how much of that is level floor
+export interface Runway { wall: number; level: number }
+// it hits whoever is lower than this
+const TALL = 1.75;
 
-// Blocks the way while shut. Swings towards the viewer.
+// Blocks the way while shut. Swings towards the viewer, and away from whoever opens it.
 export class Door {
   static readonly height = 2.1;
   static readonly width = 0.85;
   static readonly thickness = 0.08;
+  // from where to where up the door, as shares of its height
+  static readonly glass = { low: 0.55, high: 0.9 };
   readonly x: number;
   // the floor it stands on
   readonly y: number;
@@ -331,27 +367,102 @@ export class Door {
   open = false;
   // 0 shut, 1 fully open
   swing = 0;
+  // the side it opens to
+  way: 1 | -1 = 1;
+  // hinges that give when it is kicked
+  readonly loose: boolean;
+  // once they have: how far over it is, radians, and how fast
+  fallen: { angle: number; speed: number; hit: Set<Ragdoll>; runway: Runway; away: number; up: number; velocity: Point; hole: number | null } | null = null;
+  // which door it is, for its looks
+  readonly serial: number;
+  readonly glazed: boolean;
+  shattered = false;
+  // how high up bullets went through it
+  readonly holes: number[] = [];
   readonly body: Body;
+  private strength = DOOR_STRENGTH;
   private seconds = DOOR_SECONDS;
 
-  constructor(world: World, x: number, y = 0, top = Door.height) {
+  constructor(world: World, x: number, y = 0, top = Door.height, loose = false) {
     this.x = x;
     this.y = y;
     this.top = top;
+    this.loose = loose;
+    this.serial = Math.abs(Math.round(x * 10));
+    this.glazed = this.serial % 3 === 0;
     this.body = world.createBody({ position: new Vec2(x, y + Door.height / 2) });
     madeOf(this.body, 'wood');
     this.body.createFixture(new Box(Door.thickness / 2, Door.height / 2), { friction: 0 });
   }
 
   // refuses to shut on somebody standing in it, and says whether it moved
-  toggle(figures: { ragdoll: Ragdoll }[]): boolean {
-    if (this.open && figures.some(({ ragdoll }) => ragdoll.within(0.18, this.x) || ragdoll.across(this.x))) return false;
+  toggle(figures: { ragdoll: Ragdoll }[], way = this.way): boolean {
+    if (this.fallen || (this.open && figures.some(({ ragdoll }) => ragdoll.within(0.18, this.x) || ragdoll.across(this.x)))) return false;
+    if (!this.open) this.way = way;
     this.move(!this.open, DOOR_SECONDS);
     return true;
   }
 
-  kickOpen(): void {
+  // hole is how high up a load of shot went through it
+  kickOpen(way = this.way, runway: Runway = { wall: Infinity, level: Infinity }, hole: number | null = null): void {
+    if (this.fallen) return;
+    if (!this.open) this.way = way;
+    if ((this.loose || hole !== null) && !this.open) {
+      const { speed, away, up } = hole === null ? { ...TOPPLING_DOOR, away: 0, up: 0 } : BLASTED_DOOR;
+      this.fallen = { angle: 0.02, speed, hit: new Set(), runway, away: 0, up: 0, velocity: { x: away, y: up }, hole };
+    }
     this.move(true, KICKED_DOOR_SECONDS);
+  }
+
+  // whether the glass went just now. without a height it goes wherever the blow lands
+  shatter(up?: number): boolean {
+    if (!this.glazed || this.shattered || (up !== undefined && !this.inGlass(up))) return false;
+    return this.shattered = true;
+  }
+
+  // that high up there is glass, or was
+  inGlass(up: number): boolean {
+    return this.glazed && up > Door.glass.low * Door.height && up < Door.glass.high * Door.height;
+  }
+
+  // whether it gives
+  batter(weight: number): boolean {
+    this.strength -= weight;
+    return this.strength <= 0;
+  }
+
+  // on its way down, and over somebody standing there
+  falls(on: Ragdoll): boolean {
+    if (!this.fallen || this.fallen.angle >= this.lowest || this.fallen.hit.has(on)) return false;
+    const { angle, hit } = this.fallen, { x, y } = on.centre(), away = this.way * (x - this.x) - this.fallen.away;
+    if (away < 0 || away > Door.height * Math.sin(angle) || y < this.y || y > this.y + Door.height || away / Math.tan(angle) > TALL) return false;
+    hit.add(on);
+    return true;
+  }
+
+  // flat on the floor, or against the wall if there is no room for that
+  private get lowest(): number {
+    return Math.asin(Math.min(1, this.fallen!.runway.wall / Door.height));
+  }
+
+  // the end that was on the floor, on its way
+  private fly(dt: number): void {
+    const fallen = this.fallen!, { velocity, runway } = fallen, room = Math.min(runway.wall - Door.height * Math.sin(fallen.angle), runway.level - Door.height / 2);
+    velocity.y -= GRAVITY * dt;
+    fallen.up = Math.max(0, fallen.up + velocity.y * dt);
+    if (fallen.up === 0) {
+      velocity.y = 0;
+      velocity.x = Math.max(0, velocity.x - BLASTED_DOOR.friction * dt);
+    }
+    const further = fallen.away + velocity.x * dt;
+    if (further > room) velocity.x = 0;
+    fallen.away = Math.max(0, Math.min(further, room));
+  }
+
+  // where the middle of it is, once it has come off
+  get middle(): number {
+    const { away, angle } = this.fallen!;
+    return this.x + this.way * (away + Door.height / 2 * Math.sin(angle));
   }
 
   private move(open: boolean, seconds: number): void {
@@ -360,7 +471,20 @@ export class Door {
     this.body.getFixtureList()!.setSensor(open);
   }
 
-  step(dt: number): void {
+  // whether it hit the floor just now
+  step(dt: number): boolean {
+    const { fallen } = this;
+    if (fallen) this.fly(dt);
+    if (fallen && (fallen.angle < this.lowest || fallen.speed !== 0)) {
+      // it turns freely in the air
+      if (fallen.up === 0) fallen.speed += TOPPLING_DOOR.pull * Math.sin(fallen.angle) * dt;
+      fallen.angle = Math.min(this.lowest, fallen.angle + fallen.speed * dt);
+      if (fallen.angle < this.lowest || fallen.up > 0) return false;
+      const hard = fallen.speed > 2;
+      fallen.speed = hard ? -TOPPLING_DOOR.bounce * fallen.speed : 0;
+      return hard;
+    }
     this.swing = Math.max(0, Math.min(1, this.swing + (this.open ? dt : -dt) / this.seconds));
+    return false;
   }
 }

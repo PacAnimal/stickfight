@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ItemKind } from '../../src/sim/items.ts';
 import { Playtester, type Frame } from '../../src/sim/playtester.ts';
 import { MAX_HEALTH } from '../../src/sim/stickman.ts';
 import { ATTACK_KINDS, type AttackKind } from '../../src/sim/attacks.ts';
@@ -188,10 +189,32 @@ describe('a weapon on the floor', () => {
     expect(foe.holding).toBeNull();
   });
 
-  it('is nothing for somebody who has one, or no arms', () => {
-    const player = new Playtester({ props: false }), { sim } = player, foe = sim.sendIn({ x: 6, armed: 'sword' });
-    (sim as unknown as { lay(kind: string, x: number): void }).lay('gun', 4.5);
-    player.wait(3);
-    expect(foe.holding?.kind).toBe('sword');
+  describe('when he already has one', () => {
+    const seeds = Array.from({ length: 16 }, (_, i) => (i + 1) * 7919);
+    // when each of them has it in his hand, if he ever does
+    const swaps = (has: ItemKind, lies: ItemKind, x: number, at: number): number[] => seeds.flatMap(seed => {
+      const player = new Playtester({ props: false, seed }), { sim } = player, foe = sim.sendIn({ x, armed: has });
+      (sim as unknown as { lay(kind: string, x: number): void }).lay(lies, at);
+      while (player.now.time < 5) {
+        sim.stickman.health = 100;
+        player.wait(1 / 60);
+        if (foe.holding?.kind === lies) return [player.now.time];
+      }
+      expect(foe.holding?.kind).toBe(has);
+      return [];
+    });
+
+    it.each([
+      ['sword', 'rifle', 'far away', 6.5, 5], ['gun', 'rifle', 'far away', 6.5, 5], ['gun', 'shotgun', 'close', 2.8, 2.3], ['sword', 'shotgun', 'close', 2.8, 3.6],
+    ] as const)('some swap a %s for a %s with him %s, some do not, and not all at once', (has, lies, _, x, at) => {
+      const times = swaps(has, lies, x, at);
+      expect(times.length).toBeGreaterThan(seeds.length * 0.2);
+      expect(times.length).toBeLessThan(seeds.length * 0.85);
+      expect(new Set(times.map(time => time.toFixed(2))).size).toBeGreaterThan(3);
+    });
+
+    it.each([['rifle', 'sword', 6.5, 5], ['rifle', 'shotgun', 6.5, 5], ['shotgun', 'gun', 2.8, 3.4]] as const)('nobody swaps a %s for a worse %s', (has, lies, x, at) => {
+      expect(swaps(has, lies, x, at)).toEqual([]);
+    });
   });
 });

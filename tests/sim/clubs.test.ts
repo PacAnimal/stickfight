@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import { BAT_MOVES, EXTINGUISHER_MOVES, KNEES } from '../../src/sim/attacks.ts';
+import type { ItemKind } from '../../src/sim/items.ts';
+import { Level, type Thing } from '../../src/sim/level.ts';
+import { Playtester } from '../../src/sim/playtester.ts';
+
+const SEEDS = Array.from({ length: 10 }, (_, i) => (i + 1) * 7919);
+
+function facing(x: number, seed: number, holding?: ItemKind, health = 100): Playtester {
+  const player = new Playtester({ props: false, seed, enemy: { x, fights: false } });
+  player.sim.enemy!.health = health;
+  if (holding) {
+    player.sim.build({ things: [{ kind: holding, x: 0, y: 0 }] });
+    player.sim.stickman.take(player.sim.items.at(-1)!);
+  }
+  player.wait(0.2);
+  return player;
+}
+
+const hits = (player: Playtester, script: string) => player.play(script).flatMap(({ events }) => events).filter(event => event.kind === 'hit' && event.material === 'flesh');
+
+describe('a kick at somebody right in front of him', () => {
+  it.each(['lightKick', 'heavyKick'] as const)('%s is a knee, and lands', key => {
+    for (const seed of SEEDS) for (const x of [0.15, 0.3, 0.42]) {
+      const player = facing(x, seed), landed = hits(player, `${key} 0.05`);
+      expect(KNEES[key]).toContain(player.sim.stickman.attack!.strikes[0]!.move);
+      expect([...landed, ...hits(player, 'wait 0.6')].length, `seed ${seed}, ${x} m`).toBeGreaterThan(0);
+    }
+  });
+
+  it.each(['lightKick', 'heavyKick'] as const)('%s is still a kick with room for one', key => {
+    for (const seed of SEEDS) {
+      const player = facing(0.9, seed);
+      player.play(`${key} 0.05`);
+      expect(KNEES[key]).not.toContain(player.sim.stickman.attack!.strikes[0]!.move);
+    }
+  });
+});
+
+describe('a baseball bat', () => {
+  it.each(['lightPunch', 'heavyPunch'] as const)('hits with %s, whatever the distance', key => {
+    for (const seed of SEEDS) for (const x of [0.6, 1, 1.25]) {
+      const player = facing(x, seed, 'bat'), [hit] = hits(player, `${key} 0.05, wait 0.9`);
+      expect(hit, `seed ${seed}, ${x} m`).toMatchObject({ weapon: 'bat', thrown: key === 'heavyPunch' });
+    }
+  });
+
+  it('hits harder with the heavy one, which floors everybody', () => {
+    const left = (key: string): number[] => SEEDS.map(seed => {
+      const player = facing(1, seed, 'bat', 1000);
+      player.play(`${key} 0.05, wait 0.9`);
+      return player.sim.enemy!.health;
+    });
+    expect(Math.max(...left('heavyPunch'))).toBeLessThan(Math.min(...left('lightPunch')));
+  });
+
+  it('now and then comes up between his legs, and that hurts', () => {
+    const groins = SEEDS.flatMap(seed => {
+      const player = facing(1, seed, 'bat', 1000);
+      return player.play('heavyPunch 0.05, wait 1.2').flatMap(({ events }) => events).filter(event => (event.kind === 'hit' && event.spot === 'groin') || event.kind === 'cry').map(({ kind }) => kind);
+    });
+    expect(groins).toContain('hit');
+    expect(groins).toContain('cry');
+    expect(BAT_MOVES.heavyPunch!.some(({ scoops }) => scoops)).toBe(true);
+  });
+
+  it('leans on a wall until he takes it, without bending down', () => {
+    const player = new Playtester({ props: false });
+    player.sim.build({ things: [{ kind: 'bat', x: 0.4, y: 0, lean: 10 }] });
+    const [bat] = player.sim.items, { x, y } = bat!.position();
+    player.play('wait 0.5');
+    expect(bat!.position()).toMatchObject({ x, y });
+    const taking = player.play('interact 0.05, wait 0.6');
+    expect(player.sim.stickman.holding).toBe(bat);
+    expect(taking.some(({ action }) => action === 'duck')).toBe(false);
+    player.play('down+interact 0.1, wait 1');
+    expect(player.sim.stickman.holding).toBeNull();
+    expect(bat!.position().y).toBeLessThan(0.1);
+  });
+
+  it('is found against the walls of the levels, never on the floor', () => {
+    const things = SEEDS.flatMap(seed => {
+      const level = new Level(seed), found: Thing[] = [];
+      for (let x = 0; x < 300; x += 20) found.push(...(level.grow(x)?.things ?? []));
+      return found.filter(({ kind }) => kind === 'bat');
+    });
+    expect(things.length).toBeGreaterThan(5);
+    for (const bat of things) expect(bat).toHaveProperty('lean');
+  });
+});
+
+describe('a fire extinguisher in his hands', () => {
+  const beside = (seed = 1): Playtester => {
+    const player = new Playtester({ props: false, seed });
+    player.sim.build({ fittings: [{ kind: 'extinguisher', x: 0.35, y: 0 }] });
+    player.play('wait 0.1, interact 0.05, wait 0.6');
+    return player;
+  };
+
+  it('comes off the wall', () => {
+    const { sim } = beside();
+    expect(sim.stickman.holding?.kind).toBe('extinguisher');
+    expect(sim.decor).toHaveLength(0);
+  });
+
+  it('hits in several ways', () => {
+    for (const seed of SEEDS) for (const x of [0.6, 1]) expect(hits(facing(x, seed, 'extinguisher'), 'lightPunch 0.05, wait 0.9')[0], `seed ${seed}, ${x} m`).toMatchObject({ weapon: 'extinguisher' });
+    expect(EXTINGUISHER_MOVES.lightPunch!.length).toBeGreaterThan(2);
+  });
+
+  it('is thrown with the heavy one, and takes somebody off his feet', () => {
+    for (const seed of SEEDS) {
+      const player = facing(2.5, seed, 'extinguisher', 1000), [hit] = hits(player, 'heavyPunch 0.05, wait 0.8');
+      expect(player.sim.stickman.holding).toBeNull();
+      expect(hit, `seed ${seed}`).toMatchObject({ weapon: 'extinguisher', thrown: true });
+    }
+  });
+
+  it('drops where it hit, rather than bouncing back', () => {
+    for (const seed of SEEDS) {
+      const player = facing(2.5, seed, 'extinguisher', 1000), [tank] = player.sim.items;
+      player.play('heavyPunch 0.05, wait 1.6');
+      expect(tank!.position().x, `seed ${seed}`).toBeGreaterThan(1.2);
+      expect(tank!.position().y).toBeLessThan(0.5);
+    }
+  });
+
+  it('comes back, if somebody picks it up', () => {
+    const player = new Playtester({ props: false });
+    player.sim.sendIn({ x: 3.4, health: 1000 });
+    player.sim.build({ things: [{ kind: 'extinguisher', x: 2.6, y: 0 }] });
+    const enemy = player.sim.enemy!, came: string[] = [];
+    let carried = false;
+    for (let i = 0; i < 12 * 120 && came.length === 0; i++) {
+      player.play('wait 0.0083');
+      carried ||= enemy.holding?.kind === 'extinguisher';
+      for (const event of player.sim.events) if (event.kind === 'hit' && event.weapon === 'extinguisher') came.push(event.kind);
+    }
+    expect(carried).toBe(true);
+    expect(came).toHaveLength(1);
+    expect(player.sim.stickman.health).toBeLessThan(100);
+  });
+
+  it('goes off like a rocket when somebody shoots it out of his hands', () => {
+    const shot = SEEDS.filter(seed => {
+      const player = facing(5, seed, 'gun', 1000), { sim } = player;
+      sim.build({ things: [{ kind: 'extinguisher', x: 5, y: 0 }] });
+      sim.enemy!.take(sim.items.at(-1)!);
+      player.wait(0.4);
+      for (let i = 0; i < 10 && sim.canisters.length === 0; i++) player.play('lightPunch 0.05, wait 0.3');
+      if (sim.canisters.length > 0) expect(sim.enemy!.holding).toBeNull();
+      return sim.canisters.length > 0;
+    });
+    expect(shot.length).toBeGreaterThan(0);
+  });
+});

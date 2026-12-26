@@ -1,6 +1,6 @@
 import type { Move } from './attacks.ts';
 import type { GetUp } from './getUps.ts';
-import { mixPoses, pose, POSES, type Arm, type Leg, type Pose } from './poses.ts';
+import { mixPoses, pose, POSES, turned, type Arm, type Leg, type Pose } from './poses.ts';
 import type { Point } from './ragdoll.ts';
 import { LIMB_RADIUS, SKELETON, type BoneName } from './skeleton.ts';
 
@@ -105,10 +105,13 @@ export const HANDSTAND: Climb = {
     straightUp(-172, [-158, -186, -116], [-150, -178, -110]), straightUp(-181, [-183, -186, -104], [-179, -182, -100]),
     straightUp(-177, [-184, -186, -104], [-176, -178, -96]), straightUp(-182, [-178, -182, -100], [-184, -186, -108]),
     straightUp(-206, [-186, -190, -110], [-256, -258, -180]),
-    { drawing: pose(-246, -232, [-220, -226, -146], [-322, -328, -262], [-66, -62], [-78, -74]), hips: { x: 0.62, y: 0.94 } },
-    // the far foot is down, and he swings over it until the other one lands ahead
-    { drawing: pose(-292, -278, [-276, -290, -210], [-318, -338, -272], [-126, -120], [-136, -132]), stands: { far: LANDING } },
-    { drawing: pose(-334, -324, [-296, -338, -256], [-348, -364, -272], [-168, -160], [-178, -172]), stands: { far: LANDING } },
+    // bent over backwards like a bridge, so the far foot is down before his hands let go
+    { drawing: { ...pose(-216, -200, [-200, -214, -134], [-300, -306, -236], [-6, -2], [-12, -8]), fold: -30 }, hands: EDGE, hips: { x: 0.64, y: 1.07 } },
+    { drawing: { ...pose(-230, -214, [-236, -246, -166], [-332, -352, -272], [-22, -18], [-28, -24]), fold: -46 }, hands: EDGE, stands: { far: LANDING } },
+    { drawing: { ...pose(-244, -230, [-262, -280, -200], [-342, -346, -272], [-20, -16], [-26, -22]), fold: -44 }, hands: EDGE, stands: { far: LANDING } },
+    // and he swings over it until the other one lands ahead
+    { drawing: { ...pose(-286, -272, [-284, -300, -220], [-342, -352, -272], [-90, -80], [-100, -92]), fold: -30 }, stands: { far: LANDING } },
+    { drawing: { ...pose(-328, -318, [-298, -338, -256], [-350, -362, -272], [-160, -152], [-170, -164]), fold: -10 }, stands: { far: LANDING } },
     { drawing: pose(-352, -350, [-326, -352, -268], [-364, -372, -272], [-196, -190], [-206, -200]), stands: { far: LANDING } },
     { drawing: turned(POSES.idle, -360), stands: standing(LANDING) },
   ],
@@ -149,12 +152,6 @@ export const MANTLES: Climb[] = [
     seconds: 0.95, weight: 1, round: true,
   },
 ];
-
-function turned(p: Pose, by: number): Pose {
-  const out = { ...p };
-  for (const name of Object.keys(p) as (keyof Pose)[]) if (name !== 'fold') out[name] = p[name]! + by;
-  return out;
-}
 
 function ball(angle: number, hips: Point): Hold {
   return { drawing: turned(pose(0, -16, [118, -10, 60], [108, -20, 50], [60, 100], [66, 106]), angle), hips };

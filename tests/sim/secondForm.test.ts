@@ -22,7 +22,7 @@ const moving = ({ sim }: Playtester): Move | undefined => sim.stickman.attack?.s
 
 // a wall to the right of him, and a drop on the far side of it
 function walled(height: number): Playtester {
-  const player = new Playtester({ props: false }), stretch: Stretch = {
+  const player = new Playtester({ props: false }), stretch: Partial<Stretch> = {
     grounds: [{ from: 0.8, to: 7, y: height }], platforms: [], things: [], posts: [],
     ledges: [{ x: 0.8, y: height, side: 1, wall: true }, { x: 7, y: height, side: -1, wall: true }],
   };

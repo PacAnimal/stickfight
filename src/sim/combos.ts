@@ -1,4 +1,4 @@
-import { ATTACKS, AXE_KICK, BACKFIST, BOSS_SPIN, CHEST_KICK, CRESCENT_KICK, DOUBLE_PALM, FACE_KICK, FLASH_KICK, HIGH_ROUND, HOOK_KICK, LEAPING_KICK, LIGHT_KICKS, ONE_INCH_PUNCH, SHIN_KICK, SIDE_KICK, SIDE_THRUST, SLAPS, SPINNING_BACKFIST, STOMACH_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, STANDING_KICKS, WHIRLWIND_KICK, type AttackKind, type Blow, type Move } from './attacks.ts';
+import { ATTACKS, AXE_KICK, BACKFIST, BOSS_SPIN, CHEST_KICK, CORKSCREW_KICK, CRESCENT_KICK, DOUBLE_PALM, FACE_KICK, FLASH_KICK, HIGH_ROUND, HOOK_KICK, LEAPING_KICK, LIGHT_KICKS, ONE_INCH_PUNCH, SHIN_KICK, SIDE_KICK, SIDE_THRUST, SLAPS, SPINNING_BACKFIST, STOMACH_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, STANDING_KICKS, TORNADO_KICK, TURNING_HEEL, WHEEL_KICK, WHIRLWIND_KICK, type AttackKind, type Blow, type Move } from './attacks.ts';
 import { pose, type Arm, type Pose } from './poses.ts';
 
 // Keys that belong together when they land on somebody close. Every blow but the last rocks him on the spot, the last one throws him.
@@ -42,6 +42,9 @@ const BIG_HOOK: Move = {
 
 // the knee comes up before the foot goes out
 const chambered = (move: Move, windUp: number, strike: number): Move => ({ ...move, seconds: { windUp, strike, recover: 0.12 } });
+// the same, only faster, and he has to turn faster too
+const hurried = ({ seconds: { windUp, strike, recover }, spins: [from, to] = [0, 0], late = 0, ...move }: Move, by: number): Move => ({ ...move, seconds: { windUp: windUp * by, strike: strike * by, recover }, spins: [from * by, to * by], late: late * by });
+const [QUICK_CORKSCREW, QUICK_TORNADO] = [CORKSCREW_KICK, TORNADO_KICK].map(move => hurried(move, 0.68)) as [Move, Move];
 const [THRUST, SNAP, STOMACH] = LIGHT_KICKS.map(move => chambered(move, 0.11, 0.14)) as [Move, Move, Move];
 const [ROUNDHOUSE, HEAD_KICK] = STANDING_KICKS.map(move => chambered(move, 0.15, 0.24)) as [Move, Move];
 
@@ -88,7 +91,7 @@ export const COMBOS: Combo[] = [
   combo('Wrecking ball', 'PPK', HORSE, STIRRUP, LEAPING_KICK),
   combo('Sandwich', 'PkP', HAYMAKER, STOMACH, UPPERCUT),
   combo('Knock knock', 'kkk', STOMACH_KICK, STOMACH_KICK, { ...FACE_KICK, seconds: { windUp: 0.15, strike: 0.2, recover: 0.16 } }),
-  combo('Knock knock', 'kkk', ...SLAPS, { ...FACE_KICK, seconds: { windUp: 0.13, strike: 0.2, recover: 0.16 }, close: 0.2 }),
+  combo('Knock knock', 'kkk', ...SLAPS, { ...FACE_KICK, seconds: { windUp: 0.18, strike: 0.24, recover: 0.16 }, close: 0.35 }),
   // a little higher every time, until there is nowhere left to go
   combo('Stairway to heaven', 'kkkkk', ...[SHIN_KICK, STOMACH_KICK, CHEST_KICK, FACE_KICK].map(move => chambered(move, 0.08, 0.16)), FLASH_KICK),
   combo('Clinch', 'PKP', ELBOW, KNEE, SPINNING_BACKFIST),
@@ -96,7 +99,13 @@ export const COMBOS: Combo[] = [
   combo('Tornado', 'KKK', ...[ROUNDHOUSE, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK].map(move => chambered(move, 0.14, 0.22))),
   combo('Tornado', 'KKK', ...[SIDE_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK].map(move => chambered(move, 0.14, 0.22))),
   combo('Tornado', 'KKK', ...[CRESCENT_KICK, HOOK_KICK].map(move => chambered(move, 0.16, 0.24)), WHIRLWIND_KICK),
-  combo('Tornado', 'KKK', ...[SIDE_THRUST, HIGH_ROUND].map(move => chambered(move, 0.15, 0.22)), BOSS_SPIN),
+  combo('Tornado', 'KKK', ...[SIDE_THRUST, HIGH_ROUND].map(move => chambered(move, 0.15, 0.22)), hurried(BOSS_SPIN, 0.85)),
+  combo('Tornado', 'KKK', ...[CRESCENT_KICK, WHEEL_KICK].map(move => chambered(move, 0.15, 0.3)), QUICK_TORNADO),
+  combo('Tornado', 'KKK', ...[WHEEL_KICK, SPINNING_HOOK_KICK].map(move => chambered(move, 0.17, 0.3)), QUICK_CORKSCREW),
+  // never stops turning, and every time round it is a little higher
+  combo('Merry-go-round', 'kKK', TURNING_HEEL, hurried(WHEEL_KICK, 0.8), QUICK_CORKSCREW),
+  combo('Merry-go-round', 'kKK', TURNING_HEEL, SPINNING_HOOK_KICK, QUICK_TORNADO),
+  combo('Revolving door', 'KkK', chambered(SIDE_THRUST, 0.15, 0.22), TURNING_HEEL, QUICK_CORKSCREW),
   combo('Drunken master', 'pkk', TIPSY, STUMBLE, REEL),
   combo('Short fuse', 'kpP', STOMACH, BACKFIST, SPINNING_BACKFIST),
   combo('House rules', 'KPP', chambered(SIDE_THRUST, 0.15, 0.22), ELBOW, DOUBLE_PALM),

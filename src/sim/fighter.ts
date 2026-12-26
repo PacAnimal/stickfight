@@ -1,6 +1,7 @@
 import type { AttackKind } from './attacks.ts';
 import type { Ledge } from './climbs.ts';
-import { isGun, type Door, type Item } from './items.ts';
+import { isGun, type Door, type Item, type ItemKind } from './items.ts';
+import type { Ladder } from './ladders.ts';
 import type { Point } from './ragdoll.ts';
 import { MAX_HEALTH, NO_INPUT, type Input, type Stickman } from './stickman.ts';
 
@@ -16,6 +17,8 @@ const COMBO: { attack: AttackKind; rest: number }[] = [
 // with an arm gone
 const KICK_INSTEAD: Record<AttackKind, AttackKind> = { lightPunch: 'lightKick', heavyPunch: 'heavyKick', lightKick: 'lightKick', heavyKick: 'heavyKick' };
 const FIRST_REST = 0.5;
+// with the other blade out of the way
+const RIPOSTE_REST = 0.35;
 const FLOORED_SECONDS = 0.5;
 export const STOMPING_DISTANCE = 0.5;
 // what is left of somebody a sword in the chest would kill
@@ -31,12 +34,24 @@ const COMMITTED_SECONDS = 0.28;
 const RELOADED_REST = 1.5;
 
 // what stands in his way, and how to get past it
-export interface Terrain { loot: readonly Item[]; doors: readonly Door[]; ledges: readonly Ledge[]; floorAt(x: number, y: number): number }
+export interface Terrain { loot: readonly Item[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; floorAt(x: number, y: number): number }
 // how far he goes for a weapon, how long he looks at it first, and when he gives up on it
 const TEMPTING_DISTANCE = 4;
 const TEMPTED_SECONDS = 0.7;
 const FETCHING_SECONDS = 4;
 const STOOPING_DISTANCE = 0.5;
+// once down he does not get up again for this little
+const SWAY = 0.25;
+// what each weapon is worth to him with somebody far away, and with him close
+const WORTH: Record<'far' | 'near', Record<ItemKind, number>> = { far: { rifle: 3, gun: 2, shotgun: 1, sword: 0, bat: 0, extinguisher: 0 }, near: { shotgun: 1, bat: 1, rifle: 0, gun: 0, sword: 0, extinguisher: 0 } };
+const FAR = 3.2;
+// from how far off he throws something heavy
+const LOBBING = { nearest: 1.2, farthest: 4 };
+// some hardly ever swap, others nearly always do, and some need longer to make up their minds
+const WILLING = { least: 0.25, most: 0.9 };
+const DECIDING_SECONDS = { least: 0.15, most: 0.9 };
+// lets go of the old one just before he gets to the new one
+const SWAPPING_DISTANCE = 1;
 const SWAGGERING = { nearest: 3, farthest: 6 };
 // somebody this close would hit him while he bends down
 const UNSAFE_DISTANCE = 1.3;
@@ -55,6 +70,13 @@ const AT_THE_EDGE = 0.5;
 const ROOM_AT_THE_TOP = 1.7;
 // how often he comes down with his foot first
 const DEATH_FROM_ABOVE = 3;
+// no wall higher than this can be jumped at
+const HIGHEST_JUMP = 3.1;
+const AT_LADDER = 0.18;
+// steps low enough to walk up, and how closely he looks
+const WALKABLE = { step: 0.5, every: 0.28, farthest: 9 };
+// some do not bother with the handle
+const DOOR_KICKERS = 0.4;
 const DIVING_DISTANCE = 1.9;
 
 // Plays an enemy by pressing the same keys a person has.
@@ -73,27 +95,60 @@ export class Fighter {
   private sights: Point | null = null;
   // up was held a step ago, and only a new press is a jump
   private jumped = false;
+  private pressed = false;
   private descents = 0;
   private heldUp = 0;
   private shoves = 0;
-  private fetching: { item: Item; time: number } | null = null;
-  // could not get to these
+  private fetching: { item: Item; time: number; tempted: number } | null = null;
+  private dice: number;
+  private readonly willing: number;
+  // once he has made up his mind about a weapon it stays that way
+  private readonly opinions = { far: new WeakMap<Item, boolean>(), near: new WeakMap<Item, boolean>() };
+  // could not get to these, or did not want them any more
   private readonly beyond = new WeakSet<Item>();
 
+  private readonly bursts: boolean;
   private readonly runs: boolean;
   // how long he hesitates between blows, 1 is a fair fight
   private readonly caution: number;
 
-  constructor(alert: boolean, runs = false, caution = 1) {
+  // luck is from 0 to 1, and makes him somebody of his own
+  constructor(alert: boolean, runs = false, caution = 1, luck = 0.5) {
+    this.dice = 1 + Math.floor(luck * 2147483645);
+    this.willing = this.between(WILLING);
+    this.bursts = this.roll() < DOOR_KICKERS;
     this.alert = alert;
     this.runs = runs;
     this.caution = caution;
     this.rest = FIRST_REST * caution;
   }
 
+  // heard something
+  startle(): void {
+    this.alert = true;
+  }
+
+  private roll(): number {
+    this.dice = this.dice * 16807 % 2147483647;
+    return this.dice / 2147483647;
+  }
+
+  private between({ least, most }: { least: number; most: number }): number {
+    return least + this.roll() * (most - least);
+  }
+
+  // would rather have that one than the one in his hand
+  private prefers(item: Item, held: Item, distance: number): boolean {
+    const range = distance > FAR ? 'far' : 'near', opinions = this.opinions[range];
+    if (WORTH[range][item.kind] <= WORTH[range][held.kind]) return false;
+    if (!opinions.has(item)) opinions.set(item, this.roll() < this.willing);
+    return opinions.get(item)!;
+  }
+
   think(self: Stickman, foe: Stickman, terrain: Terrain, dt: number, turn = true): Input {
     const input = this.unblock(self, this.decide(self, foe, terrain, dt, turn), terrain, dt);
     this.jumped = input.up;
+    this.pressed = input.interact;
     if (self.sights !== this.sights) self.aim(this.sights);
     return input;
   }
@@ -112,8 +167,9 @@ export class Fighter {
     this.aimed = 0;
     if (!self.attack) this.sights = null;
     const { x } = self.ragdoll.centre(), gap = foe.ragdoll.centre().x - x, side = Math.sign(gap);
-    const shut = doors.find(d => !d.open && (d.x - x) * side > 0 && Math.abs(d.x - x) < Math.abs(gap));
-    this.alert ||= self.health < MAX_HEALTH || (!shut && Math.abs(gap) < (terrain.ledges.length > 0 ? LOOKOUT_DISTANCE : NOTICE_DISTANCE));
+    const { height } = self.ragdoll.floor(), indoors = terrain.ledges.length > 0;
+    const shut = doors.find(d => !d.open && Math.abs(d.y - height) < 1 && (d.x - x) * side > 0 && Math.abs(d.x - x) < Math.abs(gap));
+    this.alert ||= self.health < MAX_HEALTH || (!shut && Math.abs(gap) < (indoors ? LOOKOUT_DISTANCE : NOTICE_DISTANCE) && (!indoors || terrain.sees(self, foe)));
     if (self.action === 'down') return this.getUp(self, dt);
     if (foe.action !== 'down') this.stomped = false;
     if (this.alert && turn && !shut && !self.helpless && self.above(foe) && !foe.dead && !this.stomped) return this.stomp(self, foe, gap);
@@ -122,6 +178,8 @@ export class Fighter {
       return NO_INPUT;
     }
     this.rest -= dt;
+    if (self.parried) this.rest = Math.min(this.rest, RIPOSTE_REST * this.caution);
+    self.parried = false;
     const errand = this.fetch(self, foe, terrain, dt);
     if (errand) return errand;
     const swagger = this.swagger(self, foe, Math.abs(gap));
@@ -130,8 +188,12 @@ export class Fighter {
     if (way) return way;
     const input = { ...NO_INPUT };
     if (isGun(self.holding?.kind) && !self.holding!.spent && !shut && self.ragdoll.facing === side && Math.abs(gap) < SHOOTING_DISTANCE) return this.gunplay(self, foe, Math.abs(gap), aimed, dt, turn);
+    if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
     if (self.running !== (this.runs && Math.abs(gap) > RUN_UP)) input.run = true;
-    if (shut && Math.abs(shut.x - x) < DOOR_DISTANCE) input.interact = true;
+    if (shut && Math.abs(shut.x - x) < DOOR_DISTANCE && self.ragdoll.facing === side) {
+      if (this.bursts && indoors) input.heavyKick = !self.attack;
+      else input.interact = true;
+    }
     else if (Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = true;
     else if (turn && this.rest <= 0) {
       const { attack, rest } = COMBO[this.blows++ % COMBO.length]!;
@@ -150,23 +212,27 @@ export class Fighter {
     return { ...NO_INPUT, taunt: this.swaggered };
   }
 
-  // goes for a weapon nearby, unless he has one, or somebody is in the way or about to hit him
+  // goes for a weapon nearby, if he has none or likes it better, unless somebody is in the way or about to hit him
   private fetch(self: Stickman, foe: Stickman, { loot }: Terrain, dt: number): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), gap = foe.ragdoll.centre().x - x, floor = self.ragdoll.floor().height;
     const off = (item: Item): number => item.position().x - x;
-    const wanted = (item: Item): boolean => !item.held && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < TEMPTING_DISTANCE && item.position().y < y && item.position().y > floor - 0.1 && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
-    const free = !self.holding && !self.armless && !self.clinging && self.action !== 'air' && (self.stooping || Math.abs(gap) > UNSAFE_DISTANCE);
+    const { holding } = self, wanted = (item: Item): boolean => (!holding || this.prefers(item, holding, Math.abs(gap))) && !item.held && !item.thrower && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < TEMPTING_DISTANCE && item.position().y < y && item.position().y > floor - 0.1 && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
+    const free = !(holding && self.attack) && !self.armless && !self.clinging && self.action !== 'air' && (self.stooping || Math.abs(gap) > UNSAFE_DISTANCE);
     const item = !free ? undefined : this.fetching && wanted(this.fetching.item) ? this.fetching.item : loot.filter(wanted).sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)))[0];
     if (!item) {
       this.fetching = null;
       return null;
     }
-    if (this.fetching?.item !== item) this.fetching = { item, time: 0 };
+    if (this.fetching?.item !== item) this.fetching = { item, time: 0, tempted: holding ? this.between(DECIDING_SECONDS) : TEMPTED_SECONDS };
     this.fetching.time += dt;
-    if (this.fetching.time < TEMPTED_SECONDS) return null;
+    if (this.fetching.time < this.fetching.tempted) return null;
     if (this.fetching.time > FETCHING_SECONDS) this.beyond.add(item);
     if (self.stooping) return { ...NO_INPUT, down: true };
-    if (Math.abs(off(item)) > STOOPING_DISTANCE) return { ...NO_INPUT, [off(item) > 0 ? 'right' : 'left']: true };
+    if (holding && Math.abs(off(item)) < SWAPPING_DISTANCE) {
+      this.beyond.add(holding);
+      return { ...NO_INPUT, down: true, interact: true };
+    }
+    if (Math.abs(off(item)) > STOOPING_DISTANCE + (self.action === 'duck' ? SWAY : 0)) return { ...NO_INPUT, [off(item) > 0 ? 'right' : 'left']: true };
     return { ...NO_INPUT, down: true, interact: self.action === 'duck' && self.crouchedFor > CROUCH_SECONDS };
   }
 
@@ -175,13 +241,19 @@ export class Fighter {
     if (self.clinging) return { ...NO_INPUT, up: true };
     const { x, y } = self.ragdoll.end('torso', 'end'), at = foe.ragdoll.end('torso', 'end'), mine = terrain.floorAt(x, y), his = terrain.floorAt(at.x, at.y), side = at.x > x ? 1 : -1;
     const towards = (goal: number): Input => ({ ...NO_INPUT, [goal > x ? 'right' : 'left']: true });
+    if (self.rung) return Math.abs(self.rung.ladder.to - his) < Math.abs(self.rung.ladder.from - his) ? { ...NO_INPUT, up: true } : { ...NO_INPUT, down: true };
     if (self.action === 'air') return this.dive(self, foe);
     const near = terrain.ledges.filter(ledge => Math.abs(ledge.x - x) < LOOKING_ROUND), top = near.find(ledge => Math.abs(ledge.x - at.x) < 0.8 && Math.abs(ledge.y - mine) < 0.2);
     if (foe.clinging && top) return Math.abs(at.x - x) < ROOM_AT_THE_TOP ? { ...NO_INPUT, [side > 0 ? 'left' : 'right']: true } : NO_INPUT;
     // straight into a wall
-    const wall = near.find(({ x: edge, y: height, side: faces, wall: solid }) => solid && faces === side && side * (edge - x) > 0 && side * (at.x - edge) > 0 && height - mine > OTHER_FLOOR);
+    const wall = near.find(({ x: edge, y: height, side: faces, wall: solid }) => solid && faces === side && side * (edge - x) > 0 && side * (at.x - edge) > 0 && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP);
     const above = his - mine > OTHER_FLOOR, below = mine - his > OTHER_FLOOR;
-    const up = wall ?? (above ? near.filter(ledge => Math.abs(ledge.y - his) < 0.2 || (ledge.y < his && ledge.y - mine > OTHER_FLOOR && !ledge.wall)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] : undefined);
+    if ((above || below) && !this.walks(x, at.x, y, terrain)) {
+      const ladder = terrain.ladders.filter(({ x: stands, from, to }) => Math.abs(stands - x) < LOOKING_ROUND && Math.abs((above ? from : to) - mine) < 0.2 && (above ? to - his < OTHER_FLOOR : his - from < OTHER_FLOOR)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+      const jump = near.some(({ x: edge, y: height }) => Math.abs(edge - x) < Math.abs((ladder?.x ?? Infinity) - x) && (above ? height - his < OTHER_FLOOR && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP : Math.abs(height - mine) < 0.2));
+      if (ladder && !jump) return Math.abs(ladder.x - x) > AT_LADDER ? towards(ladder.x) : { ...NO_INPUT, interact: !this.pressed };
+    }
+    const up = wall ?? (above ? near.filter(ledge => ledge.y - mine < HIGHEST_JUMP && (Math.abs(ledge.y - his) < 0.2 || (ledge.y < his && ledge.y - mine > OTHER_FLOOR && !ledge.wall))).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] : undefined);
     if (up) {
       const start = up.x - up.side * RUN_UP_TO_WALL, off = up.side * (up.x - x);
       if (off < 0.1 || off > RUN_UP_TO_WALL + 0.15) return towards(start);
@@ -193,6 +265,18 @@ export class Fighter {
     if (!edge) return null;
     const out = -edge.side;
     return { ...towards(edge.x + out), up: out * (edge.x - x) < AT_THE_EDGE && self.ragdoll.facing === out && !this.jumped };
+  }
+
+  // stairs, or a floor that only looks like another one
+  private walks(from: number, to: number, y: number, terrain: Terrain): boolean {
+    const steps = Math.ceil(Math.abs(to - from) / WALKABLE.every);
+    if (Math.abs(to - from) > WALKABLE.farthest) return false;
+    for (let i = 1, last = terrain.floorAt(from, y), above = y - last; i <= steps; i++) {
+      const next = terrain.floorAt(from + (to - from) * i / steps, last + above);
+      if (Math.abs(next - last) > WALKABLE.step) return false;
+      last = next;
+    }
+    return true;
   }
 
   // feet first now and then, if there is somebody to land on

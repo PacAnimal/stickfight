@@ -30,22 +30,10 @@ describe('button mashing', () => {
   it.each(Array.from({ length: 24 }, (_, i) => i + 1))('survives seed %d and stands up afterwards', seed => {
     const player = mash(seed, 25);
     expectIntact(player.frames);
-    // a bag still swinging would keep bumping him
-    player.sim.world.destroyBody(player.sim.props.find(p => p.kind === 'bag')!.body);
     // long enough to get up again, had the last thing been a knockdown
     player.wait(6);
     expectStanding(player.now);
   });
-});
-
-it('never moves the bag further than it can swing in one step', () => {
-  let last: { x: number; y: number } | null = null, jumped = 0;
-  mash(9, 12, ({ props }) => {
-    const { x, y } = props.find(({ kind }) => kind === 'bag')!.body.getPosition();
-    if (last) jumped = Math.max(jumped, Math.hypot(x - last.x, y - last.y));
-    last = { x, y };
-  });
-  expect(jumped).toBeLessThan(0.15);
 });
 
 describe('turning inside a tight spot', () => {
@@ -62,7 +50,7 @@ describe('turning inside a tight spot', () => {
     expectStanding(player.now);
   });
 
-  it('keeps him in one piece up against the bag', () => {
+  it('keeps him in one piece up against a pile of crates', () => {
     const player = new Playtester();
     player.hold('right', 3);
     player.play(flips);
@@ -87,4 +75,12 @@ it('replays identically', () => {
 it('rejects scripts it does not understand', () => {
   expect(() => new Playtester().play('fly 1')).toThrow('Bad playtest step');
   expect(() => new Playtester().play('left -1')).toThrow('Bad playtest step');
+});
+
+it('survives somebody with nothing below him', () => {
+  const player = new Playtester({ props: false });
+  player.wait(0.2);
+  const lost = player.sim.sendIn({ x: 60, fights: false });
+  player.wait(1);
+  expect(Number.isFinite(lost.ragdoll.centre().y)).toBe(true);
 });

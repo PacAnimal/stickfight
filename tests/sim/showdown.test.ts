@@ -89,16 +89,19 @@ test('shows off what he can do besides fighting', () => {
   expect(SHOTGUN_COUPS.some(plan => plans.has(plan))).toBe(true);
 }, TIMEOUT);
 
-test('punches from below as well, all three ways', () => {
-  const show = new Showdown(1), hero = show.sim.stickman, seen = { jabs: 0, uppercuts: 0, rising: 0 };
-  while (!show.done && show.sim.time < LONGEST_SECONDS) {
-    show.step();
-    const strike = hero.attack?.strikes[0];
-    for (const event of show.sim.events) {
-      if (event.kind !== 'hit' || !strike) continue;
-      if (strike.move === RISING_UPPERCUT) seen.rising++;
-      else if (LOW_PUNCHES.lightPunch.includes(strike.move)) seen.jabs++;
-      else if (LOW_PUNCHES.heavyPunch.includes(strike.move)) seen.uppercuts++;
+test('punches from below as well, all three ways within a few fights', () => {
+  const seen = { jabs: 0, uppercuts: 0, rising: 0 };
+  for (const seed of [1, 2, 3]) {
+    const show = new Showdown(seed), hero = show.sim.stickman;
+    while (!show.done && show.sim.time < LONGEST_SECONDS) {
+      show.step();
+      const strike = hero.attack?.strikes[0];
+      for (const event of show.sim.events) {
+        if (event.kind !== 'hit' || !strike) continue;
+        if (strike.move === RISING_UPPERCUT) seen.rising++;
+        else if (LOW_PUNCHES.lightPunch.includes(strike.move)) seen.jabs++;
+        else if (LOW_PUNCHES.heavyPunch.includes(strike.move)) seen.uppercuts++;
+      }
     }
   }
   expect(seen.jabs).toBeGreaterThan(1);

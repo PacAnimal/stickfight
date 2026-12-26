@@ -175,8 +175,6 @@ it('shoves crates out of the way', () => {
   const player = withProps();
   const crate = player.sim.props.find(p => p.kind === 'crate')!;
   const before = crate.body.getPosition().x;
-  // a bag on its way back would knock him over first
-  player.sim.world.destroyBody(player.sim.props.find(p => p.kind === 'bag')!.body);
   player.play('right 2.8, down 0.4');
   player.hold(['down', 'right'], 3);
   expect(crate.body.getPosition().x).toBeGreaterThan(before + 0.2);

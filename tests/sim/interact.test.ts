@@ -50,6 +50,23 @@ it('can swap the sword for the gun', () => {
   pickUp(player, 'gun');
 });
 
+it.each([2, 3])('goes through %i weapons in the same spot, the nearest first, before it is the first one again', count => {
+  const player = new Playtester({ props: false }), { sim } = player, kinds = (['rifle', 'gun', 'sword'] as const).slice(0, count);
+  kinds.forEach((kind, i) => (sim as unknown as { lay(kind: string, x: number): void }).lay(kind, 0.3 + i * 0.15));
+  player.wait(1);
+  const seen = Array.from({ length: count * 2 + 1 }, () => {
+    player.play('down+interact 0.05, wait 1');
+    const { holding } = player.now;
+    player.play('down+interact 0.05, wait 1');
+    expect(player.now.holding).toBeNull();
+    return holding;
+  });
+  const round = seen.slice(0, count);
+  expect(round[0]).toBe('rifle');
+  expect(new Set(round)).toEqual(new Set(kinds));
+  expect(seen).toEqual([...round, ...round, round[0]]);
+});
+
 describe('a quick tap of down and space', () => {
   const near = (x: number, facing: 1 | -1 = 1): Playtester => {
     const player = alone();

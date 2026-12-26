@@ -1,12 +1,13 @@
 import { Vec2, type Body } from 'planck';
 import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName } from '../sim/skeleton.ts';
 import { Door, type Item, type ItemKind } from '../sim/items.ts';
-import type { Point } from '../sim/ragdoll.ts';
+import { GRAVITY, type Point } from '../sim/ragdoll.ts';
 import type { SimEvent } from '../sim/events.ts';
 import { ARROW } from '../sim/signpost.ts';
-import { cigaretteLength, GRAVITY, type Stickman } from '../sim/stickman.ts';
+import { cigaretteLength, type Stickman } from '../sim/stickman.ts';
 import type { Level, Platform } from '../sim/level.ts';
 import { CASING, type Prop, type Simulation } from '../sim/simulation.ts';
+import { debris } from './world.ts';
 
 export interface Capsule { from: Point; to: Point; radius: number }
 
@@ -16,12 +17,17 @@ const DEPTHS: Partial<Record<BoneName, [from: number, to: number]>> = {
   nearUpperArm: [0, 0.17], nearForearm: [0.17, 0.12], farUpperArm: [0, -0.17], farForearm: [-0.17, -0.2],
   nearThigh: [0.02, 0.09], nearShin: [0.09, 0.11], nearFoot: [0.11, 0.13], farThigh: [-0.02, -0.09], farShin: [-0.09, -0.11], farFoot: [-0.11, -0.13],
 };
+// on a ladder, seen from behind: a hand and a foot on either side, elbows and knees out
+const CLIMBING_DEPTHS: typeof DEPTHS = {
+  nearUpperArm: [0.03, 0.25], nearForearm: [0.25, 0.17], farUpperArm: [-0.03, -0.25], farForearm: [-0.25, -0.17],
+  nearThigh: [0.03, 0.2], nearShin: [0.2, 0.13], nearFoot: [0.13, 0.17], farThigh: [-0.03, -0.2], farShin: [-0.2, -0.13], farFoot: [-0.13, -0.17],
+};
 const HAND_DEPTH = 0.12;
 const LEG = /Thigh|Shin|Foot/;
 // both hands on the hilt
 const handDepth = ({ twist }: Stickman): number => twist === 0 ? HAND_DEPTH : 0;
 const depthOf = (figure: Stickman, name: BoneName): [from: number, to: number] | undefined => {
-  const depths = figure.ragdoll.lost.includes(name) ? undefined : DEPTHS[name];
+  const depths = figure.ragdoll.lost.includes(name) ? undefined : (figure.rung ? CLIMBING_DEPTHS : DEPTHS)[name];
   return depths && figure.twist !== 0 && name.endsWith('Forearm') ? [depths[0], 0] : depths;
 };
 // seen slightly from above, and what is near is bigger
@@ -32,26 +38,33 @@ export interface Seen extends Point { scale: number; depth: number }
 export type Eye = (at: Point, depth?: number) => Seen;
 
 // turns every point of him about the line through his hips, and shows it from the side again
-export function eyeOn({ ragdoll, yaw, twist, slungBy }: Stickman, turn = yaw + twist): Eye {
+export function eyeOn({ ragdoll, yaw, twist, slungBy, rung }: Stickman, turn = yaw + twist): Eye {
   if (slungBy) return eyeOn(slungBy);
   if (turn === 0) return ({ x, y }) => ({ x, y, scale: 1, depth: 0 });
-  const { facing } = ragdoll, axis = ragdoll.end('torso', 'end').x, floor = ragdoll.floor().height, cos = Math.cos(turn), sin = Math.sin(turn);
+  const { facing } = ragdoll, axis = ragdoll.end('torso', 'end').x, floor = ragdoll.floor().height, cos = Math.cos(turn), sin = Math.sin(turn), tilt = rung ? 0 : TILT;
   return ({ x, y }, depth = 0) => {
     const ahead = facing * (x - axis), nearer = ahead * sin, scale = 1 + PERSPECTIVE * nearer;
     // the feet stay on the floor
-    return { x: axis + facing * (ahead * cos - depth * sin) * scale, y: y - nearer * TILT * Math.max(0, Math.min(1, y - floor)), scale, depth: nearer };
+    return { x: axis + facing * (ahead * cos - depth * sin) * scale, y: y - nearer * tilt * Math.max(0, Math.min(1, y - floor)), scale, depth: nearer };
   };
 }
 
-export function figureShape(figure: Stickman): Capsule[] {
+const BURIED = { arm: /^near(UpperArm|Forearm)$/, leg: /^near(Thigh|Shin|Foot)$/ };
+// what he has through somebody is drawn before them, so it goes in on one side and comes out on the other
+export const buriedShape = (figure: Stickman): Capsule[] => figure.buried ? figureShape(figure, name => BURIED[figure.buried!].test(name)) : [];
+export const unburiedShape = (figure: Stickman): Capsule[] => figureShape(figure, name => !figure.buried || !BURIED[figure.buried].test(name));
+
+export function figureShape(figure: Stickman, shown: (name: BoneName) => boolean = () => true): Capsule[] {
   const { ragdoll } = figure, [waist, hips] = ragdoll.lower(), upper = eyeOn(figure), lower = eyeOn(figure, figure.yaw);
   const capsule = (from: Point, to: Point, radius: number, [a, b] = [0, 0], eye = upper): Capsule => {
     const start = eye(from, a), end = eye(to, b);
     return { from: start, to: end, radius: radius * (start.scale + end.scale) / 2 };
   };
-  return [...BONE_NAMES.filter(name => name !== 'head' || !ragdoll.headless).map(name => name === 'head'
-    ? capsule(ragdoll.end('head', 'end'), ragdoll.end('head', 'end'), HEAD_RADIUS)
-    : capsule(ragdoll.end(name, 'start'), name === 'torso' ? ragdoll.waist() : ragdoll.end(name, 'end'), LIMB_RADIUS, depthOf(figure, name), LEG.test(name) ? lower : upper)), capsule(waist, hips, LIMB_RADIUS)];
+  const { sunk, swells } = figure.headache, top = ragdoll.end('head', 'end'), chest = ragdoll.spine(0.2);
+  const head = { x: top.x + (chest.x - top.x) * sunk, y: top.y + (chest.y - top.y) * sunk + HEAD_RADIUS * 0.8 * (swells - 1) };
+  return [...BONE_NAMES.filter(name => shown(name) && (name !== 'head' || !ragdoll.headless)).map(name => name === 'head'
+    ? capsule(head, head, HEAD_RADIUS * swells * (1 - 0.72 * sunk))
+    : capsule(ragdoll.end(name, 'start'), name === 'torso' ? ragdoll.waist() : ragdoll.end(name, 'end'), LIMB_RADIUS, depthOf(figure, name), LEG.test(name) ? lower : upper)), ...(shown('torso') ? [capsule(waist, hips, LIMB_RADIUS)] : [])];
 }
 
 // what comes out of nowhere while he waits. the smoke is an event
@@ -94,8 +107,25 @@ function trinketShape(figure: Stickman): Painted[] {
   });
 }
 
+// about as big as his fist
+const HEART_SIZE = 0.6;
+// with what it was attached to, in his fist
+function heartShape({ ragdoll, heart }: Stickman): Painted[] {
+  if (!heart) return [];
+  const { x, y } = ragdoll.end('nearForearm', 'end'), { facing } = ragdoll, at = (across: number, up: number): Point => ({ x: x + facing * (0.09 + across * HEART_SIZE * heart), y: y + 0.02 + up * HEART_SIZE * heart });
+  const part = (from: Point, to: Point, radius: number, colour = 0xd00000): Painted => ({ shape: { from, to, radius: radius * HEART_SIZE * heart }, colour });
+  return [part(at(-0.02, 0.05), at(-0.05, 0.13), 0.016, 0x900000), part(at(0.02, 0.05), at(0.05, 0.12), 0.013, 0x900000), part(at(-0.035, 0.03), at(0, -0.05), 0.05), part(at(0.035, 0.03), at(0, -0.05), 0.05)];
+}
+
+// from the valve, sagging, to the hand with the other end
+function hoseShape({ ragdoll, holding, hosing }: Stickman): Painted[] {
+  if (!hosing || !holding) return [];
+  const from = holding.handle(), to = ragdoll.end('farForearm', 'end'), at = (t: number): Point => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t - 0.3 * t * (1 - t) });
+  return Array.from({ length: 6 }, (_, i) => ({ shape: { from: at(i / 6), to: at((i + 1) / 6), radius: 0.018 }, colour: 0x222222 }));
+}
+
 export function belongings(figure: Stickman): Painted[] {
-  const { ragdoll, hat, cigarette } = figure, eye = eyeOn(figure), painted = trinketShape(figure);
+  const { ragdoll, hat, cigarette } = figure, eye = eyeOn(figure), painted = [...trinketShape(figure), ...heartShape(figure), ...hoseShape(figure)];
   if (cigarette && !ragdoll.headless) {
     const { at, ahead } = figure.mouth(), long = cigaretteLength(cigarette.burnt), to = (along: number): Point => ({ x: at.x + ahead.x * along, y: at.y + ahead.y * along });
     painted.push({ shape: { from: at, to: to(long), radius: 0.017 }, colour: 0 }, { shape: { from: to(0.03), to: to(long), radius: 0.01 }, colour: 0xffffff });
@@ -204,6 +234,20 @@ export const LABEL_OFFSET: Record<BoneName, Point> = {
 
 // outlines pointing right, origin at the middle of the item
 const ITEM_OUTLINES: Record<ItemKind, [x: number, y: number][][]> = {
+  // the knob, the taped handle, and the rest
+  bat: [
+    [[-0.43, -0.026], [-0.405, -0.026], [-0.405, 0.026], [-0.43, 0.026]],
+    [[-0.405, -0.015], [-0.18, -0.017], [-0.18, 0.017], [-0.405, 0.015]],
+    [[-0.18, -0.017], [0.02, -0.026], [0.18, -0.037], [0.4, -0.037], [0.43, -0.022], [0.43, 0.022], [0.4, 0.037], [0.18, 0.037], [0.02, 0.026], [-0.18, 0.017]],
+  ],
+  // hose, valve, lever, bottle and label
+  extinguisher: [
+    [[-0.27, 0.05], [-0.17, 0.17], [0.1, 0.155], [0.1, 0.13], [-0.16, 0.145], [-0.25, 0.04]],
+    [[-0.32, -0.055], [-0.2, -0.055], [-0.2, 0.055], [-0.32, 0.055]],
+    [[-0.345, -0.05], [-0.33, -0.05], [-0.345, 0.1], [-0.36, 0.1]],
+    [[-0.21, -0.08], [-0.17, -0.13], [0.32, -0.13], [0.33, -0.11], [0.33, 0.11], [0.32, 0.13], [-0.17, 0.13], [-0.21, 0.08]],
+    [[-0.04, -0.075], [0.13, -0.075], [0.13, 0.075], [-0.04, 0.075]],
+  ],
   sword: [
     [[-0.5, -0.018], [-0.34, -0.018], [-0.34, 0.018], [-0.5, 0.018]],
     [[-0.35, -0.07], [-0.32, -0.07], [-0.32, 0.07], [-0.35, 0.07]],
@@ -244,6 +288,9 @@ export function itemShape(item: Item, eye?: Eye, depth = HAND_DEPTH): Point[][] 
   }));
 }
 
+const ITEM_COLOURS: Partial<Record<ItemKind, number[]>> = { bat: [0xc99a5b, 0x333333, 0xd9ac6c], extinguisher: [0x222222, 0x333333, 0x222222, 0xd02020, 0xffffff] };
+export const itemColour = ({ kind }: Item, part: number): number => ITEM_COLOURS[kind]?.[part] ?? 0x000000;
+
 // everything lying about, and what they hold as they turn. toward the viewer it is in front of whoever holds it
 export function itemShapes(sim: Simulation): { item: Item; parts: Point[][]; inFront: boolean }[] {
   return sim.items.map(item => {
@@ -252,11 +299,16 @@ export function itemShapes(sim: Simulation): { item: Item; parts: Point[][]; inF
   });
 }
 
-// the panel foreshortens as it swings out towards the viewer
-export function doorShape({ x, y, swing }: Door): Point[] {
+// the panel foreshortens as it swings out towards the viewer, or goes over in one piece
+export function doorShape({ x, y, swing, way, fallen }: Door): Point[] {
   const half = Door.thickness / 2;
-  const free = x + half + Door.width * swing;
-  return [{ x: x - half, y }, { x: x - half, y: y + Door.height }, { x: free, y: y + Door.height - 0.1 * swing }, { x: free, y }];
+  if (fallen) {
+    // one that was blasted in turns round on its way, so his side of it shows
+    const s = Math.sin(fallen.angle) * way, c = Math.cos(fallen.angle), foot = x + way * (half + fallen.away), back = -way * (half + (fallen.hole === null ? 0 : Math.sin(2 * fallen.angle) * Door.width * 0.6)), front = way * half;
+    return [[back, 0], [back, Door.height], [front, Door.height], [front, 0]].map(([across = 0, up = 0]) => ({ x: foot + up * s + across * c, y: y + fallen.up + up * c + Math.abs(s) * half - across * s }));
+  }
+  const hinge = x - way * half, free = x + way * (half + Door.width * swing);
+  return [{ x: hinge, y }, { x: hinge, y: y + Door.height }, { x: free, y: y + Door.height - 0.1 * swing }, { x: free, y }];
 }
 
 export interface PropShape { outline: Point[] | null; centre: Point; angle: number; radius: number }
@@ -265,7 +317,7 @@ export function propShape(prop: Prop): PropShape {
   const { x, y } = prop.body.getPosition();
   const angle = prop.body.getAngle();
   if (prop.kind === 'ball') return { outline: null, centre: { x, y }, angle, radius: prop.radius };
-  const [w, h] = prop.kind === 'crate' ? [prop.size / 2, prop.size / 2] : [prop.width / 2, prop.height / 2];
+  const [w, h] = prop.kind === 'crate' ? [prop.size / 2, prop.size / 2] : [prop.width / 2, prop.size / 2];
   return { outline: boxShape(prop.body, w, h), centre: { x, y }, angle, radius: 0 };
 }
 
@@ -305,7 +357,7 @@ export interface CrateArt { boards: Line[]; frame: Line[]; solid: Point[][]; pap
 const BARCODE = [0, 0.02, 0.05, 0.06, 0.09, 0.12, 0.13, 0.16];
 
 export function crateArt(prop: Prop): CrateArt | null {
-  if (prop.kind !== 'crate') return null;
+  if (prop.kind !== 'crate' || prop.printer) return null;
   const { size, serial, body } = prop, { boards: width, upright, frame, brace, mark } = CRATE_DESIGNS[serial % CRATE_DESIGNS.length]!;
   // everything on a small one is smaller, but not by as much
   const half = size / 2, scale = Math.min(1, 0.35 + size * 0.65), rim = 0.09 * scale, side = frame === 'full' ? half - rim : half, inner = frame === 'corners' ? half : half - rim, mirror = serial % 2 === 0 ? 1 : -1;
@@ -359,7 +411,11 @@ export const casingShapes = ({ casings }: Simulation): Point[][] => casings.map(
 const box = (left: number, right: number, top: number, low: number): Point[] => [{ x: left, y: top }, { x: right, y: top }, { x: right, y: low }, { x: left, y: low }];
 export const slabShape = ({ from, to, y, thickness }: Platform): Point[] => box(from, to, y, y - thickness);
 
-export function terrainShapes({ grounds, platforms }: Level, from: number, to: number, bottom: number): { earth: Point[][]; edges: Line[]; slabs: Point[][] } {
+// round a ladder
+const HOLE = 0.36;
+
+export function terrainShapes({ grounds, platforms, ladders }: Level, from: number, to: number, bottom: number): { earth: Point[][]; edges: Line[]; slabs: Point[][]; holes: Point[][] } {
+  const near = platforms.filter(slab => slab.to > from && slab.from < to).map(slab => ({ slab, through: ladders.filter(({ x, from: foot, to: top }) => x > slab.from && x < slab.to && slab.y > foot && slab.y < top + 0.01).map(({ x }) => ({ left: Math.max(slab.from, x - HOLE), right: Math.min(slab.to, x + HOLE) })).sort((a, b) => a.left - b.left) }));
   const seen = grounds.filter(ground => ground.to > from && ground.from < to);
   return {
     earth: seen.map(({ from: left, to: right, y }) => box(left, right, y, Math.min(y, bottom))),
@@ -367,14 +423,16 @@ export function terrainShapes({ grounds, platforms }: Level, from: number, to: n
       const next = seen[i + 1];
       return [[{ x: left, y }, { x: right, y }], ...(next ? [[{ x: right, y }, { x: right, y: next.y }] satisfies Line] : [])];
     }),
-    slabs: platforms.filter(slab => slab.to > from && slab.from < to).map(slabShape),
+    // what is left of them between the ladders
+    slabs: near.flatMap(({ slab, through }) => [...through, { left: slab.to, right: slab.to }].map(({ left }, i) => ({ ...slab, from: through[i - 1]?.right ?? slab.from, to: left })).filter(part => part.to - part.from > 0.01).map(slabShape)),
+    holes: near.flatMap(({ slab, through }) => through.map(({ left, right }) => slabShape({ ...slab, from: left, to: right }))),
   };
 }
 
-// this way, with its middle there
-export function arrowShape({ x, y }: Point): Point[] {
-  const { shaft, head, neck } = ARROW_PARTS, end = ARROW.length / 2;
-  return [[-end, shaft], [neck, shaft], [neck, head], [end, 0], [neck, -head], [neck, -shaft], [-end, -shaft]].map(([dx = 0, dy = 0]) => ({ x: x + dx, y: y + dy }));
+// with its middle there
+export function arrowShape({ x, y }: Point, angle = 0): Point[] {
+  const c = Math.cos(angle), s = Math.sin(angle), { shaft, head, neck } = ARROW_PARTS, end = ARROW.length / 2;
+  return [[-end, shaft], [neck, shaft], [neck, head], [end, 0], [neck, -head], [neck, -shaft], [-end, -shaft]].map(([dx = 0, dy = 0]) => ({ x: x + dx * c - dy * s, y: y + dx * s + dy * c }));
 }
 
 // half as high as they are, and where the head begins
@@ -384,10 +442,12 @@ const CRACKS = [-0.55, -0.44, -0.29, -0.2, -0.05, 0.1, 0.19, 0.3, 0.4, 0.55];
 export const SHATTER_SECONDS = 1.6;
 const SHARD_FADE_SECONDS = 0.5;
 
-// what is left of the arrow or a crate
+// what is left of an arrow, a crate, or whatever else was in the way
 export function shards(event: SimEvent, time: number, floor = 0): Shard[] {
   if (time > SHATTER_SECONDS) return [];
-  if (event.kind === 'shatter') return scattered(arrowPieces(), event.middle, event.direction, time, floor).map(shard => ({ ...shard, colour: 0x000000 }));
+  if (event.kind === 'shatter') return scattered(turned(arrowPieces(), event.angle ?? 0), event.middle, event.direction, time, floor).map(shard => ({ ...shard, colour: 0x000000 }));
+  const pieces = debris(event);
+  if (pieces.length > 0) return scattered(pieces.map(({ corners }) => corners), event, 'direction' in event ? event.direction ?? 1 : 1, time, floor).map((shard, i) => ({ ...shard, colour: pieces[i]!.colour }));
   return event.kind === 'smash' ? scattered(planks(event.size, event.angle), event, event.direction, time, floor).map(shard => ({ ...shard, colour: 0xffffff })) : [];
 }
 
@@ -395,11 +455,16 @@ export interface Shard { outline: Point[]; opacity: number; colour: number }
 
 // boards, each broken across somewhere
 function planks(size: number, angle: number): number[][][] {
-  const boards = Math.max(5, Math.round(size / 0.2)), c = Math.cos(angle), s = Math.sin(angle);
-  return Array.from({ length: boards }, (_, i) => {
+  const boards = Math.max(5, Math.round(size / 0.2));
+  return turned(Array.from({ length: boards }, (_, i) => {
     const low = size * (i / boards - 0.5), high = low + size / boards, crack = size * ((i * 2 % 5) - 2) * 0.12;
     return [[[-size / 2, low], [crack - 0.03, low], [crack + 0.03, high], [-size / 2, high]], [[crack - 0.03, low], [size / 2, low], [size / 2, high], [crack + 0.03, high]]];
-  }).flat().map(corners => corners.map(([x, y]) => [x! * c - y! * s, x! * s + y! * c]));
+  }).flat(), angle);
+}
+
+function turned(pieces: number[][][], angle: number): number[][][] {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return pieces.map(corners => corners.map(([x, y]) => [x! * c - y! * s, x! * s + y! * c]));
 }
 
 function arrowPieces(): number[][][] {
@@ -447,6 +512,7 @@ export function effectLines(event: SimEvent, age: number): Line[] {
     return [event.to, ...event.others].map(to => flight(event, to)).filter(({ length }) => head - TRACER_LENGTH < length)
       .map(({ length, at }) => [at(Math.max(0, head - TRACER_LENGTH)), at(Math.min(length, head))]);
   }
+  if (event.kind === 'clash') return burst(event, 13, 0.05 + 0.3 * age, 0.2 + 0.5 * age);
   if (event.kind === 'shatter') return burst(event, 11, 0.08 + 0.35 * age, 0.2 + 0.6 * age);
   if ('material' in event && event.material === 'flesh') return [];
   if (event.kind === 'hit') return burst(event, 8, 0.1 + 0.2 * age, 0.18 + 0.25 * age);
@@ -480,9 +546,9 @@ function burst({ x, y }: Point, rays: number, inner: number, outer: number): Lin
 // the hollow ring of yellow spikes round every blow, uneven as if drawn by hand
 export function hitStar(event: SimEvent, age: number): Point[][] {
   if (event.kind !== 'hit' || event.material !== 'flesh' || event.weapon === 'sword') return [];
-  const spikes = 8, inner = 0.09 + 0.1 * age;
+  const spikes = 8, size = event.weapon === 'bat' && event.thrown ? 1.8 : 1, inner = size * (0.09 + 0.1 * age);
   return Array.from({ length: spikes }, (_, i) => {
-    const angle = (i + 0.3 * (i % 3)) / spikes * 2 * Math.PI, length = (i % 2 ? 0.13 : 0.24) * (1 - 0.4 * age);
+    const angle = (i + 0.3 * (i % 3)) / spikes * 2 * Math.PI, length = size * (i % 2 ? 0.13 : 0.24) * (1 - 0.4 * age);
     const at = (r: number, side: number): Point => ({ x: event.x + Math.cos(angle) * r - Math.sin(angle) * side, y: event.y + Math.sin(angle) * r + Math.cos(angle) * side });
     return [at(inner, 0), at(inner + length * 0.3, 0.035), at(inner + length, 0), at(inner + length * 0.3, -0.035)];
   });
@@ -497,15 +563,36 @@ export function dustSpecks(event: SimEvent, time: number, floor = 0): Capsule[] 
   });
 }
 
+// what a load of shot leaves hanging in the air
+function dustCloud({ x, y }: Point, way: number, time: number): { puff: Capsule; opacity: number }[] {
+  const age = Math.min(1, time / (SMOKE_SECONDS * 1.4)), gone = 1 - (1 - age) ** 3;
+  return Array.from({ length: 16 }, (_, i) => {
+    const p = { x: x + way * (0.05 + (i * i * 7 % 17) * 0.085) * gone, y: y + Math.sin(i * 2.4) * (0.25 + (i % 5) * 0.13) * (0.3 + 0.7 * gone) };
+    return { puff: { from: p, to: p, radius: 0.04 + (0.1 + (i % 4) * 0.03) * gone }, opacity: 0.4 * (1 - age) };
+  });
+}
+
 export const SMOKE_SECONDS = 0.7;
 // thins out and slows down as it goes
 export function smokeWisps(event: SimEvent, time: number): { puff: Capsule; opacity: number }[] {
+  if (event.kind === 'door' && event.blasted) return dustCloud(event, event.direction ?? 1, time);
   if (event.kind !== 'smoke') return [];
   const age = Math.min(1, time / SMOKE_SECONDS), gone = 1 - (1 - age) ** 2;
   return Array.from({ length: event.blown ? 14 : 1 }, (_, i) => {
     const far = event.blown ? 0.1 + (i * 5 % 14) * 0.07 : 0.7, sway = event.blown ? ((i * 11 % 14) / 7 - 1) * 0.13 * gone : Math.sin(event.y * 40 + time * 9) * 0.02;
     const p = { x: event.x + event.drift.x * far * gone * SMOKE_SECONDS + (event.blown ? 0 : sway), y: event.y + event.drift.y * gone * SMOKE_SECONDS + (event.blown ? sway : 0) };
     return { puff: { from: p, to: p, radius: event.blown ? 0.025 + (0.05 + (i % 3) * 0.015) * gone : 0.02 + 0.03 * age }, opacity: (event.blown ? 0.4 : 0.55) * (1 - age) };
+  });
+}
+
+// swells, slows down and hangs in the air
+export const FOAM_SECONDS = 1.1;
+export function foamPuffs(event: SimEvent, time: number): { puff: Capsule; opacity: number }[] {
+  if (event.kind !== 'foam' || time > FOAM_SECONDS) return [];
+  const age = time / FOAM_SECONDS, gone = 1 - (1 - age) ** 3;
+  return [0, 1].map(i => {
+    const p = { x: event.x + event.drift.x * gone * (0.35 + i * 0.3) + Math.sin(event.y * 50 + i * 3) * 0.06 * gone, y: event.y + event.drift.y * gone * (0.35 + i * 0.3) - 0.25 * age * age };
+    return { puff: { from: p, to: p, radius: 0.04 + 0.15 * gone }, opacity: 0.6 * (1 - age) };
   });
 }
 

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { GUN_THROW } from '../../src/sim/attacks.ts';
+import { ITEMS, type ItemKind } from '../../src/sim/items.ts';
 import { Playtester, type Frame } from '../../src/sim/playtester.ts';
 import type { Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact, expectStanding } from './helpers.ts';
@@ -102,4 +104,45 @@ it('has him standing again after a bullet', () => {
   foe.health = 0;
   player.wait(3);
   expectStanding(player.now);
+});
+
+describe('his ammunition', () => {
+  const seeds = Array.from({ length: 20 }, (_, i) => (i + 1) * 7919);
+
+  it.each(['gun', 'shotgun', 'rifle'] as const)('is as much as in a %s off the floor', kind => {
+    const [fewest, most] = ITEMS[kind].fires!.load;
+    const loads = seeds.map(seed => new Playtester({ props: false, seed }).sim.sendIn({ x: 5, armed: kind }).holding!.rounds);
+    expect(Math.min(...loads)).toBeGreaterThanOrEqual(fewest);
+    expect(Math.max(...loads)).toBeLessThanOrEqual(most);
+    expect(new Set(loads).size).toBeGreaterThan(2);
+  });
+
+  it('goes down by one for every shot, all the way to the last, and then he comes over and uses his fists', () => {
+    const { player, foe } = gunman(4), gun = foe.holding!, { rounds } = gun;
+    for (let i = 0; i < 120 * 90 && !gun.spent; i++) {
+      player.sim.stickman.health = 100;
+      player.wait(1 / 120);
+    }
+    expect(gun.spent).toBe(true);
+    expect(eventsOf(player.frames, 'shot')).toHaveLength(rounds);
+    const frames = player.wait(6);
+    expect(foe.holding).toBeNull();
+    expect(eventsOf(frames, 'shot')).toHaveLength(0);
+    expect(eventsOf(frames, 'hit').length).toBeGreaterThan(0);
+  });
+
+  it.each<ItemKind>(['gun', 'shotgun', 'rifle'])('is never followed by the %s itself, however much of a hurry he is in', kind => {
+    for (const seed of seeds) {
+      const player = new Playtester({ props: false, seed }), foe = player.sim.sendIn({ x: 2.5, armed: kind }), gun = foe.holding!;
+      gun.rounds = 1;
+      // as if he had just fired another
+      Object.defineProperty(foe, 'sinceShot', { get: () => 0.1, set: () => {} });
+      for (let i = 0; i < 120 * 8 && foe.holding; i++) {
+        player.wait(1 / 120);
+        expect(foe.attack?.strikes[0]!.move).not.toBe(GUN_THROW);
+      }
+      expect(gun.spent).toBe(true);
+      expect(foe.holding).toBeNull();
+    }
+  });
 });

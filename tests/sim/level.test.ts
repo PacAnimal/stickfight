@@ -8,13 +8,18 @@ import { NO_INPUT } from '../../src/sim/stickman.ts';
 
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
 const FAR = 400;
+// as high as he gets by jumping and pulling himself up
+const JUMPED = 3;
+
+// goes all the way up there, no further from it than it sticks out
+const ladderTo = ({ ladders }: Stretch, from: number, to: number, low: number, high: number): boolean => ladders.some(({ x, from: foot, to: top }) => x > from && x < to && Math.abs(foot - low) < 0.01 && Math.abs(top - high) < 0.01);
 
 function grown(seed: number): Stretch {
-  const level = new Level(seed), all: Stretch = { grounds: [], platforms: [], ledges: [], things: [], posts: [] };
+  const level = new Level(seed), all: Stretch = { walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], things: [], posts: [] };
   for (let to = 20; to <= FAR; to += 20) {
     const more = level.grow(to);
     if (!more) continue;
-    for (const key of ['grounds', 'platforms', 'ledges', 'things', 'posts'] as const) (all[key] as unknown[]).push(...more[key]);
+    for (const key of ['walls', 'interiors', 'fittings', 'grounds', 'platforms', 'ledges', 'ladders', 'stairs', 'things', 'posts'] as const) (all[key] as unknown[]).push(...more[key]);
   }
   return all;
 }
@@ -33,31 +38,32 @@ describe('a level', () => {
   });
 
   it.each(SEEDS)('never has a wall he can not get up, seed %i', seed => {
-    const { grounds, ledges } = grown(seed);
+    const level = grown(seed), { grounds, ledges, platforms } = level;
     for (let i = 1; i < grounds.length; i++) {
-      const up = grounds[i]!.y - grounds[i - 1]!.y;
-      expect(up).toBeLessThan(3);
-      if (up > 0.7) expect(ledges).toContainEqual({ x: grounds[i]!.from, y: grounds[i]!.y, side: 1, wall: true });
+      const { from, y } = grounds[i]!, below = grounds[i - 1]!.y, up = y - below;
+      // a cellar has a floor over it instead
+      if (up < 0.7 || platforms.some(lid => lid.y === y && from > lid.from && from < lid.to)) continue;
+      if (up < JUMPED) expect(ledges).toContainEqual({ x: from, y, side: 1, wall: true });
+      else expect(ladderTo(level, from - 1.2, from, below, y), `wall at ${from}`).toBe(true);
     }
   });
 
   // crates can be smashed, so they may be a way up but never the only one
   it.each(SEEDS)('can be crossed and explored without a single crate, seed %i', seed => {
-    const { grounds, platforms, things, posts } = grown(seed), floors = [...grounds, ...platforms], climbable = 3.2;
+    const level = grown(seed), { grounds, platforms, things, posts } = level, floors = [...grounds, ...platforms];
     for (const slab of platforms) {
       // a roof is not on the way to anything
       const worthIt = [...things, ...posts].some(({ x, y }) => x > slab.from && x < slab.to && Math.abs(y - slab.y) < 0.01);
-      const below = floors.filter(({ from, to, y }) => from < slab.to && to > slab.from && y < slab.y);
-      if (worthIt) expect(slab.y - Math.max(...below.map(({ y }) => y)), `slab at ${slab.from}`).toBeLessThan(climbable);
+      const below = Math.max(...floors.filter(({ from, to, y }) => from < slab.to && to > slab.from && y < slab.y).map(({ y }) => y));
+      if (worthIt && slab.y - below >= JUMPED) expect(level.ladders.some(({ x, to }) => x > slab.from - 1.2 && x < slab.to + 1.2 && Math.abs(to - slab.y) < 0.01), `slab at ${slab.from}`).toBe(true);
     }
-    for (let i = 1; i < grounds.length; i++) expect(grounds[i]!.y - grounds[i - 1]!.y).toBeLessThan(climbable);
     expect(things.some(thing => thing.kind === 'crate' && thing.size > 0.5)).toBe(true);
     // and he fits between a crate and the wall next to it
     for (const thing of things) {
       // the last floor is still being built
       if (thing.kind !== 'crate' || thing.size <= 0.5 || thing.x > grounds.at(-1)!.to) continue;
-      const under = grounds.find(({ from, to }) => thing.x > from && thing.x < to)!;
-      expect(under.y).toBeCloseTo(thing.y, 6);
+      const under = floors.find(({ from, to, y }) => thing.x > from && thing.x < to && Math.abs(y - thing.y) < 1e-6)!;
+      expect(under, `crate at ${thing.x}`).toBeDefined();
       expect(Math.min(thing.x - thing.size / 2 - under.from, under.to - thing.x - thing.size / 2)).toBeGreaterThan(0.4);
     }
   });
@@ -83,7 +89,7 @@ describe('the game in a level', () => {
     const sim = new Simulation({ level: true, seed: 1 });
     for (let i = 0; i < 3 / STEP; i++) sim.step({ ...NO_INPUT, left: true });
     expect(sim.stickman.ragdoll.centre().x).toBeGreaterThan(LEVEL_START);
-    expect(sim.floorAt(20, 8)).toBeGreaterThan(-Infinity);
+    expect(sim.floorAt(20, sim.level!.pathAt(20) + 1)).toBeCloseTo(sim.level!.pathAt(20), 1);
   });
 
   it('points the way until he has got going, and again when he is lost', () => {

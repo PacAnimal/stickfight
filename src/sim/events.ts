@@ -2,16 +2,20 @@ import type { Body } from 'planck';
 import type { AttackKind, Spot } from './attacks.ts';
 import type { ItemKind } from './items.ts';
 import type { Point } from './ragdoll.ts';
+import type { DecorKind } from './scenery.ts';
 import type { BoneName } from './skeleton.ts';
 
-export type Material = 'concrete' | 'wood' | 'leather' | 'rubber' | 'steel' | 'brass' | 'flesh';
+export type Gore = 'pierce' | 'withdraw' | 'heartbeat' | 'crush' | 'bonk' | 'squash' | 'pop' | 'slap' | 'snap' | 'clank' | 'inflate' | 'flick';
+export type Material = 'concrete' | 'wood' | 'leather' | 'rubber' | 'steel' | 'brass' | 'glass' | 'flesh';
 
 // What just happened, for sounds and effects. Strength is the speed of the impact in m/s.
 export type SimEvent = Point & { strength: number } & (
-  | { kind: 'step' | 'land' | 'impact' | 'thud'; material: Material; spot?: Spot }
+  | { kind: 'step' | 'land' | 'impact' | 'thud'; material: Material; spot?: Spot; item?: ItemKind }
   | { kind: 'jump' | 'skid' | 'cry' | 'rack' }
   // bleed is a spurt, from a stump or, when it sprays that way in m/s, a nose
-  | { kind: 'sever'; bone: BoneName }
+  | { kind: 'sever'; bone: BoneName; torn?: true }
+  // what is heard of a finishing move, the blood comes with it
+  | { kind: 'gore'; what: Gore }
   // nothing left of a head
   | { kind: 'burst' }
   | { kind: 'bleed'; spray?: Point }
@@ -19,20 +23,33 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'stab'; direction: number; out: boolean }
   | { kind: 'swing'; attack: AttackKind; weapon: ItemKind | null; round: boolean }
   | { kind: 'hit'; attack: AttackKind; weapon: ItemKind | null; material: Material; thrown: boolean; combo?: string; spot?: Spot }
+  // blade against blade
+  | { kind: 'clash' }
   // others are the rest of a load of shot
   | { kind: 'shot'; weapon: ItemKind; to: Point; others: Point[] }
-  | { kind: 'door'; open: boolean; kicked: boolean }
+  // torn is off its hinges, blasted is by a load of shot
+  | { kind: 'door'; open: boolean; kicked: boolean; torn?: true; blasted?: true; direction?: number }
   | { kind: 'pickup' | 'drop'; item: ItemKind }
-  // a crate to pieces, from its middle
-  | { kind: 'smash'; direction: number; size: number; angle: number }
+  // a door flat on the floor, off its hinges
+  | { kind: 'doorFall'; way: number }
+  // a crate to pieces, from its middle, or a printer
+  | { kind: 'smash'; direction: number; size: number; angle: number; printer?: true }
+  // something that stood there for show, or a window, from its middle
+  | { kind: 'wreck'; what: DecorKind | 'pane' | 'lamp'; direction: number; width: number; height: number; serial: number }
+  // a lamp comes on, and a printer gets to work
+  | { kind: 'lampOn' | 'print' }
+  // somebody shaken like a carpet, as the wave gets to his feet
+  | { kind: 'whipcrack' }
   // off a hot barrel, and how fast it drifts
   | { kind: 'smoke'; drift: Point; blown: boolean }
   // what he gets up to with nobody about
   | { kind: 'idle'; does: 'light' | 'spin' | 'snore' | 'strum' | 'knock' | 'found' }
+  // out of a punctured extinguisher, and how fast it goes
+  | { kind: 'foam'; drift: Point }
   // off his head, at this speed
   | { kind: 'hat'; drift: Point }
-  // the arrow, and which way the pieces go
-  | { kind: 'shatter'; direction: number; middle: Point }
+  // an arrow, which way it pointed, radians, and which way the pieces go
+  | { kind: 'shatter'; direction: number; middle: Point; angle?: number }
 );
 
 export const madeOf = (body: Body, material: Material): void => body.setUserData({ material });

@@ -1,16 +1,20 @@
 import Phaser from 'phaser';
 import { Showdown } from '../sim/showdown.ts';
-import { LEVEL_START, START_WALL } from '../sim/level.ts';
+import { LEVEL_START, START_WALL, type Interior } from '../sim/level.ts';
 import { Simulation, STEP, WALL_TOP, type Prop } from '../sim/simulation.ts';
 import { Door, isGun } from '../sim/items.ts';
 import type { SimEvent } from '../sim/events.ts';
 import { MAX_HEALTH, NO_INPUT, type Control } from '../sim/stickman.ts';
 import type { Point } from '../sim/ragdoll.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
-import { cueFor, SOUNDS } from './sounds.ts';
-import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, casingShapes, crateArt, doorShape, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, fallingHat, figureShape, hitStar, itemShapes, LABEL_OFFSET, muzzleFlash, propShape, shards, SHATTER_SECONDS, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, type Capsule } from './shapes.ts';
+import { cueFor, layersOf, SOUNDS } from './sounds.ts';
+import { canisterArt, DARK, doorArt, darkness, decorShape, interiorShape, inTheDark, ladderShape, lampShape, lightCone, paneArt, printerArt, wallShape } from './world.ts';
+import type { Paint } from './brush.ts';
+import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, fallingHat, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, itemShapes, LABEL_OFFSET, muzzleFlash, propShape, shards, SHATTER_SECONDS, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
 
 const PIXELS_PER_METRE = 100;
+// of a floor with a ladder through it
+const HOLE_OPACITY = 0.6;
 const VIEW_HEIGHT_METRES = 6;
 const GROUND_FROM_BOTTOM_METRES = 0.85;
 // a stalled tab resumes where it left off instead of fast-forwarding
@@ -170,7 +174,7 @@ export class GameScene extends Phaser.Scene {
       this.effects.push({ event, born: this.sim.time, floor: Math.max(this.sim.floorAt(event.x, event.y + 0.2), event.y - VIEW_HEIGHT_METRES) });
       this.playSound(event);
       if (event.kind === 'hit' && event.thrown && !this.manual) {
-        const force = event.combo ? 'combo' : 'thrown';
+        const force = event.combo || event.weapon === 'bat' ? 'combo' : 'thrown';
         this.stopped = HIT_STOP_SECONDS[force];
         this.cameras.main.shake(SHAKE.milliseconds, SHAKE.strength[force]);
       }
@@ -179,17 +183,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   private playSound(event: SimEvent): void {
-    const cue = cueFor(event);
-    if (!cue) return;
-    const name = Phaser.Math.RND.pick(cue.sounds);
-    this.heard.push(name);
-    // a locked browser would save them all up for the first key press
-    if (this.sound.locked) return;
-    this.sound.play(name, {
-      volume: cue.volume * Phaser.Math.FloatBetween(0.85, 1),
-      detune: 100 * (cue.pitch + Phaser.Math.FloatBetween(-cue.spread, cue.spread)),
-      pan: Phaser.Math.Clamp((event.x - this.sim.stickman.ragdoll.centre().x) / VIEW_HEIGHT_METRES, -0.7, 0.7),
-    });
+    const whole = cueFor(event);
+    if (!whole) return;
+    for (const cue of layersOf(whole)) {
+      const name = Phaser.Math.RND.pick(cue.sounds);
+      this.heard.push(name);
+      // a locked browser would save them all up for the first key press
+      if (this.sound.locked) continue;
+      this.sound.play(name, {
+        volume: cue.volume * Phaser.Math.FloatBetween(0.85, 1),
+        detune: 100 * (cue.pitch + Phaser.Math.FloatBetween(-cue.spread, cue.spread)),
+        pan: Phaser.Math.Clamp((event.x - this.sim.stickman.ragdoll.centre().x) / VIEW_HEIGHT_METRES, -0.7, 0.7),
+        delay: cue.delay ?? 0,
+      });
+    }
   }
 
   // two frames: one to take in key events, one to draw the result
@@ -249,20 +256,29 @@ export class GameScene extends Phaser.Scene {
     const { stickman, props, doors } = this.sim;
     const others = enemies(this.sim);
     this.pen.clear();
+    this.drawRooms();
     this.pen.lineStyle(2, 0x000000);
-    const slabs = this.sim.level ? this.drawTerrain() : this.sim.balcony ? [slabShape(this.sim.balcony)] : [];
+    const { slabs, holes } = this.sim.level ? this.drawTerrain() : { slabs: this.sim.balcony ? [slabShape(this.sim.balcony)] : [], holes: [] };
     if (!this.sim.level) {
       this.line({ x: -this.sim.halfWidth, y: 0 }, { x: this.sim.halfWidth, y: 0 });
       for (const x of [-this.sim.halfWidth, this.sim.halfWidth]) this.line({ x, y: 0 }, { x, y: WALL_TOP });
     }
+    this.drawFurniture();
+    this.pen.lineStyle(2, 0x000000);
     for (const door of doors) {
       const half = Door.thickness / 2, low = door.y + Door.height, high = door.y + door.top;
       this.polygon([{ x: door.x - half, y: low }, { x: door.x - half, y: high }, { x: door.x + half, y: high }, { x: door.x + half, y: low }], 0xffffff);
-      this.polygon(doorShape(door), 0xffffff);
+      this.paint(doorArt(door));
+      this.pen.lineStyle(2, 0x000000);
     }
     for (const prop of props) {
+      const art = printerArt(prop, this.sim.time) ?? paneArt(prop);
+      if (art) {
+        this.paint(art);
+        this.pen.lineStyle(2, 0x000000);
+        continue;
+      }
       const { outline, centre, angle, radius } = propShape(prop);
-      if (prop.kind === 'bag') this.line(prop.hook, { x: (outline![2]!.x + outline![3]!.x) / 2, y: (outline![2]!.y + outline![3]!.y) / 2 });
       if (outline) {
         this.polygon(outline, 0xffffff);
         this.drawCrate(prop);
@@ -275,25 +291,89 @@ export class GameScene extends Phaser.Scene {
     for (const slab of slabs) this.polygon(slab, EARTH);
     // blinks before it goes
     const drawn = itemShapes(this.sim).filter(({ item }) => Math.floor(item.fading * 10) % 2 === 0), drawItems = (front: boolean): void => {
-      for (const { parts, inFront } of drawn) if (inFront === front) for (const part of parts) this.polygon(part, 0x000000);
+      for (const { item, parts, inFront } of drawn) if (inFront === front) for (const [i, part] of parts.entries()) this.polygon(part, itemColour(item, i));
     };
     drawItems(false);
     for (const casing of casingShapes(this.sim)) this.polygon(casing, 0x000000);
+    const dark = this.roomsInView().filter(room => room.dark), hidden = (at: Point): boolean => dark.some(room => inTheDark(room, this.sim.lamps, at));
+    const drawHim = (bones: Capsule[]): void => {
+      for (const bone of bones) this.capsule(bone, hidden(bone.to) ? DARK.him : this.skeletons ? faded(0x000000) : 0x000000);
+    };
+    drawHim(buriedShape(stickman));
     for (const { figure, colour } of others) for (const bone of figureShape(figure)) this.capsule(bone, this.skeletons ? faded(colour) : colour);
-    for (const bone of figureShape(stickman)) this.capsule(bone, this.skeletons ? faded(0x000000) : 0x000000);
+    this.drawDarkness();
+    drawHim(unburiedShape(stickman));
     drawItems(true);
     for (const figure of this.sim.figures()) for (const { shape, colour } of belongings(figure)) this.capsule(shape, colour);
+    // over whoever is on his way through
+    for (const hole of holes) {
+      this.pen.fillStyle(EARTH, HOLE_OPACITY);
+      this.fill(hole);
+      this.pen.lineStyle(2, 0x000000, HOLE_OPACITY);
+      this.pen.strokePoints(hole.map(toPixels), true, true);
+    }
     for (const figure of this.sim.figures()) for (const { outline, opacity } of swooshes(figure)) {
       this.pen.fillStyle(0x808080, opacity);
       this.fill(outline);
     }
     this.drawSkeletons();
     this.drawEffects();
-    const arrow = this.arrow();
-    if (arrow) this.polygon(arrowShape(arrow), 0x000000, this.sim.signpost!.opacity);
+    this.pen.lineStyle(2, 0x000000);
+    for (const { at, angle, opacity } of this.sim.signpost?.arrows ?? []) this.polygon(arrowShape(at, angle), 0x000000, opacity);
     if (this.show) this.letterbox();
     this.drawHud();
     this.titleCard();
+  }
+
+  private inView(x: number, margin = 1): boolean {
+    const camera = this.cameras.main;
+    return Math.abs(x - camera.midPoint.x / PIXELS_PER_METRE) < camera.width / camera.zoom / PIXELS_PER_METRE / 2 + margin;
+  }
+
+  private roomsInView(): Interior[] {
+    const camera = this.cameras.main, half = camera.width / camera.zoom / PIXELS_PER_METRE / 2, x = camera.midPoint.x / PIXELS_PER_METRE;
+    return this.sim.level?.interiors.filter(({ from, to }) => to > x - half && from < x + half) ?? [];
+  }
+
+  private drawRooms(): void {
+    for (const room of this.roomsInView()) this.paint(interiorShape(room));
+  }
+
+  // what is behind everybody, and the walls between the rooms
+  private drawFurniture(): void {
+    const { decor, lamps, level } = this.sim;
+    for (const thing of decor) if (this.inView(thing.x)) this.paint(decorShape(thing));
+    for (const canister of this.sim.canisters) this.paint(canisterArt(canister));
+    for (const ladder of level?.ladders ?? []) if (this.inView(ladder.x)) this.paint(ladderShape(ladder));
+    for (const lamp of lamps) {
+      if (!this.inView(lamp.x, 3)) continue;
+      const cone = lightCone(lamp);
+      if (cone) this.paint([{ points: cone, fill: 0xfff2b0, opacity: 0.22 }]);
+      this.paint(lampShape(lamp));
+    }
+    for (const wall of level?.walls ?? []) if (this.inView(wall.x)) this.paint(wallShape(wall, Door.thickness));
+  }
+
+  // lifts a little when the lamps are on, and for a moment when somebody fires
+  private drawDarkness(): void {
+    const { lamps, time } = this.sim, flash = this.effects.some(({ event, born }) => event.kind === 'shot' && time - born < EFFECT_SECONDS / 2);
+    for (const room of this.roomsInView()) {
+      const shapes = darkness(room, lamps);
+      this.pen.fillStyle(DARK.colour, flash ? DARK.flash : shapes.length > 1 ? DARK.lit : DARK.opacity);
+      for (const shape of shapes) this.fill(shape);
+    }
+  }
+
+  private paint(paints: readonly Paint[]): void {
+    for (const { points, fill, line, width = 1.5, opacity = 1, open } of paints) {
+      if (fill !== undefined) {
+        this.pen.fillStyle(fill, opacity);
+        this.fill(points);
+      }
+      if (line === undefined) continue;
+      this.pen.lineStyle(width, line, opacity);
+      this.pen.strokePoints(points.map(toPixels), !open, !open);
+    }
   }
 
   private drawCrate(prop: Prop): void {
@@ -310,16 +390,16 @@ export class GameScene extends Phaser.Scene {
     this.pen.lineStyle(2, 0x000000);
   }
 
-  // the ground as far as he can see. what hangs in the air comes later, in front of the ropes
-  private drawTerrain(): Point[][] {
+  // the ground as far as he can see. what hangs in the air comes later
+  private drawTerrain(): { slabs: Point[][]; holes: Point[][] } {
     const camera = this.cameras.main, half = camera.width / camera.zoom / PIXELS_PER_METRE, x = camera.midPoint.x / PIXELS_PER_METRE;
-    const { earth, edges, slabs } = terrainShapes(this.sim.level!, x - half, x + half, this.view.y - this.view.height);
+    const { earth, edges, slabs, holes } = terrainShapes(this.sim.level!, x - half, x + half, this.view.y - this.view.height);
     this.pen.fillStyle(EARTH);
     for (const outline of earth) this.fill(outline);
     const left = LEVEL_START - half, low = this.view.y - this.view.height;
     this.fill([{ x: left, y: START_WALL }, { x: LEVEL_START, y: START_WALL }, { x: LEVEL_START, y: low }, { x: left, y: low }]);
     for (const [from, to] of [...edges, [{ x: left, y: START_WALL }, { x: LEVEL_START, y: START_WALL }], [{ x: LEVEL_START, y: START_WALL }, { x: LEVEL_START, y: 0 }]] as const) this.line(from, to);
-    return slabs;
+    return { slabs, holes };
   }
 
   private arrow(): Point | null {
@@ -351,13 +431,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawEffects(): void {
-    this.effects = this.effects.filter(({ event, born }) => this.sim.time - born < (event.kind === 'shatter' || event.kind === 'smash' || event.kind === 'hat' ? SHATTER_SECONDS : event.kind === 'smoke' ? SMOKE_SECONDS : BLOOD_SECONDS));
+    this.effects = this.effects.filter(({ event, born }) => this.sim.time - born < (['shatter', 'smash', 'wreck', 'hat', 'door'].includes(event.kind) ? SHATTER_SECONDS : event.kind === 'smoke' ? SMOKE_SECONDS : event.kind === 'foam' ? FOAM_SECONDS : BLOOD_SECONDS));
     for (const { event, born, floor } of this.effects) {
       const time = this.sim.time - born, age = time / EFFECT_SECONDS;
       for (const speck of bloodSpecks(event, time, floor)) this.capsule(speck, 0xd00000);
       for (const speck of dustSpecks(event, time, floor)) this.capsule(speck, 0xbbbbbb);
       for (const { shape, colour } of fallingHat(event, time, floor)) this.capsule(shape, colour);
       for (const { puff, opacity } of smokeWisps(event, time)) this.capsule(puff, 0x999999, opacity);
+      for (const { puff, opacity } of foamPuffs(event, time)) this.capsule(puff, 0xdfe6ea, opacity);
       for (const { outline, opacity, colour } of shards(event, time, floor)) {
         this.pen.fillStyle(colour, opacity).lineStyle(1.5, colour === 0 ? 0xffffff : 0x000000, opacity);
         this.fill(outline);
@@ -366,7 +447,7 @@ export class GameScene extends Phaser.Scene {
       if (age >= 1) continue;
       this.pen.lineStyle(1.5, 0xd8a800);
       for (const spike of [...hitStar(event, age), ...muzzleFlash(event, age)]) this.polygon(spike, 0xffee00);
-      this.pen.lineStyle(event.kind === 'shot' ? 1 : 4, event.kind === 'shot' ? 0x777777 : 0x000000);
+      this.pen.lineStyle(event.kind === 'shot' ? 1 : event.kind === 'clash' ? 2 : 4, event.kind === 'shot' ? 0x777777 : event.kind === 'clash' ? 0xe8a000 : 0x000000);
       for (const [from, to] of effectLines(event, age)) this.line(from, to);
     }
   }

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { COUPS_DE_GRACE, FIST_KILLS, PISTOL_KILLS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
+import { COUPS_DE_GRACE, EXTINGUISHER_KILLS, FIST_KILLS, PISTOL_KILLS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { describe as say, JankWatch } from '../../tools/jank.ts';
-import { expectIntact, expectStanding } from './helpers.ts';
+import { expectIntact, expectStanding, lostTo } from './helpers.ts';
 
 const STEP = 1 / 120;
-const cases: [ItemKind | null, Duel[]][] = [['sword', [...SWORD_KILLS, ...SWORD_CLEAVES]], [null, FIST_KILLS], ['gun', PISTOL_KILLS]];
+const cases: [ItemKind | null, Duel[]][] = [['sword', [...SWORD_KILLS, ...SWORD_CLEAVES]], [null, FIST_KILLS], ['extinguisher', EXTINGUISHER_KILLS], ['gun', PISTOL_KILLS]];
 
 describe('what he does to them, they do to him', () => {
   it.each(cases.flatMap(([weapon, duels]) => duels.map(duel => [duel.name, weapon, duel] as const)))('%s', (_, weapon, duel) => {
@@ -26,11 +26,11 @@ describe('what he does to them, they do to him', () => {
       expect(done).toBe(duel);
       expect(hero.dead).toBe(true);
       expect(say(watch.found)).toEqual([]);
-      expect(hero.ragdoll.lost.includes('head')).toBe(duel.beheads === true);
+      expect([...hero.ragdoll.lost].sort()).toEqual(lostTo(duel).sort());
       // nobody left to bother him while he gets up, or drops in anew
       foe.health = 0;
       player.wait(8);
-      expect(sim.stickman === hero).toBe(!duel.beheads && !duel.halves);
+      expect(sim.stickman === hero).toBe(lostTo(duel).length === 0);
       expect(player.now.health).toBe(100);
       expect(sim.stickman.ragdoll.lost).toEqual([]);
       expectStanding(player.now);

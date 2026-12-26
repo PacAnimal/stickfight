@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { climbingAt, CLIMBS, HANDSTAND, LEAPS, MANTLES, PULL_UP, type Climb } from '../../src/sim/climbs.ts';
-import { Playtester } from '../../src/sim/playtester.ts';
+import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import type { Stretch } from '../../src/sim/level.ts';
 import { expectIntact, expectStanding, highest } from './helpers.ts';
 
@@ -11,11 +11,11 @@ const SETTLING_STEPS = 20;
 
 // a wall to the right of him, with room on top
 function facing(height: number): Playtester {
-  const player = new Playtester({ props: false }), stretch: Stretch = {
+  const player = new Playtester({ props: false }), stretch: Partial<Stretch> = {
     grounds: [{ from: WALL, to: 7, y: height }], platforms: [], things: [], posts: [],
     ledges: [{ x: WALL, y: height, side: 1, wall: true }, { x: 7, y: height, side: -1, wall: true }],
   };
-  (player.sim as unknown as { build(stretch: Stretch): void }).build(stretch);
+  (player.sim as unknown as { build(stretch: Partial<Stretch>): void }).build(stretch);
   player.wait(0.2);
   return player;
 }
@@ -83,6 +83,17 @@ describe('a ledge', () => {
     expect(picks(alone, climber)).toEqual([]);
   });
 
+  it('has a foot on the ground before his hands leave the edge', () => {
+    const player = hung(HANDSTAND), from = player.frames.length;
+    player.hold('up', 0.1);
+    player.wait(3);
+    const down = (y: number): boolean => y < HIGH + 0.14, climbing = player.frames.slice(from).filter(({ action }) => action === 'climb');
+    const upended = climbing.slice(climbing.findIndex(({ pose }) => Math.cos(pose.torso * Math.PI / 180) < -0.9));
+    const lands = upended.findIndex(({ joints }) => down(joints.farFoot.start.y)), leaves = upended.findIndex(({ joints }) => !down(joints.nearForearm.end.y) && !down(joints.farForearm.end.y));
+    expect(lands).toBeGreaterThan(0);
+    expect(leaves).toBeGreaterThan(lands);
+  });
+
   it('lets go of him with down', () => {
     const player = hung();
     player.hold('down', 0.1);
@@ -133,4 +144,36 @@ it('does not keep an enemy away', () => {
     climbed = figure.ragdoll.centre().y > HIGH + 0.5 && figure.action !== 'climb';
   }
   expect(climbed).toBe(true);
+});
+
+describe('under a platform', () => {
+  const SLAB = { y: 2.49, thickness: 0.24, length: 4.5 };
+  // jumps for the edge from just outside it, with somebody under it, and throws a blow or vaults him on the way
+  const attacked = (seed: number, side: 1 | -1, blow: Key, after: number): Playtester => {
+    const player = new Playtester({ props: false, seed: seed * 7919 }), { sim } = player, near = side * 0.45, far = side * (0.45 + SLAB.length), way: Key = side === 1 ? 'right' : 'left';
+    (sim as unknown as { build(stretch: Partial<Stretch>): void }).build({
+      grounds: [], things: [], posts: [], platforms: [{ from: Math.min(near, far), to: Math.max(near, far), y: SLAB.y, thickness: SLAB.thickness }],
+      ledges: [{ x: near, y: SLAB.y, side, wall: false }, { x: far, y: SLAB.y, side: side === 1 ? -1 : 1, wall: false }],
+    });
+    sim.sendIn({ x: near + side * 0.4, fights: false, health: 1000 });
+    player.hold(way, 0.05);
+    player.wait(0.4);
+    player.hold([way, 'up'], after);
+    player.hold([way, blow], 0.1);
+    player.hold(way, 0.5);
+    return player;
+  };
+
+  it.each(['lightKick', 'heavyKick', 'lightPunch', 'heavyPunch', 'interact'] as const)('%s on the way to the edge never takes him up through the middle of it, or leaves him hanging there', blow => {
+    for (const side of [1, -1] as const) for (const after of [0.2, 0.3, 0.4]) for (let seed = 1; seed <= 8; seed++) {
+      const player = attacked(seed, side, blow, after), { ragdoll } = player.sim.stickman;
+      for (let i = 0; i < 120; i++) {
+        player.wait(1 / 60);
+        const inside = side * (ragdoll.end('torso', 'end').x - side * 0.45) > 0.3;
+        if (inside) expect(ragdoll.end('torso', 'start').y).toBeLessThan(SLAB.y);
+      }
+      expect(player.now.action).not.toBe('air');
+      expectIntact(player.frames);
+    }
+  });
 });

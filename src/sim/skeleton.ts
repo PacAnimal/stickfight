@@ -11,6 +11,8 @@ export const BONE_NAMES = [
 ] as const;
 
 export type BoneName = (typeof BONE_NAMES)[number];
+// a whole arm or leg, by where it is attached
+export type Limb = 'nearUpperArm' | 'farUpperArm' | 'nearThigh' | 'farThigh';
 
 export interface Bone {
   parent: BoneName | null;

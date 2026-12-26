@@ -12,6 +12,8 @@ const FOLDING_SECONDS = 0.15;
 const ROW_EASE = 12;
 // how long the empty bar of a dead man stays
 const EMPTY_SECONDS = 0.6;
+// nobody gets a bar before he is on the same floor, metres
+const UPSTAIRS = 2.8;
 
 interface Tracked { figure: Stickman; side: Side; crossed: number; dead: number; row: number; open: number }
 
@@ -20,9 +22,9 @@ export class HealthBars {
   private tracked: Tracked[] = [];
 
   update({ stickman, crew, fallen }: Simulation, seconds: number): void {
-    const { x } = stickman.ragdoll.centre(), sideOf = (figure: Stickman): Side => figure.ragdoll.centre().x < x ? 'left' : 'right';
-    for (const { figure } of crew) if (!figure.dead && !this.tracked.some(bar => bar.figure === figure)) this.tracked.push({ figure, side: sideOf(figure), crossed: 0, dead: 0, row: this.on(sideOf(figure)).length, open: 0 });
-    const present = new Set([...crew.map(({ figure }) => figure), ...fallen]);
+    const { x, y } = stickman.ragdoll.centre(), sideOf = (figure: Stickman): Side => figure.ragdoll.centre().x < x ? 'left' : 'right';
+    for (const { figure, asleep } of crew) if (!asleep && Math.abs(figure.ragdoll.centre().y - y) < UPSTAIRS && !figure.dead && !this.tracked.some(bar => bar.figure === figure)) this.tracked.push({ figure, side: sideOf(figure), crossed: 0, dead: 0, row: this.on(sideOf(figure)).length, open: 0 });
+    const present = new Set([...crew.filter(({ asleep }) => !asleep).map(({ figure }) => figure), ...fallen]);
     for (const bar of this.tracked) {
       bar.dead = bar.figure.dead ? bar.dead + seconds : 0;
       bar.crossed = sideOf(bar.figure) === bar.side || bar.figure.dead ? 0 : bar.crossed + seconds;

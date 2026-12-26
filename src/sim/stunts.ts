@@ -18,7 +18,9 @@ export interface Stunt {
   name: string;
   // nobody comes in, and nothing else happens, until it is over
   opens?: true;
-  // the ones he puts on the floor stay alive for it
+  // an opening for whatever weapon the act is about, which he fetches first
+  armed?: true;
+  // the ones he puts on the floor stay alive for it, and nobody comes in during it
   spares?: true;
   when(stage: Stage): boolean;
   play(stage: Stage): Generator<Input, void, void>;
@@ -26,7 +28,7 @@ export interface Stunt {
 
 type Side = 'left' | 'right';
 
-const LONGEST_RUN = 1.4;
+const LONGEST_RUN = 2.6;
 const SLIDING_RANGE = { nearest: 2.4, farthest: 5 };
 const SLIDES_FROM = 1.7;
 const SLIDING_SPEED = 3.2;
@@ -44,6 +46,9 @@ const SURROUNDED = 1.15;
 const ABOVE = 5.5;
 const OVER_HIS_HEAD = 3.4;
 const FLOORED_REACH = 0.4;
+const WALKS_OVER = 6;
+// nobody stands in the way
+const ELBOW_ROOM = 1.9;
 const SETTLED_SECONDS = 0.15;
 const GUN_SLIDE = 1.5;
 const RUN_UP_LIMIT = 5.4;
@@ -117,11 +122,13 @@ export const SLIDE_TACKLE: Stunt = {
 };
 
 export const SLIDING_CUT: Stunt = {
-  name: 'sliding cut',
-  when: stage => free(stage) && stage.sim.stickman.holding?.kind === 'sword' && between(Math.abs(gapTo(stage, stage.opponent)), SLIDING_RANGE) && Math.abs(xOf(stage.opponent!)) < INDOORS,
+  name: 'sliding cut', opens: true, armed: true,
+  when: stage => free(stage) && stage.sim.stickman.holding?.kind === 'sword',
   *play(stage) {
-    const foe = stage.opponent!;
+    // from the side with the most room
+    const foe = stage.sendIn({ x: xOf(stage.sim.stickman) > 0 ? -INDOORS : INDOORS, y: ABOVE, health: 60 });
     let cut = false;
+    yield* wait(() => foe.grounded && !foe.helpless, 2, stage);
     yield* slide(stage, towards(gapTo(stage, foe)), () => Math.abs(gapTo(stage, foe)) < SLIDES_FROM + 0.4, () => {
       if (cut || Math.abs(gapTo(stage, foe)) > CUTS_FROM + 0.3) return null;
       cut = true;
@@ -219,21 +226,38 @@ export const THROW_THE_SWORD: Stunt = {
 export const COUP_DE_GRACE: Stunt = {
   name: 'coup de grace', spares: true,
   when: stage => {
-    const kind = stage.sim.stickman.holding?.kind;
-    return free(stage) && (kind === 'sword' || kind === 'shotgun') && stage.downed !== null && stage.downed.floored && Math.abs(gapTo(stage, stage.downed)) < 2.5 && Math.abs(gapTo(stage, stage.opponent)) > 1.9;
+    const { stickman, crew } = stage.sim, kind = stickman.holding?.kind, foe = stage.downed;
+    if (!free(stage) || (kind !== 'sword' && kind !== 'shotgun') || !foe?.floored || Math.abs(gapTo(stage, foe)) > WALKS_OVER || Math.abs(xOf(foe)) > INDOORS) return false;
+    return crew.every(({ figure }) => figure.dead || figure.floored || Math.min(Math.abs(gapTo(stage, figure)), Math.abs(xOf(figure) - xOf(foe))) > ELBOW_ROOM);
   },
   *play(stage) {
-    const { stickman } = stage.sim, foe = stage.downed!;
-    const off = (): number => gapTo(stage, foe);
-    // has had enough, and stays where he is
-    stage.sim.crew.find(({ figure }) => figure === foe)!.mind = null;
-    yield* wait(() => !foe.floored || (Math.abs(off()) < FLOORED_REACH && off() * stickman.ragdoll.facing > -0.1), 1.6, stage, () => press(towards(off())));
-    if (!foe.floored) return;
-    yield* wait(() => false, SETTLED_SECONDS, stage, () => press('down'));
-    yield press('down', 'heavyPunch');
-    yield* wait(() => !stickman.attack, 4, stage);
+    const foe = stage.downed!, crew = [...stage.sim.crew], minds = crew.map(({ mind }) => mind);
+    // the others hang back and watch, or stay on the floor
+    for (const one of crew) {
+      one.mind = null;
+      one.figure.beaten = true;
+    }
+    try {
+      yield* finishOff(stage, foe);
+    } finally {
+      crew.forEach((one, i) => {
+        one.mind = minds[i]!;
+        one.figure.beaten = false;
+      });
+    }
   },
 };
+
+function* finishOff(stage: Stage, foe: Stickman): Generator<Input, void, void> {
+  const { stickman } = stage.sim, off = (): number => gapTo(stage, foe);
+  // he runs over if it is far, but not all the way, or going down would be a slide
+  yield* wait(() => !foe.floored || Math.abs(off()) < SLIDES_FROM, 3, stage, () => running(stage, towards(off())));
+  yield* wait(() => !foe.floored || (Math.abs(off()) < FLOORED_REACH && off() * stickman.ragdoll.facing > -0.1 && !stickman.running), 1.6, stage, () => press(towards(off()), ...(stickman.running ? ['run' as const] : [])));
+  if (!foe.floored) return;
+  yield* wait(() => false, SETTLED_SECONDS, stage, () => press('down'));
+  yield press('down', 'heavyPunch');
+  yield* wait(() => !stickman.attack, 4, stage);
+}
 
 // kicks it up into his hand on the way past
 export const SCOOP_UP: Stunt = {

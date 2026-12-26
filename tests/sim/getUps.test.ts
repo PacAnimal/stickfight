@@ -1,6 +1,9 @@
+import { Vec2 } from 'planck';
+import { place } from '../../src/sim/ragdoll.ts';
 import { describe, expect, it } from 'vitest';
 import { GET_UPS } from '../../src/sim/getUps.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
+import type { Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact, expectStanding, withProps } from './helpers.ts';
 
 const BLOW = { damage: 1, launch: [1.5, 3] as [number, number], spin: 4, knockdown: true };
@@ -84,35 +87,32 @@ it('gets up with somebody standing over him', () => {
   expectIntact(player.frames);
 });
 
-describe('the punching bag', () => {
-  // he stands where the bag comes back to
+describe('a flying crate', () => {
   const struckAt = (speed: number): Playtester => {
-    const player = withProps();
+    const player = withProps(), { body } = player.sim.props.find(p => p.kind === 'crate')!;
     player.goTo(1.75);
     player.wait(1.5);
-    const bag = player.sim.props.find(p => p.kind === 'bag')!.body;
-    // about its hook
-    bag.setLinearVelocity({ x: -speed, y: 0 });
-    bag.setAngularVelocity(-speed / 2.05);
+    place(body, new Vec2(2.45, 1.1), 0);
+    body.setLinearVelocity(new Vec2(-speed, 1));
     player.wait(1);
     return player;
   };
 
-  it('only nudges him when it swings gently', () => {
-    const player = struckAt(0.8);
+  it('only nudges him when it is slow', () => {
+    const player = struckAt(1.4);
     expect(player.frames.some(f => f.action === 'hurt' || f.action === 'down')).toBe(false);
   });
 
-  it('staggers him when it swings hard', () => {
-    const player = struckAt(2.2);
+  it('staggers him when it is fast', () => {
+    const player = struckAt(4.4);
     expect(player.frames.some(f => f.action === 'hurt')).toBe(true);
     expect(player.frames.some(f => f.action === 'down')).toBe(false);
     expect(player.now.health).toBeLessThan(100);
-    expect(eventsOf(player.frames, 'thud').some(e => e.material === 'leather')).toBe(true);
+    expect(eventsOf(player.frames, 'thud').some(e => e.material === 'wood')).toBe(true);
   });
 
-  it('floors him when it comes flying', () => {
-    const player = struckAt(5), { x } = player.frames.at(-120)!.centre;
+  it('floors him when it is faster still', () => {
+    const player = struckAt(10), { x } = player.frames.at(-120)!.centre;
     expect(player.frames.some(f => f.action === 'down')).toBe(true);
     expect(player.now.centre.x).toBeLessThan(x - 0.5);
     player.wait(5);
@@ -126,7 +126,54 @@ it('gets off a pile of crates he was thrown onto', () => {
   player.goTo(4.4);
   player.sim.stickman.hurt({ damage: 1, launch: [1.5, 4.5], spin: 4, knockdown: true }, 1, player.sim);
   player.wait(8);
-  // the bag may send another crate down on him afterwards
+  // another crate may come down on him afterwards
   expect(player.frames.some(({ action }, i) => action === 'idle' && player.frames[i - 1]?.action === 'rise')).toBe(true);
   expectIntact(player.frames);
+});
+
+it('is back on his feet sooner than they are', () => {
+  const seconds = (hero: boolean): number => {
+    const player = new Playtester({ props: false }), { sim } = player, figure = hero ? sim.stickman : sim.sendIn({ x: 3, fights: false });
+    player.wait(0.3);
+    figure.hurt(BLOW, 1, sim);
+    while (!figure.ragdoll.lying) player.hold(hero ? 'up' : [], 1 / 120);
+    const from = player.now.time;
+    while (figure.floored || figure.action === 'rise') player.hold(hero ? 'up' : [], 1 / 120);
+    return player.now.time - from;
+  };
+  expect(seconds(true)).toBeLessThan(1);
+  expect(seconds(false)).toBeGreaterThan(2);
+});
+
+describe.each([1, -1] as const)('a direction and a kick on the floor, knocked towards %d', direction => {
+  const kickedUp = (towards: 'head' | 'feet', kick: Key, late = 0): { player: Playtester; foe: Stickman; before: number } => {
+    const player = floored(direction), side = headSide(player) * (towards === 'head' ? 1 : -1), key: Key = side === 1 ? 'right' : 'left';
+    const foe = player.sim.sendIn({ x: player.now.centre.x + side * (towards === 'head' ? 0.75 : 1.2), fights: false }), before = foe.health;
+    if (late) player.hold(key, late);
+    player.hold([key, kick], 0.2);
+    return { player, foe, before };
+  };
+
+  it.each([['head', 'heavyKick'], ['head', 'lightKick'], ['feet', 'heavyKick'], ['feet', 'lightKick']] as const)('kicks whoever stands by his %s with %s, and lands on his feet', (towards, kick) => {
+    const { player, foe, before } = kickedUp(towards, kick);
+    player.wait(2.5);
+    expect(eventsOf(player.frames, 'hit')).toHaveLength(1);
+    expect(foe.health).toBeLessThan(before);
+    expectIntact(player.frames);
+    expectStanding(player.now);
+  });
+
+  it('takes the kick a moment late too', () => {
+    const { player } = kickedUp('head', 'heavyKick', 0.05);
+    player.wait(1);
+    expect(eventsOf(player.frames, 'hit')).toHaveLength(1);
+  });
+});
+
+it('hits nobody when he just gets up', () => {
+  const player = floored(1), side = headSide(player);
+  player.sim.sendIn({ x: player.now.centre.x + side * 0.75, fights: false });
+  player.hold(side === 1 ? 'right' : 'left', 0.2);
+  player.wait(1.5);
+  expect(eventsOf(player.frames, 'hit')).toHaveLength(0);
 });

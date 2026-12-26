@@ -35,6 +35,13 @@ export const withArms = (p: Pose, { nearUpperArm, nearForearm, farUpperArm, farF
 export const swapArms = (p: Pose): Pose => withArms(p, swapSides(p));
 export const withNearArm = (p: Pose, [nearUpperArm, nearForearm]: Arm): Pose => ({ ...p, nearUpperArm, nearForearm });
 
+// head over heels, all of him by as much
+export function turned(p: Pose, by: number): Pose {
+  const out = { ...p };
+  for (const name of Object.keys(p) as (keyof Pose)[]) if (name !== 'fold') out[name] = p[name]! + by;
+  return out;
+}
+
 export function mixPoses(a: Pose, b: Pose, t: number): Pose {
   const out = { ...a };
   for (const name of BONE_NAMES) out[name] += (b[name] - a[name]) * t;

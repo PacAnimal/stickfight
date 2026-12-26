@@ -1,4 +1,6 @@
-import { belongings, boneColour, casingShapes, doorShape, effectLines, enemies, faded, figureShape, hitStar, itemShapes, swooshes, LABEL_OFFSET, muzzleFlash, propShape, skeletonShape, STRAINED_COLOUR, WANTED_COLOUR, type Capsule } from '../src/render/shapes.ts';
+import { ladderShape } from '../src/render/world.ts';
+import type { Box } from 'planck';
+import { belongings, boneColour, buriedShape, casingShapes, doorShape, effectLines, enemies, faded, figureShape, hitStar, itemColour, itemShapes, swooshes, LABEL_OFFSET, muzzleFlash, propShape, skeletonShape, STRAINED_COLOUR, unburiedShape, WANTED_COLOUR, type Capsule } from '../src/render/shapes.ts';
 import type { Point } from '../src/sim/ragdoll.ts';
 import type { Simulation } from '../src/sim/simulation.ts';
 import type { Stickman } from '../src/sim/stickman.ts';
@@ -19,9 +21,11 @@ export class Filmstrip {
   }
 
   add(sim: Simulation, label: string): void {
-    const cx = sim.stickman.ragdoll.centre().x;
+    const cx = sim.stickman.ragdoll.centre().x, hips = sim.stickman.ragdoll.end('torso', 'end').y;
+    // goes up and down with him once he is on another floor
+    const cy = Math.max(0, hips - 1.3) + Math.min(0, hips - 0.4);
     const X = (x: number): string => ((x - cx) * SCALE + CELL.width / 2).toFixed(1);
-    const Y = (y: number): string => (CELL.height - 20 - y * SCALE).toFixed(1);
+    const Y = (y: number): string => (CELL.height - 20 - (y - cy) * SCALE).toFixed(1);
     const line = ({ from, to, radius }: Capsule, colour: string): string =>
       `<path d="M${X(from.x)} ${Y(from.y)}L${X(to.x)} ${Y(to.y)}" stroke="${colour}" stroke-width="${(radius * 2 * SCALE).toFixed(1)}"/>`;
     const skin = (colour: number): string => css(this.skeletons ? faded(colour) : colour);
@@ -35,13 +39,14 @@ export class Filmstrip {
           <text x="${X(at.x + LABEL_OFFSET[name].x)}" y="${Y(at.y + LABEL_OFFSET[name].y)}" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="${strained ? 'bold' : 'normal'}" fill="${css(strained ? STRAINED_COLOUR : boneColour(name))}">${degrees.toFixed(0)}</text>`),
       ].join('');
     };
-    const figure = figureShape(sim.stickman);
+    const figure = unburiedShape(sim.stickman);
     const polygon = (points: Point[], fill: string): string =>
       `<path d="M${points.map(p => `${X(p.x)} ${Y(p.y)}`).join('L')}Z" fill="${fill}" stroke="#000"/>`;
     const props = sim.props.map(propShape).map(({ outline, centre, radius }) => outline ? polygon(outline, '#fff')
       : `<circle cx="${X(centre.x)}" cy="${Y(centre.y)}" r="${radius * SCALE}" fill="#fff" stroke="#000"/>`);
-    const scenery = [...sim.doors.map(d => polygon(doorShape(d), '#fff')), ...props, ...[...itemShapes(sim).flatMap(({ parts }) => parts), ...casingShapes(sim)].map(p => polygon(p, '#000'))];
+    const scenery = [...terrain(sim).map(p => polygon(p, '#eee')), ...sim.ladders.flatMap(ladderShape).map(({ points, fill = 0xffffff }) => polygon(points, css(fill))), ...sim.doors.map(d => polygon(doorShape(d), '#fff')), ...props, ...itemShapes(sim).flatMap(({ item, parts }) => parts.map((part, i) => polygon(part, css(itemColour(item, i))))), ...casingShapes(sim).map(p => polygon(p, '#000'))];
     this.cells.push(`<g stroke-linecap="round">${scenery.join('')}
+      ${buriedShape(sim.stickman).map(c => line(c, skin(0))).join('')}
       ${enemies(sim).flatMap(({ figure: f, colour }) => figureShape(f).map(c => line(c, skin(colour)))).join('')}
       ${figure.map(c => line(c, skin(0))).join('')}
       ${sim.figures().flatMap(belongings).map(({ shape, colour }) => line(shape, css(colour))).join('')}
@@ -61,4 +66,11 @@ export class Filmstrip {
         <rect width="100%" height="100%" fill="#fff" stroke="#ccc"/>${cell}</svg>`);
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${placed.join('')}</svg>`;
   }
+}
+
+// everything he can stand on or run into, as the world has it
+function terrain({ ground }: Simulation): Point[][] {
+  const outlines: Point[][] = [];
+  for (let fixture = ground.getFixtureList(); fixture; fixture = fixture.getNext()) if (fixture.getType() === 'polygon') outlines.push((fixture.getShape() as Box).m_vertices.map(({ x, y }) => ({ x, y })));
+  return outlines;
 }

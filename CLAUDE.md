@@ -11,11 +11,11 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 ## Layout
 
 - `src/sim/`: the whole game, without browser, clock or randomness. Same inputs give the same result, 120 steps a second
-  - `skeleton.ts` bones, `poses.ts` key poses and gait, `attacks.ts` attacks as data (light and heavy punch and kick, each with several moves to pick from, and what the blow does), `combos.ts` which keys chain into a combo, `duels.ts` stabs and finishing moves, `flurry.ts` which blow of an exchange throws somebody, `getUps.ts` ways to get off the floor, by push direction, `items.ts` weapons, how many rounds they hold (`load`) and doors, `climbs.ts` ways up a ledge and down from one, `idles.ts` what he does when nobody is playing, `level.ts` makes up the endless level, `signpost.ts` the arrow to the right, which breaks like glass when hit
+  - `skeleton.ts` bones, `poses.ts` key poses and gait, `attacks.ts` attacks as data (light and heavy punch and kick, each with several moves to pick from, and what the blow does), `combos.ts` which keys chain into a combo, `duels.ts` stabs and finishing moves, `flurry.ts` which blow of an exchange throws somebody, `getUps.ts` ways to get off the floor, by push direction, `items.ts` weapons, how many rounds they hold (`load`) and doors, `climbs.ts` ways up a ledge and down from one, `idles.ts` what he does when nobody is playing, `level.ts` makes up the endless level, `ladders.ts` where hands and feet go on a ladder, `scenery.ts` what stands about and the lamps, `canister.ts` a fire extinguisher with a hole in it, `signpost.ts` the arrows that show the way, which break like glass when hit
   - `ragdoll.ts` the physical body, `reach.ts` bends a limb to end at a point, `stickman.ts` what he does with it, `fighter.ts` plays an enemy by pressing the same keys, `showdown.ts` directs the fight that shift+Q plays, by pressing keys and sending people in, `stunts.ts` the set pieces in it, `simulation.ts` the world, shooting, hits and who is in the fight
   - `events.ts` what happened in a step; sounds and effects come only from these
   - `playtester.ts` plays by holding keys and records a `Frame` per step
-- `src/render/`: `gameScene.ts` keys, camera and drawing; `shapes.ts` geometry shared with the filmstrips; `healthBars.ts` which side each enemy's bar is on, with a delay before it moves (tested in `tests/sim/`); `sounds.ts` event to sound, volume and pitch
+- `src/render/`: `gameScene.ts` keys, camera and drawing; `shapes.ts` geometry shared with the filmstrips; `world.ts` rooms, furniture, ladders, lamps and the dark, drawn with `brush.ts`; `pictures.ts` the paintings, where a new one is one more function; `healthBars.ts` which side each enemy's bar is on, with a delay before it moves (tested in `tests/sim/`); `sounds.ts` event to sound, volume and pitch, several at once with `layered` and `after`
 - `tools/jank.ts` watches a fight step by step for what looks broken: necks bent too far, blows that land before they arrive, shots that miss somebody he cannot miss, blades in the floor or behind him for nothing. `tests/sim/jank.test.ts` runs it on demo fights, every duel, and levels with every key at random. When somebody spots a new kind of jank, teach it to see that first, then fix it
 - `tests/sim/` Vitest, `tests/browser/` Playwright with real keys against the production build
 - `public/sounds/`: generated, trimmed to the attack, layered and filtered. Blows to the body have the highs rolled off, or they ring like metal
@@ -46,6 +46,7 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - A beat with a `fist`, `cuts` or `points` ends as it gets there, `seconds` is only the longest it takes. `Duel.after` is him following through once the victim is let go. With a wall at his back it is the victim who moves (`makeRoom`)
 - `GUN_KATA` turns him round (`KATA_TURNS`) only when somebody stands on the other side, is only for when nobody is close enough to hit, and saves the round when nobody is in sight. Arms that aim pass through people, or the gun rests on somebody's head and shoots over it
 - `Beat.up` carries the victim, with his hips that high, and `theirs` may turn him upside down
+- `OVER_THE_TOP` in `duels.ts` are the ones with a `gory` flag, together with one in `SWORD_CLEAVES` and `EXTINGUISHER_KILLS`: bodies pass through each other (`Simulation.entangled`), and all of the victim has to be there. `impales` puts a fist or a foot through his chest, drawn behind him (`buriedShape`), `heart` is the one in the hand, `rips` takes an arm or a leg off and `limb` says how it is held (`Ragdoll.wield`), `sunk` and `swells` are drawing only (`Stickman.headache`), `gore` is the sound and the blood (`SPILLS`, `GORE` in `sounds.ts`). `unarmed` ones need a victim with empty hands
 - A blade in somebody keeps its direction (`Item.settle`), and is level or upright before it goes in
 - Crouching with a sword at somebody on the floor: light punch is one of `FLOOR_STABS`, heavy punch one of `COUPS_DE_GRACE` (`Duel.floored`, `Beat.tip` for the upright blade). Enemies do it to him when he has little left (`Fighter.stomp`)
 - With nobody standing in sight he shoots at whoever is on the floor (`Surroundings.downed`, `DRILLS.floored`)
@@ -62,7 +63,7 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - `LOW_PUNCHES` are the punches from the crouch, all to the groin. He shuffles after whoever he is hitting, and `Move.finish` tips the man over in the end. Heavy punch and up from the crouch is `RISING_UPPERCUT`, whichever key comes first (`sprung`)
 - Somebody who is `toppled` goes over, whatever smaller blows he takes on the way
 - Light kick held keeps the knee up (`HANGING_KICKS`), and each new press kicks from there. Running and then down slides, turning on the run skids
-- A tap fires one round, quick taps follow a drill, and holding fires a rifle with `auto`. The last round makes a gun `spent`: he drops it, or throws it if he was in a hurry, and it fades away
+- A tap fires one round, quick taps follow a drill, and holding fires a rifle with `auto`. The last round makes a gun `spent`: he drops it, or throws it if he was in a hurry, and it fades away. Enemies have as many rounds as he does, and only ever drop theirs
 - `GameScene.ammoCounter` is on trial and may go
 - The camera has slack (`SLACK`), so breathing and swaying never move it
 - Limbs caught inside something after a turn feel only the floor until they are clear (`Ragdoll.untangle`)
@@ -73,11 +74,15 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - A crate is a `Prop` with `strength`: `Simulation.damage` wears it down, `breakCrates` turns it into a `smash` event, drawn as boards by `shards`. A blade goes through (`chop`, `Stickman.sweeping`)
 - A big crate (`addCargo`) stands still, counts as floor and brings its own `ledges`, which go when it breaks. `crateArt` draws any crate as one of `CRATE_DESIGNS`, by its `serial`: a new look is one line there
 - Whatever can be destroyed is never the only way on. Walls and slabs must be within reach without crates (tested in `level.test.ts`)
-- Enemies fetch weapons off the floor (`Fighter.fetch`), from `Simulation.loot`, which is empty in the demo
+- Enemies fetch weapons off the floor (`Fighter.fetch`), from `Simulation.loot`, which is empty in the demo. Some swap what they hold for one that suits the distance better (`WORTH`): each `Fighter` has his own luck, and makes up his mind once about each weapon
 - The sword never cuts upwards, that is the blunt edge. Moves that turn or reach behind him are only picked when somebody is there to hit (`shadowed`, `stalked`): `SWORD_SPINS`, `CROUCHED_SPIN`, `BACK_KICK`, and `BLIND_THRUST`, which stabs behind him without turning
 - He is flat but turns in three dimensions: `yaw` is about his own axis, `twist` is his shoulders, and `shapes.ts` draws both foreshortened. `Move.spins` and `whirls` say when a blow goes round, `crosses` when it cuts from one shoulder to the other hip. Walking the other way turns him the same way
 - `RAISED_BLADE` and `RAISED_BLADE_KILLS`: a heavy blow with the sword while somebody is about to land on him (`diver`)
-- A gun is always aimed at whoever he would shoot (`watched`). With the muzzle past him, a press is one of `GUN_SHOVES` instead (`tooClose`)
+- A gun is always aimed at whoever he would shoot (`watched`). A pistol is pulled in close and fires point blank. Long guns are at the shoulder at a distance and at the hip up close (`levelled`), and with the muzzle past him a press is one of `GUN_SHOVES` instead (`tooClose`)
+- `Firearm.recoil` kicks the gun up and back through the arms (`jolted`), never the body. Gun whips come from the side, with `spins`
+- Spinning kicks: `spins` is when he goes round and `turns` how many times. `late` must keep the leg from hurting anybody while it is behind him, and moves with `late` are not picked with somebody running at him (`charged`). `hurried` fits one into a combo. They are a solid part of the fight, not most of it. `HURRICANE_KICK` is the one in a running jump
+- `BLACK_WIDOW` is a rare flying heavy kick that latches on (`LATCHING_CHANCE`) and rolls him over backwards (`Duel.rolls`)
+- On the floor he gets up sooner than enemies do (`DOWN_FOR`, `HERO_RISES`). A direction and a kick gets up feet first (`GetUp.kicks`): `KICK_OVER` at somebody by his head, `KIP_KICK` the other way. `GetUp.lifts` takes him off the ground
 - `SHOTGUN_COUPS` for somebody on the floor. `Beat.barrel` holds a gun against somebody
 - Arms and legs of two people never collide, and nobody on his feet lifts another (`Simulation.lifts`). `keepApart` holds them apart instead
 - He steps onto small boxes with whichever foot is nearest (`survey`, `footing`, `treadAt`)
@@ -88,20 +93,32 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - Move bodies with `place`, never `setTransform`: planck forgets whole turns, and the joints do not
 - After being a `ghost`, turning, or lying down, whatever of him is in the ground (`deep`) feels nothing and he slides out the shortest way (`digOut`). Never make a limb solid inside a wall, or it is shot out of it
 - `Level.grow` keeps things and enemies back until the floor under them is there
-- A `Stunt` is a generator that presses keys one step at a time, once `when` says the moment is right. Each act lists its own (`Act.stunts`), and does each at most once. `opens` holds everybody else back until it is over, `spares` keeps the beaten alive for it. A new move belongs in the fight as one of these
-- The hideout has a `balcony`, with a ledge. Whatever lifts somebody needs `headroom`, or he goes through the ceiling (`headroomFor`)
+- A `Stunt` is a generator that presses keys one step at a time, once `when` says the moment is right. Each act lists its own (`Act.stunts`), and does each at most once. `opens` holds everybody else back until it is over, `armed` lets him fetch the weapon first, `spares` keeps the beaten alive for it and nobody comes in during it. A new move belongs in the fight as one of these
+- The hideout has a `balcony`, with a ledge. Whatever lifts somebody, `vault` too, needs `headroom`, or he goes through the ceiling (`headroomFor`)
 - The last man in the fight scene gets a title card (`Showdown.bossSeconds`, `GameScene.titleCard`)
 - The game is an endless level. `?arena` opens the old room, which the browser tests and the demo use
 - `Level.grow` makes up the way ahead from the seed, `Simulation.explore` builds it and forgets what is far behind. No wall is higher than he can climb, and the floor has no holes. A new kind of place is one method in `level.ts` and one line in `PARTS`
 - The floor is not at 0 in a level: ask `Ragdoll.floor` or `Simulation.floorAt`. Call `floorAt` on its object, it needs `this`
-- Jumping at a `Ledge` grabs it (`Stickman.hold`), up climbs, down lets go, any blow knocks him off. Chest-high ones are one hop (`MANTLES`). `CLIMBS` are weighted, `HANDSTAND` is the rare one, never for enemies or with one of them up there. He is a `ghost` on the way there, or his arms push him off the wall. `Hold.stands` says which feet are down: they stay put and his hips go over them. `overEdge` lifts the others clear
+- Jumping at a `Ledge` grabs it (`Stickman.hold`), up climbs, down lets go, any blow knocks him off. Chest-high ones are one hop (`MANTLES`). `CLIMBS` are weighted, `HANDSTAND` is the rare one, never for enemies or with one of them up there. He is a `ghost` on the way there, or his arms push him off the wall, but only until he strikes, misses or passes the edge, or he ends up inside the platform. `Hold.stands` says which feet are down: they stay put and his hips go over them. `overEdge` lifts the others clear
 - Jumping at a high edge is one of `LEAPS`, for enemies too, and running off one sometimes tumbles (`TUMBLES`)
 - `Fighter.travel` takes enemies up and down after him, `unblock` gets them past whatever they are stuck on
-- Down and space, however quick, drops what he holds, or reaches for what lies next to him (`handle`, `towardsItem`, `POSES.stoop`). Dropping a weapon ends the blow it was in
+- Down and space, however quick, drops what he holds, or reaches for what lies next to him (`handle`, `towardsItem`, `POSES.stoop`), what he put down last coming last (`putDown`), so he gets to all of them in turn. Dropping a weapon ends the blow it was in
 - `SWORD_SLIDES` are the sword attacks from a slide, light and heavy, `whole` ones with their own legs. `Move.mows` only cuts legs
-- No body is a `bullet`: the continuous pass ignores joints, and once threw the bag across the room
+- No body is a `bullet`: the continuous pass ignores joints, and once threw something on a rope across the room
 - In a beat, `sits` is how high his own hips are, and `moves` how far he takes the other man along
 - The last blow of a combo steps in after a head that was knocked back (`REELING`)
+- A level has buildings with several floors, cellars, stairs and ladders. The arrows (`Level.turns`) show the main way, side paths are free. Anything 3 m or higher needs a ladder, or nobody gets up there
+- Space takes hold of a ladder and lets go of it, up and down climb (`Stickman.scale`). He is a `ghost` on it, so he goes through the thin floor, and after letting go inside one until nothing of him is `embedded` (`sinks`). He is drawn from behind, `CLIMBING_DEPTHS` puts a hand and a foot on either side. When he stops he finishes the step (`restingHips`)
+- Feet land inside a step of the stairs, near its middle, never on its edge (`squared`, `stepAt`)
+- Swords clash (`Simulation.clash`): always when both are striking, otherwise when the other one `fends`. Whoever parries answers quickly (`RIPOSTE_REST`). `Stickman.higher` is how much higher he stands than whoever is in front of him, which picks `UPHILL` or `DOWNHILL` moves, and from above a blade does more and gets parried less often
+- `Decor` stands behind everybody and is never in the way. Blows, bodies and bullets near it break it (`wreck`), bullets go on through. A fire extinguisher only rattles, until a blade or a bullet makes a `Canister` of it: it flies about the room and knocks people over
+- `KNEES` replace a kick at somebody closer than `KNEEING_DISTANCE`, also as the first blow of a combo. Later blows of a combo find their own distance
+- A bat (`BAT_MOVES`) and a fire extinguisher (`EXTINGUISHER_MOVES`) are weapons like the sword, but `melee`. He backs off until there is room to swing (`SWINGING_ROOM`). `scoops` only hits between the legs, `homers` may take the head along. `Item.prop` hangs one on a wall or leans it there until somebody takes it with space (`takeDown`). A heavy punch with the extinguisher throws it, enemies throw it back (`LOBBING`), and a bullet makes a `Canister` of it wherever it is (`puncture`). Another thing off the wall goes in `Simulation.unhook` and `ITEMS`
+- Floors have a see-through piece round every ladder (`holes` in `terrainShapes`), drawn over whoever climbs. `doorArt` draws doors, `LAMPS` in `world.ts` the kinds of lamp, one per room (`Interior.style`)
+- `Lamp` swings when a weapon or a limb hits it (`knockLamps`), and the third knock breaks it. A bullet does at once. In a `dark` room lamps come on as he gets near, and `darkness` is drawn over everybody but him
+- Doors open both ways, a kick always away from him (`kickIn`), into whoever is behind. A shotgun close by blasts one in (`BLASTING_REACH`): it flies off with a `hole` in it, turning, and takes people along. `Simulation.runway` says how far it can go, and a wall that is too close it leans on. A bat or an extinguisher batters one open (`Simulation.batter`), the glass first if it is `glazed`. Rifle rounds go through a shut door (`Firearm.pierces`), and from further off a shotgun only takes the glass. A `loose` one falls off its hinges
+- Enemies on another floor are `asleep` until he is on it or fires a gun, at most `MOST_AWAKE` at a time. Only those near his own floor have a health bar
+- Tests build a place with `Simulation.build`, and hang up something heavy to hit with `hangDummy`
 
 ## Browser tests
 

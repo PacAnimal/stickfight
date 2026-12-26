@@ -1,11 +1,12 @@
 import { AABB, Box, Circle, RevoluteJoint, testOverlap, Transform, Vec2, type Body, type World } from 'planck';
-import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName } from './skeleton.ts';
+import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName, type Limb } from './skeleton.ts';
 import { madeOf, materialOf, type Material } from './events.ts';
 import type { Pose } from './poses.ts';
 
 export type Facing = 1 | -1;
 
 const RAD = Math.PI / 180;
+export const GRAVITY = 12;
 const LEG_GAIN = 28;
 const ARM_GAIN = 55;
 const MAX_JOINT_SPEED = 25;
@@ -59,6 +60,10 @@ const STRAIGHTENING = 40;
 // cut in half, how long the legs take to notice
 const UNAWARE_SECONDS = 0.5;
 const UNAWARE_TORQUE = 250;
+// how the legs leave when he is broken in two, m/s
+const SNAPPED = { away: 1.6, up: 0.8 };
+// how far a loose arm sags at the elbow, degrees
+const LIMP_ELBOW = 18;
 const MAX_NUDGES = 8;
 const DEEPEST_NUDGES = 20;
 // per step
@@ -470,7 +475,7 @@ export class Ragdoll {
       return false;
     }
     for (const name of this.own) this.collide(name, deep.includes(name) ? 0 : GROUND_CATEGORY);
-    const ways = [[-this.facing, 0], [0, 1], [this.facing, 0]] as const;
+    const ways = [[-this.facing, 0], [0, 1], [this.facing, 0], [0, -1]] as const;
     const depths = Array.from({ length: DEEPEST_NUDGES }, (_, i) => (i + 1) * NUDGE);
     const out = depths.flatMap(depth => ways.map(way => ({ way, depth }))).filter(({ way, depth }) => !deep.some(name => this.sunk(name, way[0] * depth, way[1] * depth)));
     const [x, y] = (out.find(({ way, depth }) => this.fits(way[0] * depth, way[1] * depth)) ?? out[0])?.way ?? [0, 1];
@@ -479,6 +484,11 @@ export class Ragdoll {
     const v = this.velocity(), inwards = Math.min(0, v.x * x + v.y * y);
     this.addVelocity(-inwards * x, -inwards * y);
     return true;
+  }
+
+  // some of him is in a wall or a floor, or right up against it from below
+  get embedded(): boolean {
+    return this.own.some(name => this.sunk(name, 0, 0) || this.sunk(name, 0, LIMB_RADIUS));
   }
 
   private deep(): BoneName[] {
@@ -619,7 +629,7 @@ export class Ragdoll {
   }
 
   // straight through the stomach. the legs stay together, and up for a moment
-  halve(): void {
+  halve(aware = false): void {
     if (!this.waistJoint || LEGS.some(name => this.lost.includes(name))) return;
     this.world.destroyJoint(this.waistJoint);
     this.waistJoint = null;
@@ -629,8 +639,22 @@ export class Ragdoll {
       this.discard(this.bodies[name]);
     }
     this.discard(this.belly);
-    this.unaware = UNAWARE_SECONDS;
+    this.unaware = aware ? Number.MIN_VALUE : UNAWARE_SECONDS;
     this.lose(LEGS);
+  }
+
+  // whatever came off with this bone just falls
+  drop(name: BoneName, velocity: Vec2): void {
+    const side = name.slice(0, name.search(/[A-Z]/)), rest = name === 'head' ? [name] : BONE_NAMES.filter(bone => bone.startsWith(side) && LEGS.includes(bone) === LEGS.includes(name));
+    for (const bone of rest) {
+      this.bodies[bone].setLinearVelocity(velocity);
+      this.bodies[bone].setAngularVelocity(-velocity.x * 2);
+    }
+  }
+
+  // the lower half on its own
+  kickAway(way: number): void {
+    for (const body of [this.belly, ...LEGS.map(name => this.bodies[name])]) body.setLinearVelocity(new Vec2(way * SNAPPED.away, SNAPPED.up));
   }
 
   // where he is, or would be, cut in half
@@ -644,7 +668,35 @@ export class Ragdoll {
     return half.getWorldPoint(new Vec2(0, at));
   }
 
+  // an arm or a leg that came off him, in somebody's hand by one end or the middle of it. angle is as in the poses, away from that end
+  wield(limb: Limb, { x, y }: Point, angle: number, grip: 'middle' | 'end', facing: number, { x: vx, y: vy }: Point): void {
+    const leg = limb.endsWith('Thigh'), side = limb.startsWith('near') ? 'near' : 'far', bones = leg ? [limb, `${side}Shin`] as const : [limb, `${side}Forearm`] as const, held = { x, y };
+    if (grip === 'middle') {
+      held.x -= Math.sin(facing * angle * RAD) * SKELETON[bones[0]].length;
+      held.y += Math.cos(angle * RAD) * SKELETON[bones[0]].length;
+    }
+    (grip === 'middle' ? bones : bones.toReversed()).forEach((bone, i) => {
+      const { length } = SKELETON[bone], way = facing * (angle - i * LIMP_ELBOW) * RAD, along = { x: Math.sin(way), y: -Math.cos(way) };
+      place(this.bodies[bone], new Vec2(held.x + along.x * length / 2, held.y + along.y * length / 2), way + (grip === 'middle' ? 0 : Math.PI));
+      held.x += along.x * length;
+      held.y += along.y * length;
+    });
+    if (leg) {
+      const at = this.end(`${side}Shin`, 'end'), way = this.bodies[`${side}Shin`].getAngle() + this.facing * Math.PI / 2, half = SKELETON.nearFoot.length / 2;
+      place(this.bodies[`${side}Foot`], new Vec2(at.x + Math.sin(way) * half, at.y - Math.cos(way) * half), way);
+    }
+    for (const bone of [...bones, ...(leg ? [`${side}Foot`] as const : [])]) {
+      this.bodies[bone].setLinearVelocity(new Vec2(vx, vy));
+      this.bodies[bone].setAngularVelocity(0);
+    }
+  }
+
   // both ends of it
+  // what is between his legs, or near enough
+  isGroin(body: Body): boolean {
+    return body === this.belly || body === this.bodies.nearThigh || body === this.bodies.farThigh;
+  }
+
   isTrunk(body: Body): boolean {
     return body === this.bodies.torso || (body === this.belly && this.waistJoint !== null);
   }

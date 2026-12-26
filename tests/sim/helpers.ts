@@ -1,10 +1,28 @@
+import { Box, RevoluteJoint, Vec2, type Body } from 'planck';
 import { expect } from 'vitest';
-import { BONE_NAMES } from '../../src/sim/skeleton.ts';
+import { BONE_NAMES, type BoneName } from '../../src/sim/skeleton.ts';
 import { Playtester, wrapDegrees, type Frame } from '../../src/sim/playtester.ts';
-import type { SimEvent } from '../../src/sim/events.ts';
+import { madeOf, type SimEvent } from '../../src/sim/events.ts';
+import type { Duel } from '../../src/sim/duels.ts';
+
+// what somebody is missing after it
+export function lostTo({ beats, beheads, obliterates, halves, severs = [] }: Duel): BoneName[] {
+  const LIMBS = { nearUpperArm: /^near.*arm/i, farUpperArm: /^far.*arm/i, nearThigh: /^near(Thigh|Shin|Foot)/, farThigh: /^far(Thigh|Shin|Foot)/, head: /^head/ };
+  const off = [...severs, ...beats.flatMap(({ rips }) => rips ?? []), ...(beheads || obliterates ? ['head' as const] : []), ...(halves ? ['nearThigh', 'farThigh'] as const : [])].map(limb => LIMBS[limb]);
+  return BONE_NAMES.filter(name => off.some(limb => limb.test(name)));
+}
 
 export const alone = (): Playtester => new Playtester({ props: false });
 export const withProps = (): Playtester => new Playtester();
+
+// as heavy as somebody and hung from above, so what a blow does to it can be measured
+export function hangDummy({ sim: { world } }: Playtester, x = 2.8): Body {
+  const body = world.createBody({ type: 'dynamic', position: new Vec2(x, 1.15), angularDamping: 0.6 });
+  madeOf(body, 'leather');
+  body.createFixture(new Box(0.2, 0.7), { density: 36, friction: 0.4 });
+  world.createJoint(new RevoluteJoint({}, world.createBody(), body, new Vec2(x, 3.2)));
+  return body;
+}
 
 export type EventOf<K extends SimEvent['kind']> = SimEvent & { kind: K };
 export const eventsOf = <K extends SimEvent['kind']>(frames: Frame[], kind: K): EventOf<K>[] =>

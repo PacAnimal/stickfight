@@ -10,21 +10,41 @@ export interface GetUp {
   agile?: true;
   // starts on his stomach instead of his back
   faceDown?: boolean;
+  // off the ground with it, metres in each drawing
+  lifts?: number[];
+  // both feet hit somebody during this part of it, from 0 to 1
+  kicks?: { from: number; to: number };
   // how far it takes him forwards, metres
   travel: number;
 }
 
 // drawings that go over the head keep counting past 180 degrees
+// the classic: knees to his chest, and the legs throw the rest of him onto his feet
+const [CURLED, SNAPPED, THROWN, ARCHED, SQUAT, RISING] = [
+  pose(97, 74, [128, 236, 300], [122, 226, 290], [120, 210], [112, 200]), pose(108, 76, [158, 152, 216], [150, 144, 206], [170, 200], [160, 190]),
+  { ...pose(112, 96, [116, 98, 160], [108, 88, 150], [160, 150], [150, 140]), fold: -26 }, { ...pose(84, 88, [66, 8, 84], [56, -4, 76], [150, 140], [140, 128]), fold: -34 },
+  pose(36, 20, [66, -34, 88], [58, -40, 86], [92, 104], [84, 96]), pose(4, 0, [42, -26, 88], [16, -36, 84], [50, 80], [20, 60]),
+];
 const KIP_UP: GetUp = {
+  drawings: [CURLED, SNAPPED, THROWN, ARCHED, SQUAT, RISING], lifts: [0, 0.04, 0.3, 0.3, 0, 0], agile: true,
+  seconds: 0.68, travel: 0.4,
+};
+// the same, with both feet in somebody on the way
+export const KIP_KICK: GetUp = {
+  drawings: [CURLED, SNAPPED, THROWN, THROWN, ARCHED, SQUAT, RISING], lifts: [0, 0.06, 0.42, 0.46, 0.34, 0, 0], agile: true,
+  seconds: 0.8, travel: 0.55, kicks: { from: 0.2, to: 0.62 },
+};
+// for somebody standing by his head: up on his hands, and both heels come over into his face
+export const KICK_OVER: GetUp = {
   drawings: [
-    pose(100, 90, [200, 100, 90], [190, 90, 80], [130, 120], [110, 120]),
-    pose(140, 91, [108, 94, 126], [127, 98, 172], [170, 182], [144, 141]),
-    pose(122, 109, [80, 35, 60], [86, 50, 70], [150, 178], [165, 182]),
-    pose(77, 97, [53, -25, 90], [41, -36, 91], [118, 107], [106, 120]),
-    pose(40, 64, [29, -45, 90], [25, -43, 90], [88, 101], [83, 102]),
-    pose(-3, 17, [34, -40, 79], [18, -42, 94], [35, 52], [2, 2]),
+    pose(96, 84, [104, 20, 90], [100, 14, 84], [150, 250], [144, 244]), { ...pose(130, 110, [104, 10, 80], [98, 4, 74], [280, 340], [274, 334]), fold: -24 },
+    pose(160, 140, [150, 98, 160], [142, 88, 150], [322, 384], [316, 378]), pose(184, 166, [214, 188, 262], [206, 178, 252], [340, 384], [334, 378]),
+    { ...pose(196, 184, [246, 236, 300], [238, 226, 290], [342, 372], [336, 366]), fold: -20 }, { ...pose(214, 206, [268, 254, 316], [260, 246, 306], [336, 352], [330, 346]), fold: -34 },
+    { ...pose(244, 236, [306, 268, 330], [298, 262, 322], [330, 390], [324, 384]), fold: -30 }, pose(282, 272, [342, 318, 404], [330, 310, 396], [330, 340], [324, 334]),
+    pose(322, 312, [384, 338, 446], [366, 330, 440], [352, 362], [340, 352]), pose(350, 346, [388, 344, 446], [352, 332, 438], [400, 440], [380, 430]),
   ],
-  seconds: 0.55, travel: 0.35,
+  lifts: [0, 0, 0, 0, 0.04, 0.12, 0.3, 0.2, 0, 0], agile: true,
+  seconds: 1, travel: -0.5, kicks: { from: 0.34, to: 0.68 },
 };
 const TUCK: GetUp = {
   drawings: [
@@ -56,7 +76,7 @@ const PUSH_UP: GetUp = {
   ],
   seconds: 0.7, faceDown: true, travel: 0.2,
 };
-const BACK_ROLL: GetUp = {
+export const BACK_ROLL: GetUp = {
   drawings: [
     pose(85, 80, [125, 120, 165], [150, 145, 185], [70, 60], [60, 80]),
     pose(135, 100, [205, 200, 240], [212, 205, 235], [200, 215], [190, 205]),

@@ -130,7 +130,8 @@ it('topples somebody over with a heavy one to the groin, after a moment to think
   expectStanding(player.now);
 });
 
-describe.each(FLYING_KICKS.map((move, i) => [i, move] as const))('flying kick %i', (_, move) => {
+// he never tries one that needs a whole turn first at somebody running at him
+describe.each(FLYING_KICKS.filter(({ late }) => !late).map((move, i) => [i, move] as const))('flying kick %i', (_, move) => {
   it.each([1.6, 1.9, 2.2, 2.5])('lands on somebody running at him from %f m, with whichever foot gets there first', distance => {
     const player = new Playtester({ props: false, seed: 1 }), foe = player.sim.sendIn({ x: 9, runs: true });
     const gap = (): number => foe.ragdoll.centre().x - player.now.centre.x;

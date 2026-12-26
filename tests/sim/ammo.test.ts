@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { GUN_THROW } from '../../src/sim/attacks.ts';
-import { ITEMS, type Item, type ItemKind } from '../../src/sim/items.ts';
+import { ITEMS, type Item, type GunKind } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import type { Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact } from './helpers.ts';
 
-type Gun = Exclude<ItemKind, 'sword'>;
+type Gun = GunKind;
 const GUNS: Gun[] = ['gun', 'shotgun', 'rifle'];
 
 function armed(kind: Gun, { seed = 1, rounds, foe }: { seed?: number; rounds?: number; foe?: number } = {}): { player: Playtester; gun: Item; foe: Stickman | null } {

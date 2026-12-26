@@ -85,7 +85,7 @@ export class JankWatch {
     }
     this.stuck(sim, figure, who);
     if (jumps(sim, figure)) this.jumped.set(figure, sim.time);
-    if (figure.action === 'air' && !(sim.time - (this.jumped.get(figure) ?? -Infinity) < SPRUNG.seconds) && !['air', 'hang', 'climb'].includes(before?.action ?? 'air') && ragdoll.velocity().y > SPRUNG.speed && Math.abs(ragdoll.velocity().x) < SPRUNG.running) this.report(sim, who, 'springs off the floor without jumping');
+    if (figure.action === 'air' && !(sim.time - (this.jumped.get(figure) ?? -Infinity) < SPRUNG.seconds) && !['air', 'hang', 'climb', 'ladder'].includes(before?.action ?? 'air') && ragdoll.velocity().y > SPRUNG.speed && Math.abs(ragdoll.velocity().x) < SPRUNG.running) this.report(sim, who, 'springs off the floor without jumping');
     const { attack } = figure, is = ragdoll.pose(), off = Math.abs(is.nearForearm - is.torso - target.nearForearm + target.torso);
     if (this.lasts(sim, `${who} arm`, Boolean(attack?.duel) && off > OFF_TARGET.degrees) > OFF_TARGET.seconds) this.report(sim, who, `cannot get his arm where it should be, ${off.toFixed(0)} degrees off`);
     if (attack?.strikes[0]?.move.kata && attack.phase === 'strike' && attack.time > 0.1 && Math.abs(ragdoll.pose().nearForearm) < HANGING) this.report(sim, who, 'swings the gun through between two shots like a pendulum');
@@ -140,7 +140,7 @@ export class JankWatch {
         const near = Math.min(...limbs.map(limb => distance(limb, event)));
         if (near > REACH) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
       }
-      if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel) {
+      if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel && !duel.plan.gory) {
         const met = event.bone === 'torso' ? this.parted || this.meets(hero.holding, event) : this.meets(hero.holding, this.before.get(duel.foe)?.neck);
         if (!met) this.report(sim, 'he', `takes a ${event.bone === 'head' ? 'head off' : 'man in two'} without the blade being there`);
       }

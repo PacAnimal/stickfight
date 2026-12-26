@@ -15,7 +15,7 @@ export function reachFor(pose: Pose, ragdoll: Ragdoll, side: 'near' | 'far', lim
   const straight = Math.atan2(ahead, -above);
   // the short way from where the limb is now
   const bent = (above: number, below: number): Pose => {
-    const root = limb === 'arm' ? pose.torso + shouldered(above * DEGREES - pose.torso, ragdoll, `${side}UpperArm`) : nearest(above * DEGREES, pose[upper]);
+    const root = limb === 'arm' && !beyond(pose, `${side}UpperArm`) ? pose.torso + shouldered(above * DEGREES - pose.torso, ragdoll, `${side}UpperArm`) : nearest(above * DEGREES, pose[upper]);
     return { ...pose, [upper]: root, [lower]: nearest(below * DEGREES, root) };
   };
   if (distance >= a + b) return bent(straight, straight);
@@ -24,6 +24,12 @@ export function reachFor(pose: Pose, ragdoll: Ragdoll, side: 'near' | 'far', lim
   // knees bend forwards, elbows down
   const bend = limb === 'leg' ? 1 : -1;
   return bent(straight + bend * atRoot, straight - bend * atEnd);
+}
+
+// drawn further round than a shoulder goes, and then the drawing says which way it went
+function beyond(pose: Pose, upper: 'nearUpperArm' | 'farUpperArm'): boolean {
+  const [least, most] = SKELETON[upper].limits, angle = pose[upper] - pose.torso;
+  return angle < least || angle > most;
 }
 
 // from his chest, and never further round than a shoulder goes, or the arm chases itself round and round

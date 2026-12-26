@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ATTACK_KINDS, ATTACKS, FLYING_KICKS, JUMP_KICKS, type AttackKind, type Move } from '../../src/sim/attacks.ts';
 import type { Strike } from '../../src/sim/stickman.ts';
 import { distance, Playtester, type Frame } from '../../src/sim/playtester.ts';
-import { alone, eventsOf, expectIntact, expectStanding, highest, pickUp, withProps } from './helpers.ts';
+import { alone, eventsOf, expectIntact, expectStanding, hangDummy, highest, pickUp, withProps } from './helpers.ts';
 
 // presses the key and has him do this one of its moves
 function perform(player: Playtester, kind: AttackKind, move: Move): Frame[] {
@@ -11,12 +11,12 @@ function perform(player: Playtester, kind: AttackKind, move: Move): Frame[] {
   return frames;
 }
 
-// close enough to reach the bag, feet still
+// close enough to reach the dummy, feet still
 const RANGE: Record<AttackKind, number> = { lightPunch: 1.85, lightKick: 1.9, heavyPunch: 1.7, heavyKick: 1.9 };
 
-function hitBag(kind: AttackKind, move: Move): { frames: Frame[]; swing: number } {
+function hitDummy(kind: AttackKind, move: Move): { frames: Frame[]; swing: number } {
   const player = withProps();
-  const bag = player.sim.props.find(p => p.kind === 'bag')!.body;
+  const dummy = hangDummy(player);
   player.goTo(RANGE[kind]);
   player.wait(0.5);
   const frames = perform(player, kind, move);
@@ -24,7 +24,7 @@ function hitBag(kind: AttackKind, move: Move): { frames: Frame[]; swing: number 
   let swing = 0;
   for (let i = 0; i < 30; i++) {
     frames.push(...player.wait(0.05));
-    swing = Math.max(swing, Math.abs(bag.getAngle()));
+    swing = Math.max(swing, Math.abs(dummy.getAngle()));
   }
   return { frames, swing };
 }
@@ -42,8 +42,8 @@ describe.each(ATTACK_KINDS)('%s', kind => {
     expectStanding(player.now);
   });
 
-  it.each(ATTACKS[kind].moves.map((move, i) => [i, move] as const))('knocks the bag away with move %i', (_, move) => {
-    const { frames, swing } = hitBag(kind, move);
+  it.each(ATTACKS[kind].moves.map((move, i) => [i, move] as const))('knocks the dummy away with move %i', (_, move) => {
+    const { frames, swing } = hitDummy(kind, move);
     expect(eventsOf(frames, 'hit')[0]).toMatchObject({ attack: kind, weapon: null, material: 'leather' });
     expect(eventsOf(frames, 'hit')).toHaveLength(1);
     expect(swing).toBeGreaterThan(0.2);
@@ -139,7 +139,7 @@ it('hits something it is already leaning on', () => {
 });
 
 it('hits harder with a kick than a punch', () => {
-  const swing = (kind: AttackKind): number => hitBag(kind, ATTACKS[kind].moves[0]!).swing;
+  const swing = (kind: AttackKind): number => hitDummy(kind, ATTACKS[kind].moves[0]!).swing;
   expect(swing('lightKick')).toBeGreaterThan(swing('lightPunch'));
   expect(swing('heavyKick')).toBeGreaterThan(swing('heavyPunch'));
 });
@@ -155,7 +155,8 @@ describe('with the sword', () => {
   it('cuts from further away than a fist reaches', () => {
     const player = withProps();
     pickUp(player, 'sword');
-    // any closer and the carried blade pushes the bag away
+    hangDummy(player);
+    // any closer and the carried blade pushes it away
     player.goTo(1.2);
     player.wait(0.5);
     expect(eventsOf(player.play('lightPunch, wait 0.8'), 'hit')).toMatchObject([{ weapon: 'sword', material: 'leather' }]);

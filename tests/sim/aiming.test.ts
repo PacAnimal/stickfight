@@ -6,6 +6,7 @@ import type { Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact } from './helpers.ts';
 
 const GUNS = ['gun', 'shotgun', 'rifle'] as const;
+const LONG_GUNS = ['shotgun', 'rifle'] as const;
 
 function armed(kind: ItemKind): Playtester {
   const player = new Playtester({ props: false });
@@ -55,12 +56,11 @@ describe.each(GUNS)('with a %s', kind => {
   });
 });
 
-describe.each(GUNS)('somebody right up against him, with a %s', kind => {
-  const shoves = GUN_SHOVES[kind === 'gun' ? 'short' : 'long'];
-  it.each(shoves.map((shove, i) => [i, shove] as const))('gets something else first, and a bullet if he is still there, way %i', (_, shove) => {
+describe.each(LONG_GUNS)('somebody right up against him, with a %s', kind => {
+  it.each(GUN_SHOVES.map((shove, i) => [i, shove] as const))('gets something else first, and a bullet if he is still there, way %i', (_, shove) => {
     for (const side of [1, -1]) for (const away of [0.45, 0.55, 0.65]) {
       const player = armed(kind), { sim } = player, { stickman } = sim, foe = sim.sendIn({ x: side * away, fights: false, health: 1000 }), pick = stickman['pick'].bind(stickman);
-      stickman['pick'] = <T>(choices: readonly T[], suits?: (choice: T) => boolean): T => (choices as readonly unknown[]) === shoves ? shove as T : pick(choices, suits);
+      stickman['pick'] = <T>(choices: readonly T[], suits?: (choice: T) => boolean): T => (choices as readonly unknown[]) === GUN_SHOVES ? shove as T : pick(choices, suits);
       if (side < 0) player.play('left 0.03');
       player.wait(0.4);
       const { rounds } = stickman.holding!, x = side * foe.ragdoll.centre().x, first = player.play('lightPunch 0.03, wait 0.45');
@@ -84,4 +84,49 @@ describe.each(GUNS)('somebody right up against him, with a %s', kind => {
     expect(eventsOf(frames, 'impact')[0]).toMatchObject({ material: 'flesh' });
     expect(foe.health).toBeLessThan(1000);
   });
+});
+
+it.each([0.45, 0.6, 0.8, 1.1])('keeps the muzzle of a pistol in front of somebody %f m away, and just fires', away => {
+  for (const side of [1, -1]) {
+    const player = armed('gun'), { sim } = player, foe = sim.sendIn({ x: side * away, fights: false, health: 1000 });
+    if (side < 0) player.play('left 0.03');
+    player.wait(0.5);
+    expect(side * (foe.ragdoll.centre().x - sim.stickman.holding!.muzzle().x), `${side}`).toBeGreaterThan(0);
+    const frames = player.play('lightPunch 0.03, wait 0.3');
+    expect(eventsOf(frames, 'shot')).toHaveLength(1);
+    expect(eventsOf(frames, 'impact')[0]).toMatchObject({ material: 'flesh' });
+    expectIntact(player.frames);
+  }
+});
+
+it.each(LONG_GUNS)('looks down the sights of a %s at a distance, and has it at his hip up close', kind => {
+  const held = (x: number): { hand: number; shoulder: number; eyes: number } => {
+    const player = armed(kind), { sim } = player;
+    sim.sendIn({ x, fights: false });
+    player.wait(0.8);
+    return { hand: sim.stickman.holding!.position().y, shoulder: player.now.joints.torso.start.y, eyes: player.now.joints.head.end.y };
+  };
+  const far = held(4), near = held(1.2);
+  expect(far.hand).toBeGreaterThan(far.shoulder);
+  expect(far.hand).toBeLessThan(far.eyes);
+  expect(near.hand).toBeLessThan(near.shoulder - 0.25);
+});
+
+it.each(GUNS)('is thrown up a little by every shot of a %s, and comes back down', kind => {
+  const player = armed(kind), { stickman } = player.sim;
+  player.sim.sendIn({ x: 4, fights: false, health: 1000 });
+  player.wait(0.8);
+  const up = (): number => Math.asin(stickman.holding!.direction().y) * 180 / Math.PI, level = up();
+  let highest = -Infinity;
+  player.hold('lightPunch', 1 / 120);
+  for (let i = 0; i < 60; i++) {
+    player.wait(1 / 120);
+    highest = Math.max(highest, up());
+  }
+  expect(eventsOf(player.frames, 'shot')).toHaveLength(1);
+  expect(highest - level).toBeGreaterThan(2);
+  expect(highest - level).toBeLessThan(35);
+  player.wait(0.5);
+  // or further down, after somebody who fell
+  expect(up() - level).toBeLessThan(4);
 });
