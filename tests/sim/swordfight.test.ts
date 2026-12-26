@@ -5,7 +5,7 @@ import { JankWatch, describe as inWords } from '../../tools/jank.ts';
 import { alone, eventsOf } from './helpers.ts';
 
 const STEPS = 15, STAIRS = { from: 1, to: 1 + STEPS * 0.3, low: 0, high: STEPS * 0.18, up: 1 as const, steps: STEPS };
-const SEEDS = Array.from({ length: 10 }, (_, i) => (i + 1) * 7919);
+const SEEDS = Array.from({ length: 30 }, (_, i) => (i + 1) * 7919);
 const EXCHANGE = Array(5).fill('wait 0.4, lightPunch, wait 0.45, heavyPunch').join(', ');
 
 // both of them with a sword, halfway up some stairs. uphill is whether the other one stands higher

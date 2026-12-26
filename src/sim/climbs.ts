@@ -5,7 +5,8 @@ import type { Point } from './ragdoll.ts';
 import { LIMB_RADIUS, SKELETON, type BoneName } from './skeleton.ts';
 
 // The corner of something he can get up on. Whoever climbs it faces side. A wall is in the way of anybody going there.
-export interface Ledge { x: number; y: number; side: 1 | -1; wall: boolean }
+// A loose one belongs to something that can be broken, and he only gets up on it when told to.
+export interface Ledge { x: number; y: number; side: 1 | -1; wall: boolean; loose?: true }
 
 // One drawing of a climb, with the ledge at 0, 0 and ahead of him positive. It either hangs or stands on its hands at that point, or has its hips over it.
 // A foot in stands is on the floor there, and the rest of him goes over it.
@@ -118,40 +119,6 @@ export const HANDSTAND: Climb = {
   seconds: 3.1, weight: 1, round: true,
 };
 export const CLIMBS = [PULL_UP, HEEL_HOOK, FLIP_UP, HANDSTAND];
-
-// something no higher than his chest: hands on top, and his feet come through between them
-export const MANTLES: Climb[] = [
-  {
-    holds: [
-      { drawing: pose(-34, -18, [40, -30, 80], [-10, -40, 60], [20, 60], [26, 66]), hands: EDGE },
-      { drawing: pose(-62, -26, [70, -60, 10], [50, -80, 0], [-10, 4], [-4, 10]), hands: { x: 0.24, y: LIMB_RADIUS } },
-      { drawing: pose(-34, -16, [110, -30, 60], [96, -44, 50], [-30, -20], [-24, -14]), hips: { x: 0.34, y: 0.6 } },
-      { drawing: CROUCHED, feet: 0.56 }, { drawing: POSES.idle, feet: 0.6 },
-    ],
-    seconds: 0.66, weight: 3,
-  },
-  // sideways over one hand, legs in the air
-  {
-    holds: [
-      { drawing: pose(-34, -18, [40, -30, 80], [-10, -40, 60], [20, 60], [26, 66]), hands: EDGE },
-      { drawing: pose(-74, -30, [-40, -56, 10], [-60, -78, 0], [-6, 6], [60, 90]), hands: { x: 0.24, y: LIMB_RADIUS } },
-      { drawing: pose(18, 0, [98, 92, 150], [84, 76, 130], [-34, -28], [90, 100]), hips: { x: 0.44, y: 0.62 } },
-      { drawing: CROUCHED, feet: 0.66 }, { drawing: POSES.idle, feet: 0.7 },
-    ],
-    seconds: 0.68, weight: 2,
-  },
-  // over both of them, heels first
-  {
-    holds: [
-      { drawing: pose(-34, -18, [40, -30, 80], [-10, -40, 60], [20, 60], [26, 66]), hands: EDGE },
-      { drawing: pose(-128, -114, [-60, -138, -90], [-52, -130, -80], [0, 4], [-6, -2]), hands: EDGE },
-      { drawing: pose(-181, -167, [-183, -186, -104], [-179, -182, -100], [0, 4], [-6, -2]), hands: EDGE },
-      { drawing: pose(-250, -236, [-262, -300, -220], [-272, -312, -230], [-70, -66], [-80, -76]), hips: { x: 0.4, y: 0.8 } },
-      { drawing: turned(LANDED, -360), stands: standing(0.4) }, ...upright(0.4, -360),
-    ],
-    seconds: 0.95, weight: 1, round: true,
-  },
-];
 
 function ball(angle: number, hips: Point): Hold {
   return { drawing: turned(pose(0, -16, [118, -10, 60], [108, -20, 50], [60, 100], [66, 106]), angle), hips };

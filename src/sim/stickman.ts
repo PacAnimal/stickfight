@@ -1,21 +1,26 @@
 import { Vec2, type Body, type World } from 'planck';
-import { idlesFor, SMOKE_BLOWN, type Errand, type Idle, type Trinket } from './idles.ts';
-import { KNEES, UPHILL, DOWNHILL, GUARDS, BACK_KICK, BULLET_LEAN, DIVE_SHOT, FOUND, GUN_KATA_LOW, PUSHED_OFF, FLOOR_KICK, STOMP, TAUNTS, type Taunt, AIR_PUNCHES, ATTACK_KINDS, HANGING_KICKS, hangingAt, CLIMBING_KICKS, RAPID_KICKS, RAPID_SECONDS, GUN_KATA, GUN_SHOVES, GUN_THROW, KATA_SHOTS, KATA_TURNS, LOW_PUNCHES, RISING_UPPERCUT, ATTACKS, BOTH_SIDES, BULLETS, FLIP_KICK, drawingAt, DRILLS, FLYING_KICKS, IN_LINE, JUMP_KICKS, LOW_KICKS, MULE_KICK, VAULT, SLIDE_KICK, SWORD_SLIDES, SWORD_DROPS, SWORD_SPINS, BLIND_THRUST, RAISED_BLADE, CROUCHED_SPIN, THROWS, type AttackKind, type AttackPhase, type Blow, type Move, type Spot } from './attacks.ts';
-import { climbingAt, CLIMBS, DIVE_ROLL, HANDSTAND, hanging, KNELT, LEAPS, MANTLES, ROLL_OUT, TUMBLES, type Climb, type Leap, type Ledge } from './climbs.ts';
+import { HEALTH_KIT, type HealthKit } from './healthKit.ts';
+import { idlesFor, PATCHING, SMOKE_BLOWN, type Errand, type Idle, type Trinket } from './idles.ts';
+import { CRAMPED, HEADBUTTS, KNEES, UPHILL, DOWNHILL, GUARDS, BACK_KICK, BULLET_LEAN, DIVE_SHOT, FOUND, GUN_KATAS, CLUB_DROPS, CLUB_SLIDES, THROW, PUSHED_OFF, FLOOR_KICK, STOMP, TAUNTS, type Taunt, type Touch, AIR_PUNCHES, ATTACK_KINDS, HANGING_KICKS, hangingAt, CLIMBING_KICKS, RAPID_KICKS, RAPID_SECONDS, GUN_SHOVES, GUN_THROW, KATA_SHOTS, KATA_TURNS, LOW_PUNCHES, RISING_UPPERCUT, ATTACKS, BULLETS, FLIP_KICK, drawingAt, DRILLS, FLYING_KICKS, IN_LINE, JUMP_KICKS, LOW_KICKS, MULE_KICK, VAULT, SLIDE_KICK, SWORD_SLIDES, SWORD_DROPS, SWORD_SPINS, BLIND_THRUST, RAISED_BLADE, CROUCHED_SPIN, THROWS, type AttackKind, type AttackPhase, type Blow, type Move, type Spot } from './attacks.ts';
+import { ascending, bracing, holdAt, reachUp, TOPS, type Ascent, type Climbing, type Limb as Holding, type Start, type Top } from './ascents.ts';
+import { climbingAt, CLIMBS, DIVE_ROLL, HANDSTAND, hanging, KNELT, LEAPS, ROLL_OUT, TUMBLES, type Climb, type Leap, type Ledge } from './climbs.ts';
 import { COMBOS, type Combo } from './combos.ts';
+import { CROWDED_MOVES, type CrowdedMove } from './crowded.ts';
 import type { Gore, SimEvent } from './events.ts';
-import { COUPS_DE_GRACE, BLACK_WIDOW, DROPS, FLOOR_STABS, headroomFor, killsWith, roundsFor, SHOTGUN_COUPS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, RAISED_BLADE_KILLS, type Beat, type Deed, type Duel } from './duels.ts';
+import { COUPS_DE_GRACE, BLACK_WIDOW, DROPS, FLOOR_STABS, headroomFor, killsWith, roundsFor, SHOTGUN_COUPS, SKEWERS, GRAPPLES, WALL_GRAPPLES, SWORD_CLEAVES, SWORD_KILLS, RAISED_BLADE_KILLS, type Beat, type Deed, type Duel } from './duels.ts';
 import { Flurry, LIMITS } from './flurry.ts';
 import { GET_UPS, KICK_OVER, KIP_KICK, type GetUp, type Push } from './getUps.ts';
 import { breathe, crouchWalkPose, limp, mixPoses, playDrawings, POSES, TOTTERING, RUN_CYCLE_SECONDS, runHipHeight, runPose, swapArms, swapSides, WALK_CYCLE_SECONDS, walkPose, withArms, withNearArm, type Arm, type Pose, BODY_REELS, HEAD_REELS, JUMPS, LANDINGS, LAST_WALTZ, PEDALLING, type Jump } from './poses.ts';
-import { FIGURE_GROUP, GRAVITY, Ragdoll, SKIP_DISTANCE, type Point, TANGLED_GAP } from './ragdoll.ts';
+import { OTHER_FLOOR, FIGURE_GROUP, GRAVITY, Ragdoll, SKIP_DISTANCE, type Point, TANGLED_GAP } from './ragdoll.ts';
 import { reachFor } from './reach.ts';
-import { isGun, ITEMS, type Door, type Item } from './items.ts';
-import { holdsOn, LADDER_POSE, restingHips, rungsPassed, type Ladder } from './ladders.ts';
+import { courseOf, RISES, risingAt, type Course, type Rise } from './rises.ts';
+import { Door, isClub, isGun, ITEMS, type Item } from './items.ts';
+import { holdsOn, LADDER_POSE, restingHips, rungsPassed, type Ladder, IN_THE_WAY, KICKED_FROM, LADDER_BLOWS, type LadderBlow } from './ladders.ts';
 import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName } from './skeleton.ts';
 
 export type Control = 'left' | 'right' | 'up' | 'down' | 'interact' | 'run' | 'taunt' | AttackKind;
 export type Input = Record<Control, boolean>;
+const CONTROLS: Control[] = ['left', 'right', 'up', 'down', 'interact', 'run', 'taunt', 'lightPunch', 'heavyPunch', 'lightKick', 'heavyKick'];
 export const NO_INPUT: Readonly<Input> = { left: false, right: false, up: false, down: false, interact: false, run: false, taunt: false, lightPunch: false, heavyPunch: false, lightKick: false, heavyKick: false };
 
 export type Action = 'idle' | 'walk' | 'duck' | 'crawl' | 'slide' | 'skid' | 'gather' | 'air' | 'hang' | 'climb' | 'ladder' | 'land' | 'hurt' | 'pinned' | 'held' | 'down' | 'rise';
@@ -36,8 +41,14 @@ export interface Surroundings {
   wallBehind(figure: Stickman, direction: number): boolean;
   // from the floor under him to whatever is above
   headroom(figure: Stickman): number;
+  // the same over the top of an edge, and how far in there is nothing in the way
+  roomOn(ledge: Ledge): { over: number; ahead: number };
+  ceiling(figure: Stickman): number;
+  kits: readonly HealthKit[];
   // something off the wall next to him that he can hit people with
   unhook(figure: Stickman): Item | null;
+  // whether there is one at his feet
+  ballBy(figure: Stickman): boolean;
   // the height of whatever is under there, looking down from y
   floorAt(x: number, y: number): number;
   // the same with boxes, for a foot
@@ -54,9 +65,10 @@ interface Contact { body: Body; at: Vec2; side: 'near' | 'far' }
 // its place in a combo
 export interface Link { combo: Combo; step: number; last: boolean }
 // one limb's part in an attack. aim in degrees and tempo make no two alike
-export interface Strike { kind: AttackKind; move: Move; weapon: Item['kind'] | null; landed: boolean; aim: number; tempo: number; chain: Link | null; struck: Set<Stickman | Body>; contact?: Contact }
+// touch is the one it is right now, of a move with several, and last when that man gets no more of them
+export interface Strike { kind: AttackKind; move: Move; weapon: Item['kind'] | null; landed: boolean; aim: number; tempo: number; chain: Link | null; struck: Set<Stickman | Body>; contact?: Contact; touch?: Touch; last?: boolean }
 // a kick and a punch pressed together are thrown together, and the kick leads
-interface AttackState { kind: AttackKind; strikes: Strike[]; phase: AttackPhase; time: number; mirrored: boolean; fired: number; kicks: number; pressing: number; mark: Mark | null; snapping: number | null; foe: Stickman | null; hanging: number; nextShot: number; turns: number; duel: DuelState | null }
+interface AttackState { kind: AttackKind; strikes: Strike[]; phase: AttackPhase; time: number; mirrored: boolean; fired: number; kicks: number; pressing: number; mark: Mark | null; snapping: number | null; foe: Stickman | null; hanging: number; nextShot: number; turns: number; duel: DuelState | null; touched: Set<Touch> }
 // where they are in it. the wound is on his chest, x is where he stands, and from is how deep the blade was when the beat began
 // wound is on his torso, x is where his hips belong
 interface Victim { foe: Stickman; wound: Vec2; x: number }
@@ -114,11 +126,27 @@ const HATLESS: Action[] = ['hurt', 'down', 'held', 'pinned'];
 const ROLLING_SPEED = 2;
 const KNEEL_SECONDS = 0.42;
 // how far off a wall he goes for the top of it, and how high that may be: with both hands on it at once, or hanging from it
-const LEDGE = { distance: 0.75, lowest: 0.7, chest: 1.5, highest: 3.2 };
+const LEDGE = { distance: 0.75, lowest: 0.4, chest: 1.5, highest: 3.25 };
+// a wall he runs at: this much sooner for every m/s, from this fast, and he runs on with this much floor up there
+const RUNNING_UP = { sooner: 0.19, speed: 2.5, tempo: 0.05, ahead: 1 };
+// a wall he comes flying at: how far his foot reaches, how long before he puts it there, how low his hips are at the most, and how high to go for the top at once
+const MEETING_WALL = { reach: 0.56, seconds: 0.16, falling: -4.5, over: 0.5, top: -0.55 };
 // how near his shoulder has to be to catch one on his way past
-const CATCHING_LEDGE = { above: 0.86, below: -0.1, distance: 0.7, fastest: 1.6 };
+const CATCHING_LEDGE = { above: 0.86, below: -0.1, distance: 0.7, fastest: 1.6, chest: 0.5, clear: 0.1 };
 const LET_GO_OF_LEDGE_SECONDS = 0.5;
+// Something no higher than his chest: from how fast he takes it at a run, how slow that may get, and from how far off when he jumps for it. By himself he goes up what is
+// too high to step onto, sooner the higher it is, or once he walks into it.
+const RISING = { lowest: 0.25, running: 2.4, slowest: 3.4, reach: 0.75, runUp: 1.95, unasked: { lowest: 0.4, ahead: 0.75, higher: 0.75, touching: 0.32 }, flying: 0.95, short: 0.02, headroom: 2.4, late: 0.12 };
+const LIFTING = 0.4;
+// a long gun is kept out of the wall, degrees
+const MUZZLE_UP = 40;
+const IN_FRONT = { x: 0.12, y: 0.14 };
+const RISING_PULL = { stiffness: 900, damping: 60, most: 320 };
 // how near a ladder he has to be, how fast he goes on it, and how near either end he can walk off it
+// hips this far above the foot of a ladder, and what he is stuck in is the floor above
+const THROUGH_THE_TOP = 1.3;
+// how high over the floor he has to be to come down on somebody, how near the top to come up through it, how fast, and how far up a fist reaches a chin
+const LADDER_FIGHT = { meets: 1.9, over: 1.9, under: 0.95, done: 0.3, bursts: 5.5, chin: 0.9 };
 const LADDER = { reach: 0.4, speed: 1.5, quick: 2.7, sliding: 4.6, end: 0.2 };
 // turned away from the viewer, for one on the wall behind him
 const BACK_TURNED = -Math.PI / 2;
@@ -127,6 +155,17 @@ const CLEARANCE = 0.05;
 const WITHIN_STEP = 0.5;
 const STEP_HEIGHT = 0.16;
 const HANG_SECONDS = 0.3;
+const HANDSTAND_CHANCE = 0.05;
+const HANDSTAND_ROOM = 2.3;
+// how he holds a weapon on his way up, world degrees
+const WEIGHS_ON_WALL = 0.15;
+const FLAT = 98;
+const UPRIGHT = 190;
+// with his hips that high over the edge, and level until he is nearly upright
+const LAID_DOWN = { from: -0.6, to: 0.1, until: 0.72 };
+// with his hips this far under the edge he can still think better of it
+const LETS_GO_BELOW = -0.4;
+const TOUCHES = 0.1;
 const HAULING = { stiffness: 320, damping: 34, most: 140 };
 // lower than this in front of him is worth jumping off for show
 // straightening up from these would throw him in the air, however fast he was going
@@ -170,6 +209,10 @@ const AFOOT: Action[] = ['idle', 'walk', 'duck', 'crawl', 'gather', 'land', 'ris
 const BOOTING = { reach: 0.28, seconds: 0.3 };
 const KICKED_OFF_SECONDS = 0.35;
 const KNEEING_DISTANCE = 0.62;
+// near enough for a blow that only makes sense at somebody
+const AT_HAND = 1.3;
+// how often a quick punch that close is his forehead, and how far off anybody else has to be
+const BUTTING = { chance: 0.5, alone: 2.5 };
 const SWINGING_ROOM: Partial<Record<Item['kind'], number>> = { bat: 0.92, extinguisher: 0.74 };
 const BACKING_OFF = 1.4;
 const STAIRWARD = { ahead: 0.6, rise: 0.15 };
@@ -268,12 +311,10 @@ const BELLY = 0.16;
 const SEVERED = { arm: [0.4, 5, 10], armed: [1.4, 5.2, 14], leg: [1.8, 4.4, 7], head: [1.2, 4.2, 12] } as const;
 // which way it goes as well as how fast, m/s
 const SPILLS: Partial<Record<Gore, [away: number, up: number][]>> = {
-  pierce: [[4, 1.6], [3, 0.6], [2.2, 2.6], [-2, 1]], withdraw: [[-3, 1.2], [-2, 0.4], [1.6, 0.8]], crush: [[2, 2], [-1.6, 2.4], [0.4, 3]], squash: [[0.8, 2], [-0.8, 2]], pop: [[0.3, 5.4], [-0.4, 4.6], [0.6, 3.6], [-0.2, 3]], slap: [[2.4, 1.4]],
+  pierce: [[4, 1.6], [3, 0.6], [2.2, 2.6], [-2, 1]], withdraw: [[-3, 1.2], [-2, 0.4], [1.6, 0.8]], crush: [[2, 2], [-1.6, 2.4], [0.4, 3]], slap: [[2.4, 1.4]],
 };
 const LUB_DUB = 0.17;
-const SINKING_SECONDS = 0.06;
 const STUMP_SECONDS = 0.05;
-const POPPED = { away: 0.5, up: 7 };
 const CRUMBLES = [2.2, -2.3, 1.9];
 const POWDER = { puffs: 12, speed: 1.8 };
 const COLLAPSE: Blow = { damage: 0, launch: [0.7, 0], spin: 2.2, knockdown: true };
@@ -376,6 +417,24 @@ const LAST_STRETCH = 0.12;
 const RISING_SPEED = 3;
 const STRETCHED_DEGREES = 14;
 const BLOW_SECONDS = 0.05;
+// how far a fist gets with both feet where they are, and nearer than this it is the elbow
+// how long he has to reel before he may answer somebody on either side
+const BREAKING_OUT = 0.08;
+// a long gun on the run, degrees
+const GUN_SWING = { upper: 7, lower: 11, raised: 14 };
+// a press older than that is forgotten
+const ITCHING_SECONDS = 0.35;
+const ARMS_LENGTH = 0.95;
+const GRAPPLING = { free: 0.4, walled: 0.75 };
+// how often he does something for low places when he could also find a blow that fits
+const CRAMPED_CHANCE = 0.5;
+// no shoulder gets a bent arm to throw a fist backwards
+const ELBOWING_DISTANCE = { front: 0.45, back: 0.52 };
+// how hard he pulls on a head, how fast it may go, m/s, and how close his arms are drawn folded instead
+const CLUTCHING = { gain: 24, speed: 7, folded: 0.35 };
+// how near he gets it, metres, how early and how late it may be, as a share of the strike, and how fast he gets in between them
+const TOUCHING = { near: 0.14, high: 0.22, early: 0.05, late: 0.06, reaches: 0.1, slides: 2.4 };
+const ELBOW_OUT = [96, 236] as const, ELBOW_BACK = [-92, 58] as const;
 const ROCKED_SPEED = 0.5;
 const REELING_FORCE = 1600;
 const SNAPPED_SECONDS = 0.07;
@@ -456,6 +515,8 @@ const SAME_SPOT = 2;
 const ITEM_DEPTH = 1.3;
 const DOOR_REACH = 0.9;
 export const TAKING_REACH = 0.6;
+// a health kit: off the wall, down on the floor and open, and then so many points of health a second
+const MENDING = { takes: 0.3, lowers: 0.45, opens: 0.5, heals: 18, rummages: 1.4, ahead: 0.44, within: 0.5, gettingThere: 2 };
 
 // balance: a spring on the torso, standing in for the inner ear
 const BALANCE_STIFFNESS = 4000;
@@ -535,10 +596,16 @@ export class Stickman {
   // shift toggles it
   running = false;
   // somebody within reach on both sides
+  private itching: { kind: AttackKind; for: number } | null = null;
   private surrounded = false;
+  // somebody within an arm's length in front of him, and somebody behind
+  private lately: string[] = [];
+  private flanks: { front: Stickman; back: Stickman; apart: number } | null = null;
   // somebody behind him, and nobody in front
   private stalked = false;
   // by somebody a blade reaches without a doubt
+  // over his head, for as long as he has something to swing
+  private ceiling = Infinity;
   private shadowed = false;
   // whom his gun is on
   private watched: Stickman | null = null;
@@ -575,6 +642,8 @@ export class Stickman {
   private readonly recent = new Map<readonly unknown[], unknown[]>();
   readonly flurry: Flurry;
   private drill: { figure: Stickman; spots: Spot[]; hits: number; idle: number } | null = null;
+  // the share of a blow or a bullet that gets through to him
+  feels = 1;
   // the leg he was shot in
   lame: { side: 'near' | 'far'; drags: boolean } | null = null;
   // where he bleeds from
@@ -628,10 +697,13 @@ export class Stickman {
   private gushing = 0;
   private airborneTime = 0;
   // the edge he is jumping for, hanging from or on his way over
-  private hold: { ledge: Ledge; climb: Climb | null; from: Point; tempo: number } | null = null;
+  private hold: { ledge: Ledge; climb: Climb | Ascent | null; from: Point; tempo: number; fast?: boolean; touched?: Partial<Record<Holding, unknown>> } | null = null;
+  // or, no higher than his chest, already on his way up
+  private rising: { ledge: Ledge; course: Course; landed: boolean } | null = null;
+  private risen: Rise | null = null;
   private sinceHold = Infinity;
   // the ladder he is on, and how high his hips belong
-  rung: { ladder: Ladder; hips: number; from: Point } | null = null;
+  rung: { ladder: Ladder; hips: number; from: Point; blow: { kind: LadderBlow; time: number; struck: Set<Stickman> } | null } | null = null;
   // on his way down through a floor
   private sinks = false;
   private leap: Leap | null = null;
@@ -647,6 +719,8 @@ export class Stickman {
   private blend = { from: POSES.idle as Pose, time: 0, seconds: 0 };
   private held: Input = NO_INPUT;
   private found = false;
+  // time is how long he has been at it since he got there
+  private patient: { kit: HealthKit; from: Point; to: Point; time: number; walked: number } | null = null;
   private showing: { taunt: Taunt & Partial<Idle>; time: number } | null = null;
   private turning: { time: number; round: boolean } | null = null;
   private dragging = false;
@@ -708,20 +782,21 @@ export class Stickman {
   shot(spot: Spot, struck: Body, direction: number, around: Surroundings, power = 1): void {
     // the one who has hold of him decides when he falls
     if (this.captivity && this.captivity.beat < this.captivity.plan.beats.length - 1) return;
-    if (this.floored) return this.trodden({ ...BULLETS[spot], damage: BULLETS[spot].damage * power, launch: SHOT_LYING }, direction);
+    const damage = BULLETS[spot].damage * power * (spot === 'head' ? 1 : this.feels);
+    if (this.floored) return this.trodden({ ...BULLETS[spot], damage, launch: SHOT_LYING }, direction);
     const running = Math.abs(this.ragdoll.velocity().x) > TRIPPING_SPEED;
     if (spot === 'leg') this.lame = { side: this.ragdoll.legOf(struck)!, drags: this.roll() < 0.5 };
     this.ragdoll.numb = this.lame?.side ?? null;
     const blow = BULLETS[spot], [away, up] = blow.launch, blast = Math.max(1, power);
     // the next bullet of a burst only makes up for what he has lost
     const push = away * blast, speed = direction * this.ragdoll.velocity().x;
-    this.hurt({ ...blow, damage: blow.damage * power, launch: [Math.max(0, Math.min(push, Math.max(push, SHOT_SPEED) - speed)), up + (blast - 1) * BLAST_LIFT], knockdown: blow.knockdown || power > BLASTING || (spot === 'leg' && running), shot: spot === 'chest' && power <= BLASTING }, direction, around);
+    this.hurt({ ...blow, damage, launch: [Math.max(0, Math.min(push, Math.max(push, SHOT_SPEED) - speed)), up + (blast - 1) * BLAST_LIFT], knockdown: blow.knockdown || power > BLASTING || (spot === 'leg' && running), shot: spot === 'chest' && power <= BLASTING }, direction, around);
   }
 
   // y is how high it hit him, if that matters
   hurt({ damage, launch: [away, up], spin, knockdown: floors, pins, doubles = false, topples = false, rocks = false, buckles = false, shot = false }: Blow, direction: number, around: Surroundings, y = Infinity): void {
     // nobody reels without a floor under him
-    const knockdown = floors || this.action === 'air' || this.hold !== null || this.rung !== null;
+    const knockdown = floors || this.action === 'air' || this.hold !== null || this.rung !== null || this.rising !== null;
     if (this.action === 'down' && this.ragdoll.lying) return;
     // halfway up is up
     if (this.ragdoll.lying) {
@@ -729,8 +804,12 @@ export class Stickman {
       this.unwind();
     }
     this.health = Math.max(0, this.health - damage);
+    // too busy to let go
+    if (this.rung?.blow && !this.dead) return;
     // already on his way over, and nothing short of a real knock changes that
     if (this.toppled && this.action === 'hurt' && !knockdown && !this.dead) return this.ragdoll.launch(direction * away, up, 0);
+    // with one on either side there is always somebody hitting him, and he would never get to it
+    if (this.attack?.strikes[0]?.move.touches && this.action !== 'down' && !floors && !this.dead) return;
     const standing = this.upright && this.ragdoll.lost.length === 0;
     this.interrupt();
     this.waltzing = false;
@@ -759,6 +838,7 @@ export class Stickman {
 
   private interrupt(): void {
     this.attack = this.reaching = this.flipped = this.turning = this.showing = this.captor = this.leap = null;
+    this.packUp();
     this.release();
     this.ragdoll.swinging = [];
     this.ragdoll.dropping = false;
@@ -787,7 +867,7 @@ export class Stickman {
     if (move.thrusts) return this.pick(lethal ? SWORD_KILLS : SKEWERS, plan => headroomFor(plan) < headroom);
     const faced = foe.ragdoll.facing !== this.ragdoll.facing;
     if (weapon === 'sword' && lethal && faced && !move.round && foe.ragdoll.lost.length === 0 && this.roll() < CLEAVING_CHANCE) return this.pick(SWORD_CLEAVES);
-    if (!lethal || !faced || limbOf(kind) === 'leg' || move.round || (weapon && !isGun(weapon) && weapon !== 'extinguisher') || this.holding?.spent) return null;
+    if (!lethal || !faced || limbOf(kind) === 'leg' || move.round || (weapon && !isGun(weapon) && !isClub(weapon)) || this.holding?.spent) return null;
     // hands only reach somebody on the same step
     if (!isGun(this.holding?.kind) && Math.abs(this.feet().y - foe.feet().y) > SLOPE.least) return null;
     return this.roll() < FINISHING_CHANCE ? this.pick(killsWith(this.holding?.kind ?? null), plan => headroomFor(plan) < headroom && !(plan.unarmed && foe.holding) && !(plan.gory && foe.ragdoll.lost.length > 0) && (roundsFor(plan) <= (this.holding?.rounds ?? 0) || !isGun(this.holding?.kind))) : null;
@@ -881,8 +961,8 @@ export class Stickman {
   }
 
   private spill({ foe }: DuelState, what: Gore, { emit }: Surroundings): void {
-    const { ragdoll } = foe, { facing } = this.ragdoll, chest = point(foe.aimPoint('chest')), hand = point(this.ragdoll.end('nearForearm', 'end')), neck = point(ragdoll.end('torso', 'start'));
-    const at = { pierce: chest, withdraw: chest, heartbeat: hand, crush: hand, snap: ragdoll.waist(), squash: neck, pop: neck, clank: ragdoll.waist() }[what as string] ?? point(ragdoll.bodies.head.getPosition());
+    const { ragdoll } = foe, { facing } = this.ragdoll, chest = point(foe.aimPoint('chest')), hand = point(this.ragdoll.end('nearForearm', 'end'));
+    const at = { pierce: chest, withdraw: chest, heartbeat: hand, crush: hand, snap: ragdoll.waist(), clank: ragdoll.waist() }[what as string] ?? point(ragdoll.bodies.head.getPosition());
     emit({ kind: 'gore', what, ...at, strength: 0 });
     for (const [x, y] of SPILLS[what] ?? []) emit({ kind: 'bleed', x: at.x + Math.sign(x) * facing * LIMB_RADIUS, y: at.y, spray: { x: facing * x, y }, strength: 0 });
   }
@@ -896,11 +976,12 @@ export class Stickman {
     foe.ragdoll.wield(torn, hand, from + (angle - from) * t, grip, ragdoll.facing, ragdoll.bodies.nearForearm.getLinearVelocityFromWorldPoint(hand));
   }
 
-  // how the head of somebody in the wrong hands looks
-  get headache(): { sunk: number; swells: number } {
-    const duel = this.captivity, beat = duel && beatOf(duel), before = duel && beatsOf(duel.plan)[duel.beat - 1], t = duel ? clamp01(duel.time / SINKING_SECONDS) : 0;
-    const between = (from: number, to: number, at: number): number => from + (to - from) * at;
-    return { sunk: between(before?.sunk ?? 0, beat?.sunk ?? 0, t), swells: between(before?.swells ?? 1, beat?.swells ?? 1, duel ? eased(clamp01(duel.time / beat!.seconds)) : 0) };
+  // how many times its size the head of somebody in the wrong hands is
+  get headache(): number {
+    const duel = this.captivity;
+    if (!duel) return 1;
+    const beat = beatOf(duel), from = beatsOf(duel.plan)[duel.beat - 1]?.swells ?? 1;
+    return from + ((beat.swells ?? 1) - from) * eased(clamp01(duel.time / beat.seconds));
   }
 
   // the limb he has through somebody, until it is out again
@@ -924,6 +1005,7 @@ export class Stickman {
     const { emit } = around;
     if (deed === 'fire') return this.shoot(this.attack!, around);
     if (deed === 'whip') return emit({ kind: 'hit', attack: 'heavyPunch', weapon: this.holding!.kind, material: 'flesh', thrown: true, ...point(this.holding!.muzzle()), strength: 0 });
+    if (deed === 'bonk') return emit({ kind: 'hit', attack: 'lightPunch', weapon: this.holding!.kind, material: 'flesh', thrown: false, ...point(foe.ragdoll.bodies.head.getPosition()), strength: 0 });
     if (deed === 'rack') return emit({ kind: 'rack', ...point(this.holding!.position()), strength: 0 });
     if (deed === 'crackle') return emit({ kind: 'whipcrack', ...point(foe.ragdoll.end('nearFoot', 'end')), strength: 0 });
     if (deed === 'knee') foe.noseBleeds = NOSEBLEED_SECONDS;
@@ -1019,7 +1101,6 @@ export class Stickman {
     const second = other?.foe;
     second?.hurt({ ...(plan.skewers && !dealt.knockdown && !second.dead ? end : plan.beheads || plan.skewers ? DROPS : end), damage: 0 }, facing, around);
     if (plan.beheads) foe.sever('head', facing, around);
-    if (plan.pops) foe.ragdoll.bodies.head.setLinearVelocity(new Vec2(facing * POPPED.away, POPPED.up));
     plan.severs?.forEach((bone, i) => {
       foe.sever(bone, i % 2 === 0 ? facing : -facing, around);
       foe.ragdoll.drop(bone, new Vec2(facing * CRUMBLES[i]!, 0.4));
@@ -1029,7 +1110,7 @@ export class Stickman {
       foe.obliterate(facing, around);
       for (let i = 0; i < POWDER.puffs; i++) around.emit({ kind: 'foam', ...head, drift: { x: Math.cos(i * 2.4) * POWDER.speed, y: Math.sin(i * 2.4) * POWDER.speed + 0.6 }, strength: 0 });
     }
-    if (plan.sounds) around.emit({ kind: 'hit', attack: plan.sounds, weapon: null, material: 'flesh', thrown: true, combo: plan.name, ...(plan.beats.at(-1)!.does === 'knee' ? point(this.ragdoll.end('nearShin', 'start')) : foe.bodyAt(this.ragdoll.end(limbOf(plan.sounds) === 'leg' ? 'nearFoot' : 'nearForearm', 'end').y)), strength: 0 });
+    if (plan.sounds) around.emit({ kind: 'hit', attack: plan.sounds, weapon: this.holding && isClub(this.holding.kind) ? this.holding.kind : null, material: 'flesh', thrown: true, combo: plan.name, ...(plan.beats.at(-1)!.does === 'knee' ? point(this.ragdoll.end('nearShin', 'start')) : foe.bodyAt(this.ragdoll.end(limbOf(plan.sounds) === 'leg' ? 'nearFoot' : 'nearForearm', 'end').y)), strength: 0 });
   }
 
   private disengage(): void {
@@ -1058,7 +1139,7 @@ export class Stickman {
     if (jabs) goal = reachFor(goal, ragdoll, jabs, 'arm', foe.aimPoint('chest'));
     if (beat.hands === 'wrists') goal = reachFor(reachFor(goal, ragdoll, 'near', 'arm', foe.ragdoll.end('nearForearm', 'end')), ragdoll, 'far', 'arm', foe.ragdoll.end('farForearm', 'end'));
     else if (beat.hands) {
-      const { x, y } = beat.hands === 'crown' ? foe.crown : beat.hands === 'ankle' ? foe.ragdoll.end('nearShin', 'end') : beat.hands === 'head' ? foe.ragdoll.bodies.head.getPosition() : beat.hands === 'wrist' ? foe.ragdoll.end('nearForearm', 'end') : foe.ragdoll.end('torso', 'start');
+      const { x, y } = beat.hands === 'ankle' ? foe.ragdoll.end('nearShin', 'end') : beat.hands === 'head' ? foe.ragdoll.bodies.head.getPosition() : beat.hands === 'wrist' ? foe.ragdoll.end('nearForearm', 'end') : foe.ragdoll.end('torso', 'start');
       goal = reachFor(reachFor(goal, ragdoll, 'near', 'arm', { x: x - facing * HEAD_RADIUS / 2, y: y - HEAD_RADIUS / 2 }), ragdoll, 'far', 'arm', { x: x + facing * HEAD_RADIUS / 2, y: y + HEAD_RADIUS / 2 });
     }
     if (beat.impales) {
@@ -1076,12 +1157,6 @@ export class Stickman {
     }
     if (beat.points && mark) goal = this.holding?.fore() ? this.levelled(goal, true) : this.pointAt(mark, goal);
     return goal;
-  }
-
-  // the top of his head, as far as it shows
-  get crown(): Point {
-    const { x, y } = this.ragdoll.bodies.head.getPosition(), neck = this.ragdoll.end('torso', 'start').y;
-    return { x, y: y + HEAD_RADIUS + (neck - y - HEAD_RADIUS) * this.headache.sunk };
   }
 
   // what the barrel is pointed at
@@ -1115,6 +1190,10 @@ export class Stickman {
   // a blade in somebody keeps its angle, whatever the arm does
   private duelWrist(beat: Beat): number | null {
     if (beat.blade !== undefined || beat.tip !== undefined) return (beat.tip === undefined ? 0 : IN_LINE) - wrapped(this.ragdoll.pose().nearForearm);
+    if (beat.club !== undefined) {
+      const { plan, beat: at, time } = this.attack!.duel!, from = beatsOf(plan)[at - 1]?.club ?? beat.club;
+      return from + (beat.club - from) * eased(clamp01(time / beat.seconds)) + IN_LINE - this.ragdoll.pose().nearForearm;
+    }
     if (beat.spike) return this.spikeOf(this.attack!.duel!, beat.spike).angle + IN_LINE - this.ragdoll.pose().nearForearm;
     if (this.holding?.kind === 'sword') return IN_LINE;
     if (beat.barrel) {
@@ -1249,9 +1328,11 @@ export class Stickman {
     const jumpPressed = input.up && !this.held.up;
     const interactPressed = input.interact && !this.held.interact;
     this.actionTime += dt;
+    if (this.sinks && !this.ragdoll.embedded) this.release();
     this.wear(around);
     this.burn(dt, around);
-    if (this.holding) this.holding.passes = Boolean(this.attack?.duel);
+    if (this.holding) this.holding.passes = Boolean(this.attack?.duel) || this.scaling;
+    this.holding?.weigh(this.scaling ? WEIGHS_ON_WALL : 1);
     if (this.toppled && this.action === 'hurt' && this.actionTime >= LIFTED_SECONDS && this.actionTime - dt < LIFTED_SECONDS) around.emit({ kind: 'cry', ...point(this.ragdoll.bodies.head.getPosition()), strength: 0 });
     this.advanceBreath(dt);
     this.advanceYaw(dt);
@@ -1261,6 +1342,11 @@ export class Stickman {
       if (this.dead) this.hurt(COLLAPSE, -this.ragdoll.facing, around);
       else this.enter('hurt', 0.1);
     }
+    // what he is told while he reels, he does as soon as he can, and sooner with one of them on either side
+    const told = this.action === 'hurt' && !this.guard ? ATTACK_KINDS.find(kind => input[kind] && !this.held[kind]) : undefined;
+    if (told) this.itching = { kind: told, for: 0 };
+    if (this.itching && (this.itching.for += dt) > ITCHING_SECONDS) this.itching = null;
+    if (this.itching && this.action === 'hurt' && this.flanks && !this.toppled && !this.dead && this.actionTime > BREAKING_OUT) this.enter('idle', 0.06);
     if (this.helpless && !this.recover(input, dt, around)) {
       this.held = { ...input };
       return;
@@ -1272,25 +1358,35 @@ export class Stickman {
     this.sinceShove += dt;
     if (this.holding?.kind === 'shotgun' && !this.holding.spent && this.sinceShot >= PUMP_SECONDS && this.sinceShot - dt < PUMP_SECONDS) around.emit({ kind: 'rack', ...point(this.holding.position()), strength: 0 });
     const steer = Number(input.right) - Number(input.left);
-    for (const kind of ATTACK_KINDS) if (input[kind] && !this.held[kind]) this.press(kind, steer);
+    for (const kind of ATTACK_KINDS) if ((input[kind] && !this.held[kind]) || (this.itching?.kind === kind && this.upright)) {
+      this.itching = null;
+      this.press(kind, steer);
+    }
     if (input.taunt && !this.held.taunt) this.showOff(around);
     if (input.run && !this.held.run) {
       this.running = !this.running;
       this.startBlend(0.2);
     }
+    // any key but the one he began with
+    if (this.patient && CONTROLS.some(key => key !== 'interact' && input[key] && !this.held[key])) this.packUp();
+    const kickPressed = (input.lightKick && !this.held.lightKick) || (input.heavyKick && !this.held.heavyKick);
     this.held = { ...input };
-    const sides = around.figures().filter(figure => figure !== this && !figure.dead && figure.action !== 'down').map(figure => figure.ragdoll.centre().x - this.ragdoll.centre().x).filter(off => Math.abs(off) < (this.holding?.kind === 'gun' ? KATA_DISTANCE : SURROUNDED_DISTANCE));
+    const others = this.others(around);
+    this.ceiling = this.holding && !isGun(this.holding.kind) && this.queued.length > 0 ? around.ceiling(this) : Infinity;
+    const sides = others.filter(({ action }) => action !== 'down').map(figure => figure.ragdoll.centre().x - this.ragdoll.centre().x).filter(off => Math.abs(off) < (this.holding?.kind === 'gun' ? KATA_DISTANCE : SURROUNDED_DISTANCE));
     this.crowdedBy = Math.min(...sides.map(Math.abs));
     this.facedAt = Math.min(...sides.map(off => off * this.ragdoll.facing).filter(ahead => ahead > 0));
-    this.charged = around.figures().some(({ ragdoll, dead }) => {
+    this.charged = others.some(({ ragdoll }) => {
       const ahead = this.ragdoll.facing * (ragdoll.centre().x - this.ragdoll.centre().x);
-      return !dead && ahead > 0 && ahead < CHARGE.distance && -this.ragdoll.facing * ragdoll.velocity().x > CHARGE.speed;
+      return ahead > 0 && ahead < CHARGE.distance && -this.ragdoll.facing * ragdoll.velocity().x > CHARGE.speed;
     });
     this.surrounded = sides.some(off => off > 0) && sides.some(off => off < 0);
+    const [front, back] = [1, -1].map(way => others.filter(figure => figure.guard !== this.guard && figure.action !== 'down' && this.ahead(figure) * way > 0 && this.ahead(figure) * way < ARMS_LENGTH).sort((a, b) => Math.abs(this.ahead(a)) - Math.abs(this.ahead(b)))[0]);
+    if (!this.attack?.strikes[0]?.move.touches) this.flanks = front && back ? { front, back, apart: (this.ahead(front) - this.ahead(back)) / 2 } : null;
     this.stalked = sides.length > 0 && sides.every(off => off * this.ragdoll.facing < 0);
 
     this.shadowed = around.figures().some(figure => figure !== this && !figure.dead && figure.action !== 'down' && this.closeBehind(figure));
-    const facing = around.figures().filter(figure => figure !== this && figure.guard !== this.guard && !figure.dead && figure.upright && this.ahead(figure) > 0 && this.ahead(figure) < SLOPE.distance).sort((a, b) => this.ahead(a) - this.ahead(b))[0];
+    const facing = others.filter(figure => figure.guard !== this.guard && figure.upright && this.ahead(figure) > 0 && this.ahead(figure) < SLOPE.distance && !this.shutOff(figure, around)).sort((a, b) => this.ahead(a) - this.ahead(b))[0];
     this.nearest = facing ? this.ahead(facing) : Infinity;
     this.higher = facing && this.grounded && Math.abs(this.feet().y - facing.feet().y) < SLOPE.most ? this.feet().y - facing.feet().y : 0;
     this.watch(around);
@@ -1299,16 +1395,17 @@ export class Stickman {
     this.survey(around);
     this.airborneTime = this.footing || this.ragdoll.standing() ? 0 : this.airborneTime + dt;
     this.grounded = this.airborneTime < COYOTE_SECONDS || (this.action !== 'air' && this.ragdoll.clearance() < (this.gait > 0 && !this.crouching ? RUNNING_HOVER : HOVER_TOLERANCE));
-    if (this.rung) return this.scale(input, steer, interactPressed, dt, around);
+    if (this.rung) return this.scale(input, steer, interactPressed, kickPressed, dt, around);
     if (this.clinging) return this.cling(input, dt, around);
-    this.advanceAction(this.reaching ? this.towardsItem() : steer, jumpPressed, input.down || (this.reaching !== null && !this.reaching.high), around);
+    this.advanceAction(this.errand(steer), jumpPressed, input.down || (this.reaching !== null && !this.reaching.high), around);
     this.sinceDown = input.down ? 0 : this.sinceDown + dt;
     this.handling = interactPressed ? HANDLING_SECONDS : Math.max(0, this.handling - dt);
     if (this.handling > 0) this.interact(interactPressed, around);
     this.advanceReach(dt, around);
+    this.mend(dt, around);
     this.advanceFlip(dt, around);
     this.advanceShow(dt, around);
-    this.advanceTurn(this.reaching ? this.towardsItem() : (this.queued.length > 0 && this.queuedSide) || steer, dt);
+    this.advanceTurn(this.reaching || this.patient ? this.towardsItem() : (this.queued.length > 0 && this.queuedSide) || steer, dt);
     this.advanceAttack(dt, around);
     if (this.action === 'walk') this.advanceStride(dt, around);
     if (this.action === 'crawl') this.advanceCrawl(dt, around);
@@ -1331,18 +1428,20 @@ export class Stickman {
     else if (this.holding?.fore() && (this.attack ? this.shooting() : this.watched && !this.turning)) this.holding.wrist = this.shouldering();
     else if (this.holding) this.holding.wrist = this.attack && this.attack.phase !== 'recover' ? this.bladeWrist() : null;
     if (this.holding?.fore() && this.kick > 0) this.holding.wrist = (this.holding.wrist ?? ITEMS[this.holding.kind].angle) + this.kick * ITEMS[this.holding.kind].fires!.recoil.climb;
-    // nor does he rest on whoever he climbs
-    this.ragdoll.dropping = this.action === 'air' && (!blow || blow.move.rapid === true || blow.move.vaults === true || this.climbs >= RAPID_KICKS);
+    // nor does he rest on whoever he climbs, rolls over or has just kicked
+    const past = Boolean(blow?.move.aloft) && (blow!.move.flips === true || (blow!.landed && !this.attack!.pressing));
+    this.ragdoll.dropping = this.action === 'air' && (!blow || past || blow.move.rapid === true || blow.move.vaults === true || this.climbs >= RAPID_KICKS);
     // no guard keeps him off somebody he has by the neck
     // sliding, it is the blade that takes them down and not his feet
-    this.ragdoll.swinging = this.action === 'slide' && blow?.weapon === 'sword' ? BONE_NAMES : !this.attack?.duel && this.shooting() ? SWINGING.arm : !blow || !(this.attack!.foe || blow.weapon === 'sword' || blow.move.melee) ? [] : blow.move.pulls || this.attack!.duel ? BONE_NAMES : blow.move.low ? [...SWINGING[limbOf(blow.kind)], 'head'] : SWINGING[limbOf(blow.kind)];
+    this.ragdoll.swinging = blow?.move.touches || (blow?.move.joint && !blow.landed) ? BONE_NAMES : this.action === 'slide' && blow?.weapon && !isGun(blow.weapon) ? BONE_NAMES : !this.attack?.duel && this.shooting() ? SWINGING.arm : !blow || !(this.attack!.foe || blow.weapon === 'sword' || blow.move.melee) ? [] : blow.move.pulls || this.attack!.duel ? BONE_NAMES : blow.move.low ? [...SWINGING[limbOf(blow.kind)], 'head'] : SWINGING[limbOf(blow.kind)];
     // head over heels in a doorway his feet would catch on the frame
     this.cramped = blow?.move.flips === true && around.doors.some(({ x }) => this.ragdoll.within(DOORWAY, x));
     this.move(dt);
     this.lift();
     this.hover();
     this.standFirm();
-    this.steer(this.reaching ? this.towardsItem() : steer);
+    this.steer(this.errand(steer));
+    this.clap();
   }
 
   private bladeWrist(): number | null {
@@ -1687,7 +1786,7 @@ export class Stickman {
 
   private endTurn(): void {
     this.turning = null;
-    this.stridePhase = nearestWalkPhase(this.target);
+    this.stridePhase = nearestPhase(this.target, walkPose);
     this.startBlend(0.1);
   }
 
@@ -1742,18 +1841,16 @@ export class Stickman {
   }
 
   private newAttack(kind: AttackKind): AttackState {
-    return { kind, strikes: [], phase: 'windUp', time: 0, mirrored: false, fired: 0, kicks: 1, pressing: 0, mark: null, snapping: null, foe: null, hanging: 0, nextShot: 0, turns: 0, duel: null };
+    return { kind, strikes: [], phase: 'windUp', time: 0, mirrored: false, fired: 0, kicks: 1, pressing: 0, mark: null, snapping: null, foe: null, hanging: 0, nextShot: 0, turns: 0, duel: null, touched: new Set() };
   }
 
   private advanceAction(steer: number, jumpPressed: boolean, down: boolean, around: Surroundings): void {
     const onFeet = this.action !== 'air' && this.action !== 'gather';
     if (this.attack?.duel) return;
     if (this.action === 'air') {
-      if (this.sinks) {
-        if (this.ragdoll.embedded) return;
-        this.release();
-      }
-      if (this.catches(steer, around)) return;
+      if (this.sinks) return;
+      if (this.meetsWall(steer, around) || this.catches(steer, around)) return;
+      if (this.risesFromAir(steer, around)) return;
       if (this.ragdoll.ghost && !this.hold && this.actionTime > KICKED_OFF_SECONDS) this.ragdoll.ghost = false;
       // missed it, is past it, or has his hands full, and must not go through whatever is above
       if (this.hold && (this.attack || this.fromEdge(this.hold.ledge).x > 0 || this.ragdoll.velocity().y < -CATCHING_LEDGE.fastest)) this.release();
@@ -1770,9 +1867,11 @@ export class Stickman {
     } else if (onFeet && !this.grounded) {
       if (this.action === 'walk' && this.gait > SLIDING_GAIT && this.deepAhead(this.ragdoll.end('torso', 'end').y - STANDING_HIPS, around) && this.roll() < TUMBLE_CHANCE) return this.leapOff(this.pick(TUMBLES), around);
       this.enter('air', 0.15);
-    } else if (onFeet && jumpPressed) {
+    } else if (onFeet && this.risesAhead(steer, jumpPressed, around)) {
+      return;
+    } else if (onFeet && (jumpPressed || (this.held.up && steer === this.ragdoll.facing && this.ledgeAhead(steer, around)))) {
       const ledge = this.ledgeAhead(steer, around);
-      if (ledge && ledge.y - this.ragdoll.floor().height < LEDGE.chest) return this.climb(ledge, this.pickClimb(MANTLES), around);
+      if (ledge?.wall) return this.runUp(ledge, around);
       if (ledge) this.hold = { ledge, climb: null, from: { x: 0, y: 0 }, tempo: 1 };
       else if (this.dropsAhead(around)) this.leap = this.pick(LEAPS);
       this.takeOff();
@@ -1800,7 +1899,7 @@ export class Stickman {
       const next = (steer === 0 || this.kicking) && (this.lunging() || Math.abs(this.ragdoll.velocity().x) < STOPPING_SPEED) ? 'idle' : 'walk';
       if (next === this.action) return;
       if (next === 'walk') {
-        this.stridePhase = nearestWalkPhase(this.target);
+        this.stridePhase = nearestPhase(this.target, walkPose);
         this.gait = 0;
       }
       // no longer running, or getting up would throw him in the air
@@ -1812,9 +1911,10 @@ export class Stickman {
 
   // the top of the wall in front of him, if he can get up there
   private ledgeAhead(steer: number, { ledges }: Surroundings): Ledge | null {
-    const { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), { facing } = this.ragdoll;
-    if (this.attack || this.armless || this.lame || (steer !== 0 && steer !== facing)) return null;
-    return ledges.find(({ x: edge, y, side }) => side === facing && side * (edge - x) > 0 && side * (edge - x) < LEDGE.distance && y - height > LEDGE.lowest && y - height < LEDGE.highest) ?? null;
+    const { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), { facing } = this.ragdoll, speed = facing * this.ragdoll.velocity().x;
+    if (this.attack || this.armless || (steer !== 0 && steer !== facing)) return null;
+    const distance = (high: boolean): number => LEDGE.distance + (high && speed > RUNNING_UP.speed ? RUNNING_UP.sooner * speed : 0);
+    return ledges.find(({ x: edge, y, side, wall }) => side === facing && side * (edge - x) > 0 && side * (edge - x) < distance(wall && y - height >= LEDGE.chest) && y - height > LEDGE.lowest && y - height < LEDGE.highest) ?? null;
   }
 
   // far down, and nothing on the other side that he could jump to or run into
@@ -1832,6 +1932,54 @@ export class Stickman {
   private dropsAhead(around: Surroundings): boolean {
     const { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), { facing } = this.ragdoll;
     return this.deepAhead(height, around) && around.ledges.some(({ x: edge, y, side }) => side === -facing && Math.abs(y - height) < 0.2 && facing * (edge - x) > -0.2 && facing * (edge - x) < LEAPING.ahead);
+  }
+
+  // up the wall, off the foot that is on the floor or both of them
+  private runUp(ledge: Ledge, around: Surroundings): void {
+    const { ragdoll } = this, { side } = ledge, floor = ragdoll.floor().height, fast = side * ragdoll.velocity().x > RUNNING_UP.speed;
+    const feet = (['near', 'far'] as const).map(foot => ({ foot, ...ragdoll.end(`${foot}Foot`, 'end') })).sort((a, b) => a.y - b.y), planted = fast ? feet.slice(0, 1) : feet;
+    const holds = Object.fromEntries(planted.map(({ foot, x }) => [`${foot}Leg`, { floor: side * (x - ledge.x) }]));
+    around.emit({ kind: 'jump', ...this.feet(), strength: JUMP_SPEED });
+    this.takeOff();
+    this.ascend(ledge, reachUp({ ...this.startAt(ledge, fast, floor), holds }), fast, 0.05);
+  }
+
+  // comes flying at a wall: a foot goes up against it, or straight on top if he is high enough
+  private meetsWall(steer: number, around: Surroundings): boolean {
+    const { facing } = this.ragdoll, v = this.ragdoll.velocity(), { height } = this.ragdoll.floor(), speed = facing * v.x;
+    if (this.attack || this.leap || this.armless || this.hold || steer !== facing || v.y < MEETING_WALL.falling || this.sinceHold < LET_GO_OF_LEDGE_SECONDS) return false;
+    const ledge = around.ledges.find(ledge => {
+      const { x, y } = this.fromEdge(ledge), seconds = -x / Math.max(speed, 1), over = y + v.y * seconds - GRAVITY / 2 * seconds * seconds;
+      return ledge.wall && ledge.side === facing && x < 0 && -x < MEETING_WALL.reach + MEETING_WALL.seconds * Math.max(0, speed) && ledge.y - height >= LEDGE.chest && ledge.y - height < LEDGE.highest && over < MEETING_WALL.over;
+    });
+    if (!ledge) return false;
+    const fast = speed > RUNNING_UP.speed, start = this.startAt(ledge, fast, height);
+    this.ascend(ledge, start.hips.y < MEETING_WALL.top ? reachUp(start) : this.pickTop(start, around, ledge), fast, 0.05);
+    return true;
+  }
+
+  private startAt(ledge: Ledge, fast: boolean, floor: number): Start {
+    const { side } = ledge, v = this.ragdoll.velocity(), on = this.running && !this.lame && this.held[side === 1 ? 'right' : 'left'];
+    return { hips: this.fromEdge(ledge), speed: { x: side * v.x, y: v.y }, drawing: this.target, holds: {}, room: ledge.y - floor, on, fast };
+  }
+
+  private ascend(ledge: Ledge, climb: Ascent, fast: boolean, blend: number): void {
+    this.hold = { ledge, climb, from: { x: 0, y: 0 }, tempo: 1 + spread(this.roll(), RUNNING_UP.tempo), fast, touched: this.hold?.touched ?? {} };
+    this.queued = [];
+    this.ragdoll.ghost = true;
+    this.enter('climb', blend);
+  }
+
+  // from the edge and over it
+  private goOver(ledge: Ledge, holds: Climbing['holds'], fast: boolean, blend: number, around: Surroundings): void {
+    if (!fast && this.unwatched(ledge, around) && around.roomOn(ledge).over > HANDSTAND_ROOM && this.roll() < HANDSTAND_CHANCE) return this.climb(ledge, HANDSTAND, around);
+    this.ascend(ledge, this.pickTop({ ...this.startAt(ledge, fast, this.ragdoll.floor().height), holds }, around, ledge), fast, blend);
+  }
+
+  private pickTop(start: Start, around: Surroundings, ledge: Ledge): Ascent {
+    const alone = this.unwatched(ledge, around), { over: high, ahead } = around.roomOn(ledge);
+    const suits = ({ fast, still, plain, showy, hangs, least = 0, over = 0, lands = 0 }: Top): boolean => Boolean((start.fast ? fast : still) && (plain || !this.guard) && (alone || !showy) && (!hangs || start.holds.farArm)) && start.room >= least && high > over && ahead > lands;
+    return this.weighed(TOPS.filter(suits)).build({ ...start, on: start.on && ahead > RUNNING_UP.ahead });
   }
 
   // both hands go for it, and just high enough to get there
@@ -1859,9 +2007,48 @@ export class Stickman {
     return true;
   }
 
-  private fromEdge({ x, y, side }: Ledge): Point {
-    const hips = this.ragdoll.end('torso', 'end');
-    return { x: side * (hips.x - x), y: hips.y - y };
+  // the edge of something no higher than his chest, when he jumps for it or cannot help running into it
+  private risesAhead(steer: number, jumpPressed: boolean, around: Surroundings): boolean {
+    const { facing } = this.ragdoll, { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), runs = facing * this.ragdoll.velocity().x > RISING.running && !this.lame, { unasked } = RISING;
+    if (this.attack || this.armless || this.turning || (steer !== 0 && steer !== facing)) return false;
+    const jumps = jumpPressed || (this.held.up && steer === facing), walks = steer === facing && (this.action === 'walk' || (this.action === 'land' && runs));
+    const ledge = around.ledges.find(({ x: edge, y, side, wall, loose }) => {
+      const off = side * (edge - x), up = y - height;
+      if (side !== facing || off <= 0 || up < RISING.lowest || up >= LEDGE.chest) return false;
+      return (jumps && off < (runs ? RISING.runUp : RISING.reach)) || (walks && wall && !loose && up > (runs ? unasked.lowest : STEP_MOST) && off < (runs ? unasked.ahead + unasked.higher * up : unasked.touching));
+    });
+    if (!ledge) return false;
+    this.rise(ledge, ledge.y - height, runs, height, around);
+    return true;
+  }
+
+  // jumped too early or too late to come down on top of it, and about to run into an edge he could just as well put a foot or his hands on
+  private risesFromAir(steer: number, around: Surroundings): boolean {
+    const { facing } = this.ragdoll, shoulder = this.ragdoll.end('torso', 'start'), hips = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), v = this.ragdoll.velocity(), speed = facing * v.x, runs = speed > RISING.running;
+    if (this.attack || this.leap || this.armless || this.hold || steer !== facing || this.sinceHold < LET_GO_OF_LEDGE_SECONDS) return false;
+    // how high his hips will be over it when he gets there, or are now if that takes too long
+    const over = ({ x, y, side }: Ledge): number => {
+      const seconds = runs ? side * (x - hips.x) / speed : 0;
+      return hips.y + v.y * seconds - GRAVITY * seconds ** 2 / 2 - y;
+    };
+    const ledge = around.ledges.find(ledge => {
+      const { x, y, side, wall } = ledge, off = side * (x - hips.x);
+      if (!wall || side !== facing || off <= 0) return false;
+      if (y - height >= LEDGE.chest) return off < CATCHING_LEDGE.chest && v.y <= CATCHING_LEDGE.fastest && y > this.feet().y + CATCHING_LEDGE.clear && y - shoulder.y <= CATCHING_LEDGE.below;
+      return y - height > RISING.lowest && off < (runs ? RISING.flying : RISING.reach) && (runs || v.y <= CATCHING_LEDGE.fastest) && over(ledge) < STANDING_HIPS - RISING.short && over(ledge) > STANDING_HIPS - LEDGE.chest;
+    });
+    if (!ledge) return false;
+    this.rise(ledge, STANDING_HIPS - over(ledge), runs, null, around);
+    return true;
+  }
+
+  private fromEdge(ledge: Ledge, at = this.ragdoll.end('torso', 'end')): Point {
+    return this.fromCorner(ledge, at);
+  }
+
+  // ahead of it and above it, or back from there
+  private fromCorner({ x, y, side }: Ledge, at: Point, back = false): Point {
+    return back ? { x: x + side * at.x, y: y + at.y } : { x: side * (at.x - x), y: at.y - y };
   }
 
   // showing off is for him alone, and only with nobody up there to see it
@@ -1873,8 +2060,89 @@ export class Stickman {
   }
 
   private pickClimb(climbs: Climb[]): Climb {
-    let left = this.roll() * climbs.reduce((sum, { weight }) => sum + weight, 0);
-    return climbs.find(({ weight }) => (left -= weight) < 0)!;
+    return this.weighed(climbs);
+  }
+
+  private weighed<T extends { weight: number }>(choices: T[]): T {
+    let left = this.roll() * choices.reduce((sum, { weight }) => sum + weight, 0);
+    return choices.find(({ weight }) => (left -= weight) < 0)!;
+  }
+
+  private rise(ledge: Ledge, up: number, runs: boolean, floor: number | null, around: Surroundings): void {
+    const { facing } = this.ragdoll, v = this.ragdoll.velocity(), rise = this.pickRise(ledge, up, runs, around), ankle = (side: 'near' | 'far'): Point => this.fromCorner(ledge, this.ragdoll.end(`${side}Shin`, 'end'));
+    const start = { hips: this.fromEdge(ledge), velocity: { x: facing * v.x, y: v.y }, floor: floor === null ? null : floor - ledge.y, feet: { near: ankle('near'), far: ankle('far') }, drawing: this.target };
+    this.rising = { ledge, course: courseOf(rise, start, Math.max(RISING.slowest, facing * v.x)), landed: false };
+    this.hold = this.leap = null;
+    this.ragdoll.ghost = true;
+    this.enter('climb', 0);
+    around.emit({ kind: 'jump', ...this.feet(), strength: 2 });
+  }
+
+  // whatever suits how high it is and how fast he goes, and not the same as last time
+  private pickRise(ledge: Ledge, up: number, runs: boolean, around: Surroundings): Rise {
+    const { x, y, side } = ledge, unwatched = this.unwatched(ledge, around) && this.ragdoll.floor().height + around.ceiling(this) - y > RISING.headroom, off = ({ rises: [least, most] }: Rise): number => Math.max(least - up, up - most, 0);
+    const able = RISES.filter(rise => Boolean(rise.runs) === runs && !(rise.bare && this.holding) && !(rise.shy && !unwatched) && !(rise.room && Math.abs(around.floorAt(x + side * rise.room, y + 0.5) - y) > LEVEL));
+    const nearest = Math.min(...able.map(off)), suited = able.filter(rise => off(rise) <= nearest), fresh = suited.filter(rise => rise !== this.risen), from = fresh.length > 0 ? fresh : suited;
+    let left = this.roll() * from.reduce((sum, { weight }) => sum + weight, 0);
+    return this.risen = from.find(({ weight }) => (left -= weight) < 0)!;
+  }
+
+  // nothing to hold on for, he is up there in a moment
+  private riseOn(input: Input, dt: number, around: Surroundings): void {
+    const { ledge, course } = this.rising!, { facing } = this.ragdoll;
+    this.grounded = false;
+    this.airborneTime = 0;
+    if (!around.ledges.includes(ledge)) {
+      if (course.rise.round) this.unwind();
+      return this.dropDown();
+    }
+    // with all of him out of the ground
+    const late = this.actionTime - course.seconds;
+    if (late >= 0 && (late > RISING.late || this.ragdoll.deep().length === 0)) return this.arrive(facing === 1 ? input.right && !input.left : input.left && !input.right);
+    this.ragdoll.dropping = false;
+    this.ragdoll.swinging = [];
+    this.standing = {};
+    if (this.holding) this.holding.wrist = null;
+    this.move(dt);
+    const at = risingAt(course, this.actionTime), to = this.fromCorner(ledge, at.hips, true), hips = this.ragdoll.end('torso', 'end'), v = this.ragdoll.velocity();
+    const pull = (off: number, speed: number): number => clamp(off * RISING_PULL.stiffness + speed * RISING_PULL.damping, RISING_PULL.most);
+    this.ragdoll.push(this.ragdoll.mass * pull(to.x - hips.x, facing * at.speed.x - v.x), this.ragdoll.mass * (GRAVITY + pull(to.y - hips.y, at.speed.y - v.y)));
+    for (const foot of ['nearFoot', 'farFoot'] as const) {
+      const side = foot === 'nearFoot' ? 'near' : 'far', sole = (['start', 'end'] as const).map(end => this.fromCorner(ledge, this.ragdoll.end(foot, end)));
+      if (at.firm[side] > 0) this.ragdoll.pinHeel(foot, this.fromCorner(ledge, at.feet[side]!, true), at.firm[side]);
+      // swung low over the edge, and it would go through it
+      else if (sole.some(({ x, y }) => x > -LIMB_RADIUS && y < LIMB_RADIUS && y > -WITHIN_STEP)) this.ragdoll.pinHeel(foot, { y: ledge.y + STEP_HEIGHT }, LIFTING);
+    }
+    if (this.rising!.landed || !at.planted.some(side => at.feet[side]!.x > 0)) return;
+    this.rising!.landed = true;
+    around.emit({ kind: 'step', x: hips.x, y: ledge.y, strength: Math.max(2, course.speed), material: this.ragdoll.floor().material });
+  }
+
+  private arrive(onwards: boolean): void {
+    const { course: { rise } } = this.rising!;
+    if (rise.round) this.unwind();
+    this.release();
+    this.airborneTime = 0;
+    this.grounded = true;
+    if (!rise.runs) this.gait = 0;
+    if (rise.runs || onwards) {
+      this.stridePhase = this.gait > 0 ? nearestPhase(this.target, runPose) : nearestPhase(this.target, walkPose);
+      return this.enter('walk', 0.1);
+    }
+    this.stance = legDistance(this.target, POSES.idle) <= legDistance(this.target, OTHER_IDLE) ? POSES.idle : OTHER_IDLE;
+    this.enter('idle', 0.12);
+  }
+
+  private risingPose(): Pose {
+    const { ledge, course } = this.rising!, { drawing, feet, hands } = risingAt(course, this.actionTime);
+    const [upper, lower] = this.holding ? ITEMS[this.holding.kind].carry : [0, 0], armed = this.holding ? withNearArm(drawing, [upper, lower + (this.holding.fore() ? MUZZLE_UP : 0)]) : drawing, sides = ['near', 'far'] as const;
+    const stood = sides.reduce((p, side) => feet[side] ? reachFor(p, this.ragdoll, side, 'leg', this.fromCorner(ledge, feet[side], true)) : p, armed);
+    return sides.reduce((p, side) => {
+      if (!hands[side] || (side === 'near' && this.holding)) return p;
+      // up in front of the wall first
+      const hand = this.fromCorner(ledge, this.ragdoll.end(`${side}Forearm`, 'end')), under = hand.y < 0 && this.fromEdge(ledge).x < -IN_FRONT.x;
+      return reachFor(p, this.ragdoll, side, 'arm', this.fromCorner(ledge, under ? { x: -IN_FRONT.x, y: Math.min(hands[side].y, 0) + IN_FRONT.y } : hands[side], true));
+    }, stood);
   }
 
   private climb(ledge: Ledge, climb: Climb, { emit }: Surroundings): void {
@@ -1886,6 +2154,7 @@ export class Stickman {
 
   // hangs there, or hauls himself up for as long as nobody stops him
   private cling(input: Input, dt: number, around: Surroundings): void {
+    if (this.rising) return this.riseOn(input, dt, around);
     const { ledge, climb, tempo } = this.hold!, kicks = this.queued[0] === 'heavyKick';
     this.grounded = false;
     this.airborneTime = 0;
@@ -1903,7 +2172,10 @@ export class Stickman {
         this.ragdoll.ghost = true;
         return this.flipOff(around);
       }
-      if (input.up && this.actionTime > HANG_SECONDS) return this.climb(ledge, this.pickClimb(this.unwatched(ledge, around) ? CLIMBS : CLIMBS.filter(climb => climb !== HANDSTAND)), around);
+      if (input.up && this.actionTime > HANG_SECONDS && ledge.wall) this.goOver(ledge, bracing(this.actionTime).holds, false, 0.1, around);
+      else if (input.up && this.actionTime > HANG_SECONDS) return this.climb(ledge, this.pickClimb(this.unwatched(ledge, around) ? CLIMBS : CLIMBS.filter(climb => climb !== HANDSTAND)), around);
+    } else if ('moments' in climb!) {
+      if (this.upTheWall(climb, input, around)) return;
     } else if (this.actionTime >= climb!.seconds * tempo) {
       if (climb!.round) this.unwind();
       this.release();
@@ -1917,7 +2189,7 @@ export class Stickman {
     this.ragdoll.dropping = false;
     this.ragdoll.swinging = [];
     this.standing = {};
-    if (this.holding) this.holding.wrist = null;
+    if (this.holding) this.holding.wrist = this.scaling ? this.wristOnWall() : null;
     this.move(dt);
     const at = this.clung();
     this.hoist(at);
@@ -1934,14 +2206,14 @@ export class Stickman {
     this.release();
     this.queued = [];
     this.turning = this.showing = this.leap = null;
-    this.rung = { ladder, hips: y, from: { x, y } };
+    this.rung = { ladder, hips: y, from: { x, y }, blow: null };
     this.ragdoll.ghost = true;
     this.enter('ladder', 0.14);
     return true;
   }
 
   // hand over hand, or feet on the outside of it and down in one go
-  private scale(input: Input, steer: number, letsGo: boolean, dt: number, around: Surroundings): void {
+  private scale(input: Input, steer: number, letsGo: boolean, kicks: boolean, dt: number, around: Surroundings): void {
     const rung = this.rung!, { ladder } = rung, standing = hipHeight(this.stance) + LIMB_RADIUS, bottom = ladder.from + standing, top = ladder.to + standing, before = rungsPassed(ladder, rung.hips);
     const climbs = Number(input.up) - Number(input.down), slides = climbs < 0 && this.running;
     this.grounded = false;
@@ -1949,9 +2221,10 @@ export class Stickman {
     this.queued = [];
     this.standing = {};
     if (letsGo) return this.dropDown();
-    const goes = climbs === 0 ? clamp(this.footed(rung, bottom, top) - rung.hips, dt * LADDER.speed) : climbs * dt * (slides ? LADDER.sliding : this.running ? LADDER.quick : LADDER.speed);
+    const quick = this.fightOn(rung, climbs, kicks, steer, top, bottom, dt, around);
+    const goes = quick ? quick * dt : climbs === 0 ? clamp(this.footed(rung, bottom, top) - rung.hips, dt * LADDER.speed) : climbs * dt * (slides ? LADDER.sliding : this.running ? LADDER.quick : LADDER.speed);
     rung.hips = Math.max(Math.min(bottom, rung.hips), Math.min(top, rung.hips + goes));
-    if ((climbs > 0 && rung.hips >= top) || (climbs < 0 && rung.hips <= bottom) || (climbs === 0 && steer !== 0 && Math.min(Math.abs(top - rung.hips), Math.abs(bottom - rung.hips)) < LADDER.end)) return this.stepOff(around);
+    if (((climbs > 0 || quick) && rung.hips >= top) || ((climbs < 0 || quick) && rung.hips <= bottom) || (climbs === 0 && steer !== 0 && Math.min(Math.abs(top - rung.hips), Math.abs(bottom - rung.hips)) < LADDER.end)) return this.stepOff(around);
     if (!slides && rungsPassed(ladder, rung.hips) !== before) around.emit({ kind: 'step', ...this.feet(), y: rung.hips - standing, strength: 1.5, material: 'steel' });
     this.ragdoll.dropping = false;
     this.ragdoll.swinging = [];
@@ -1960,8 +2233,49 @@ export class Stickman {
     this.hoist({ hips: { x: rung.from.x + (ladder.x - rung.from.x) * clamp01(this.actionTime / 0.2), y: rung.hips } });
   }
 
+  // Whoever waits at either end gets him in a hurry. How fast he goes meanwhile, or 0 when he is just climbing.
+  private fightOn(rung: NonNullable<Stickman['rung']>, climbs: number, kicks: boolean, steer: number, top: number, bottom: number, dt: number, around: Surroundings): number {
+    const { ladder, hips } = rung, others = around.figures().filter(figure => figure !== this && figure.guard !== this.guard && !figure.dead && figure.action !== 'down' && (!figure.rung || figure.rung.ladder === ladder));
+    const off = (figure: Stickman): number => figure.ragdoll.centre().x - ladder.x;
+    // on the ladder as well, above him or below him
+    const meets = ({ rung: other }: Stickman, way: number): boolean => other !== null && way * (other.hips - hips) > 0 && way * (other.hips - hips) < LADDER_FIGHT.meets;
+    const waits = (figure: Stickman, floor: number): boolean => !figure.rung && Math.abs(off(figure)) < IN_THE_WAY && Math.abs(figure.ragdoll.floor().height - floor) < 0.3;
+    const start = (kind: LadderBlow): void => { rung.blow = { kind, time: 0, struck: new Set() }; };
+    const aside = kicks ? others.filter(figure => Math.abs(off(figure)) < KICKED_FROM && Math.abs(figure.ragdoll.centre().y - hips) < 1).sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)))[0] : undefined;
+    if (!rung.blow && this.actionTime > 0.15) {
+      if (kicks) {
+        start('kick');
+        const side = aside ? Math.sign(off(aside)) : steer;
+        if (side !== 0 && side !== this.ragdoll.facing) this.ragdoll.turn();
+      }
+      else if (climbs < 0 && others.some(figure => meets(figure, -1) || (hips > ladder.from + LADDER_FIGHT.over && waits(figure, ladder.from)))) start('stamp');
+      else if (climbs > 0 && hips < top - LADDER_FIGHT.done && others.some(figure => meets(figure, 1) || (hips > ladder.to - LADDER_FIGHT.under && waits(figure, ladder.to)))) start('burst');
+    }
+    const { blow } = rung;
+    if (!blow) return 0;
+    blow.time += dt;
+    const { seconds, hits } = LADDER_BLOWS[blow.kind], { kind } = blow, limb = kind === 'burst' ? 'nearForearm' : 'nearFoot', at = this.ragdoll.end(limb, 'end');
+    for (const figure of others) {
+      const head = figure.ragdoll.end('head', 'end').y, feet = figure.ragdoll.floor().height;
+      const met = kind === 'kick' ? blow.time > seconds * 0.4 && Math.abs(off(figure)) < KICKED_FROM && off(figure) * this.ragdoll.facing > 0 && at.y > feet && at.y < head + 0.2
+        : kind === 'stamp' ? (meets(figure, -1) || waits(figure, ladder.from)) && at.y < head + 0.1 : meets(figure, 1) ? at.y > figure.feet().y : waits(figure, ladder.to) && at.y > feet + LADDER_FIGHT.chin;
+      if (!met || blow.struck.has(figure)) continue;
+      blow.struck.add(figure);
+      figure.hurt({ ...hits, damage: hits.damage * figure.feels }, Math.sign(off(figure)) || this.ragdoll.facing, around);
+      around.emit({ kind: 'hit', attack: kind === 'burst' ? 'heavyPunch' : 'heavyKick', weapon: null, material: 'flesh', thrown: true, ...at, strength: 6 });
+    }
+    if (kind === 'kick') {
+      if (blow.time > seconds) rung.blow = null;
+      return 0;
+    }
+    if (kind === 'burst' && blow.time < seconds * 0.5) return 0.001;
+    return kind === 'stamp' ? (hips > bottom ? -LADDER.sliding : 0) : LADDER_FIGHT.bursts;
+  }
+
   private stepOff(around: Surroundings): void {
     this.release();
+    // he has arrived, and what is in the floor of him comes up out of it
+    this.sinks = this.ragdoll.ghost = false;
     around.emit({ kind: 'step', ...this.feet(), strength: 2, material: this.ragdoll.floor().material });
     this.gait = 0;
     this.grounded = true;
@@ -1969,6 +2283,12 @@ export class Stickman {
   }
 
   private onRungs(): Pose {
+    const { blow } = this.rung!;
+    if (blow) {
+      const { drawings, seconds } = LADDER_BLOWS[blow.kind], hung = playDrawings(drawings, clamp01(blow.time / seconds))!;
+      // one hand stays on it
+      return blow.kind === 'stamp' ? hung : { ...hung, farUpperArm: LADDER_POSE.farUpperArm, farForearm: LADDER_POSE.farForearm };
+    }
     return holdsOn(this.rung!.ladder, this.ragdoll.end('torso', 'end'), this.ragdoll.facing).reduce((p, { side, limb, at }) => reachFor(p, this.ragdoll, side, limb, at), LADDER_POSE);
   }
 
@@ -1979,30 +2299,33 @@ export class Stickman {
 
   // from a ladder with a floor around him he goes on down until he is out of it
   private dropDown(): void {
-    const sinks = this.rung !== null && this.ragdoll.embedded;
     this.release();
-    this.sinks = this.ragdoll.ghost = sinks;
     this.enter('air', 0.15);
   }
 
   private release(): void {
     if (this.ragdoll.ghost) this.sinceHold = 0;
-    this.hold = this.rung = null;
-    this.sinks = this.ragdoll.ghost = false;
+    // half through the floor at the top of a ladder he falls the rest of the way, whatever made him let go
+    this.sinks = this.ragdoll.ghost = this.rung !== null && this.ragdoll.end('torso', 'end').y > this.rung.ladder.from + THROUGH_THE_TOP && this.ragdoll.embedded;
+    this.hold = this.rung = this.rising = null;
   }
 
   // the drawing he is at, and where his hips and hands belong
-  private clung(): { drawing: Pose; hips: Point; hands: Point | null; feet: { foot: 'near' | 'far'; at: Point }[] } {
+  private clung(): { drawing: Pose; hips: Point; speed?: Point; hands: Point | null; feet: { foot: 'near' | 'far'; at: Point }[] } {
     const { ledge, climb, from, tempo } = this.hold!, { x, y, side } = ledge;
-    const at = climb ? climbingAt(climb, this.actionTime / (climb.seconds * tempo)) : { ...hanging(y - this.ragdoll.floor().height, this.actionTime), hands: { x: 0.06, y: LIMB_RADIUS }, feet: [] };
+    if (climb && 'moments' in climb) {
+      const { drawing, hips, speed } = ascending(climb, this.actionTime / tempo);
+      return { drawing, hips: { x: x + side * hips.x, y: y + hips.y }, speed: { x: side * speed.x / tempo, y: speed.y / tempo }, hands: null, feet: [] };
+    }
+    const at = climb ? climbingAt(climb, this.actionTime / (climb.seconds * tempo)) : ledge.wall ? { ...bracing(this.actionTime), hands: null, feet: [] } : { ...hanging(y - this.ragdoll.floor().height, this.actionTime), hands: { x: 0.06, y: LIMB_RADIUS }, feet: [] };
     // from wherever he was when he took hold
     const t = clamp01(this.actionTime / 0.14), world = (p: Point): Point => ({ x: x + side * p.x, y: y + p.y });
     return { drawing: at.drawing, hips: world({ x: from.x + (at.hips.x - from.x) * t, y: from.y + (at.hips.y - from.y) * t }), hands: at.hands && world(at.hands), feet: at.feet.map(({ foot, at: spot }) => ({ foot, at: world(spot) })) };
   }
 
-  private hoist(at: { hips: Point }): void {
-    const hips = this.ragdoll.end('torso', 'end'), v = this.ragdoll.velocity(), pull = (off: number, speed: number): number => clamp(off * HAULING.stiffness - speed * HAULING.damping, HAULING.most);
-    this.ragdoll.push(this.ragdoll.mass * pull(at.hips.x - hips.x, v.x), this.ragdoll.mass * (GRAVITY + pull(at.hips.y - hips.y, v.y)));
+  private hoist(at: { hips: Point; speed?: Point }): void {
+    const hips = this.ragdoll.end('torso', 'end'), v = at.speed ? this.ragdoll.hipSpeed() : this.ragdoll.velocity(), pull = (off: number, speed: number): number => clamp(off * HAULING.stiffness - speed * HAULING.damping, HAULING.most);
+    this.ragdoll.push(this.ragdoll.mass * pull(at.hips.x - hips.x, v.x - (at.speed?.x ?? 0)), this.ragdoll.mass * (GRAVITY + pull(at.hips.y - hips.y, v.y - (at.speed?.y ?? 0))));
   }
 
   // where a foot has to be lifted to, if it would go through the edge on its way
@@ -2014,7 +2337,79 @@ export class Stickman {
     return side * (x - edge) > -LIMB_RADIUS && y < lifted && y > top - WITHIN_STEP ? { x, y: lifted } : null;
   }
 
+  // up against a wall or on his way over it, and needs both hands for that
+  private get scaling(): boolean {
+    return this.hold !== null && this.hold.ledge.wall && (this.action === 'hang' || (this.hold.climb !== null && 'moments' in this.hold.climb));
+  }
+
+  // what he holds points up as long as the wall is in the way, and lies down on top under his hand as he comes up
+  private wristOnWall(): number | null {
+    const { climb, tempo, ledge } = this.hold!, { holds } = climb && 'moments' in climb ? ascending(climb, this.actionTime / tempo) : bracing(this.actionTime), { y } = this.fromEdge(ledge);
+    if (!holds.nearArm && y > LAID_DOWN.until) return null;
+    return UPRIGHT + (FLAT - UPRIGHT) * clamp01((y - LAID_DOWN.from) / (LAID_DOWN.to - LAID_DOWN.from)) + IN_LINE - this.ragdoll.pose().nearForearm;
+  }
+
+  // done with it at the edge or on top, or he has let go. true once he is on to something else
+  private upTheWall(climb: Ascent, input: Input, around: Surroundings): boolean {
+    const { ledge, tempo, fast = false } = this.hold!, now = ascending(climb, this.actionTime / tempo), { touched = {} } = this.hold!, kept: Climbing['holds'] = {};
+    for (const [limb, hold] of Object.entries(now.holds) as [Holding, NonNullable<Climbing['holds'][Holding]>][]) {
+      const which = limb.startsWith('near') ? 'near' : 'far', { x, y } = this.ragdoll.end(`${which}${limb.endsWith('Leg') ? 'Shin' : 'elbow' in hold ? 'UpperArm' : 'Forearm'}`, 'end'), known = JSON.stringify(touched[limb]) === JSON.stringify(hold);
+      const at = holdAt(hold, climb.room, this.ragdoll.pose()[`${which}Foot`]), from = this.fromEdge(ledge, { x, y });
+      // not until he gets there
+      if (!known && Math.hypot(from.x - at.x, from.y - at.y) > TOUCHES) continue;
+      Object.assign(kept, { [limb]: hold });
+      if (known) continue;
+      if (limb === 'nearArm') around.emit({ kind: 'impact', material: 'leather', x, y, strength: 1 });
+      else if ('wall' in hold || 'top' in hold) around.emit({ kind: 'step', x, y, strength: 2, material: this.ragdoll.floor().material });
+    }
+    this.hold!.touched = kept;
+    if (input.down && this.fromEdge(ledge).y < LETS_GO_BELOW) {
+      this.dropDown();
+      return true;
+    }
+    if (this.actionTime < climb.seconds * tempo) return false;
+    if (climb.ends === 'edge') {
+      if (!input.up) {
+        this.hold = { ledge, climb: null, from: this.fromEdge(ledge), tempo: 1 };
+        this.enter('hang', 0.12);
+        return false;
+      }
+      this.goOver(ledge, now.holds, fast, 0, around);
+      return false;
+    }
+    if (climb.round) this.unwind();
+    this.release();
+    this.airborneTime = 0;
+    this.grounded = true;
+    this.stance = POSES.idle;
+    this.gait = climb.ends === 'running' ? 1 : 0;
+    if (this.gait) this.stridePhase = nearestPhase(this.target, runPose);
+    this.enter(this.gait ? 'walk' : 'idle', 0.12);
+    return true;
+  }
+
+  // his hands and feet where they have hold of something, whatever the rest of him does
+  private holdingOn(climbing: Climbing): Pose {
+    const pose = this.reachingOut(climbing), lag = pose.torso - this.ragdoll.pose().torso, behind = { ...pose };
+    // his limbs hang from the back he has, not the one in the drawing
+    for (const bone of BONE_NAMES) if (bone !== 'torso' && bone !== 'head') behind[bone] += lag;
+    return behind;
+  }
+
+  private reachingOut({ drawing, holds }: Climbing): Pose {
+    const { ledge: { x, y, side } } = this.hold!, room = y - this.ragdoll.floor().height, neck = this.ragdoll.end('torso', 'start');
+    return (Object.entries(holds) as [Holding, NonNullable<Climbing['holds'][Holding]>][]).reduce((p, [limb, hold]) => {
+      const which = limb.startsWith('near') ? 'near' : 'far', at = holdAt(hold, room, p[`${which}Foot`]), spot = { x: x + side * at.x, y: y + at.y };
+      if (!('elbow' in hold)) return reachFor(p, this.ragdoll, which, limb.endsWith('Arm') ? 'arm' : 'leg', spot);
+      const upper = Math.atan2(side * (spot.x - neck.x), neck.y - spot.y) * 180 / Math.PI;
+      return { ...p, [`${which}UpperArm`]: upper + 360 * Math.round((p[`${which}UpperArm`] - upper) / 360) };
+    }, drawing);
+  }
+
   private clingingPose(): Pose {
+    const { climb, tempo } = this.hold!;
+    if (climb && 'moments' in climb) return this.holdingOn(ascending(climb, this.actionTime / tempo));
+    if (!climb && this.hold!.ledge.wall) return this.holdingOn(bracing(this.actionTime));
     const { drawing, hands, feet } = this.clung();
     const { side } = this.hold!.ledge, placed = (p: Pose, which: 'near' | 'far', limb: 'arm' | 'leg', at: Point): Pose => reachFor(p, this.ragdoll, which, limb, at);
     // comes down on its spot from above
@@ -2059,6 +2454,11 @@ export class Stickman {
     const busy = this.attack !== null || this.lame !== null;
     if (!busy && leap?.lands === 'hands') return this.rollOut(DIVE_ROLL);
     if (!busy && (leap ? leap.lands === 'roll' : hard && moving)) return this.rollOut(ROLL_OUT);
+    // on one foot, and he runs on
+    if (!busy && !leap && !hard && moving && this.gait > SLIDING_GAIT && (this.ragdoll.facing === 1 ? this.held.right : this.held.left)) {
+      this.stridePhase = nearestPhase(this.target, runPose);
+      return this.enter('walk', 0.1);
+    }
     this.kneels = !busy && hard && leap?.lands !== 'feet';
     this.landing = this.vary(LANDINGS, this.landing);
     this.enter('land', 0.06);
@@ -2073,7 +2473,7 @@ export class Stickman {
 
   // one button: with down it handles things on the floor, without it opens doors and gets on ladders
   private interact(pressed: boolean, around: Surroundings): void {
-    if (this.reaching || this.flipped) return;
+    if (this.reaching || this.flipped || this.patient) return;
     if (this.crouching || this.sinceDown < HANDLING_SECONDS) return this.handle(around);
     if (pressed && this.useStanding(around)) this.handling = 0;
   }
@@ -2081,7 +2481,7 @@ export class Stickman {
   private useStanding(around: Surroundings): boolean {
     if (this.action === 'air') return this.takeHold(around) || this.vault(around);
     if (!this.grounded) return false;
-    if (this.grab(around) || this.takeHold(around) || this.takeDown(around)) return true;
+    if (this.grab(around) || this.takeHold(around) || this.kneelBy(around) || this.takeDown(around)) return true;
     const { x } = this.ragdoll.centre(), { y } = this.feet();
     const door = around.doors.find(d => !d.fallen && Math.abs(d.x - x) < DOOR_REACH && Math.abs(d.y - y) < 1 && Math.sign(d.x - x) === this.ragdoll.facing);
     if (!door) return this.throwSword(around);
@@ -2135,10 +2535,85 @@ export class Stickman {
     }
   }
 
+  private errand(steer: number): number {
+    return this.reaching || this.patient ? this.towardsItem() : steer;
+  }
+
+  get mending(): boolean {
+    return this.patient !== null;
+  }
+
+  // a health kit within reach, on the wall or already on the floor
+  private kneelBy({ kits }: Surroundings): boolean {
+    if (this.guard || this.attack || this.armless || this.health >= MAX_HEALTH) return false;
+    const { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), away = ({ at }: HealthKit): number => Math.abs(at.x - x);
+    const kit = kits.filter(one => one.left > 0 && away(one) < TAKING_REACH + (one.hangs ? 0 : MENDING.ahead) && Math.abs(one.floor - height) < 0.5).sort((a, b) => away(a) - away(b))[0];
+    if (!kit) return false;
+    this.showing = null;
+    this.patient = { kit, from: kit.at, to: kit.at, time: 0, walked: 0 };
+    this.startBlend(REACH_SECONDS);
+    return true;
+  }
+
+  // leaves it where it is, with whatever is left in it
+  private packUp(): void {
+    if (!this.patient) return;
+    this.patient.kit.held = false;
+    this.patient = null;
+    this.startBlend(0.2);
+  }
+
+  private mend(dt: number, around: Surroundings): void {
+    const { patient } = this;
+    if (!patient) return;
+    const { kit } = patient, { takes, lowers, opens, heals, rummages, ahead, gettingThere } = MENDING;
+    if (!['idle', 'walk'].includes(this.action) || this.attack || this.queued.length > 0 || patient.walked > gettingThere) return this.packUp();
+    if (patient.time === 0) {
+      patient.walked += dt;
+      if (this.towardsItem() !== 0 || this.turning || this.action !== 'idle') return;
+      const { x, y } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), to = x + this.ragdoll.facing * ahead;
+      patient.from = kit.at;
+      patient.to = !kit.hangs ? kit.at : { x: Math.abs(around.floorAt(to, y) - height) < 0.1 ? to : x, y: height };
+      kit.floor = height;
+      if (!kit.hangs) patient.time = takes;
+    }
+    const before = patient.time, at = patient.time += dt, passes = (moment: number): boolean => before < moment && at >= moment;
+    if (at >= takes) kit.hangs = false;
+    kit.held = at < takes + lowers;
+    if (kit.held) {
+      const { from, to } = patient, share = clamp01((at - takes) / lowers);
+      kit.at = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
+    }
+    if (passes(takes + lowers)) {
+      kit.at = patient.to;
+      kit.open = true;
+      around.emit({ kind: 'kit', does: 'open', ...kit.at, strength: 0 });
+    }
+    const busy = at - takes - lowers - opens;
+    if (busy < 0) return;
+    if (Math.floor(busy / rummages) !== Math.floor((busy - dt) / rummages)) around.emit({ kind: 'kit', does: 'rummage', ...kit.at, strength: 0 });
+    const dose = Math.min(heals * dt, kit.left, MAX_HEALTH - this.health);
+    kit.left -= dose;
+    this.health += dose;
+    if (kit.left > 0 && this.health < MAX_HEALTH) return;
+    this.lame = this.ragdoll.numb = null;
+    around.emit({ kind: 'kit', does: 'done', ...kit.at, strength: 0 });
+    this.packUp();
+  }
+
+  // one hand on it until it is on the floor
+  private patching({ kit, time }: { kit: HealthKit; time: number }): Pose {
+    const base = time < MENDING.takes ? this.basePose() : playDrawings(PATCHING.drawings, Math.max(0, time - MENDING.takes - MENDING.lowers) / PATCHING.seconds % 1)!;
+    const grip = { x: kit.at.x, y: kit.at.y + HEALTH_KIT.height }, side = this.holding ? 'far' : 'near', reaching = time < MENDING.takes + MENDING.lowers ? reachFor(base, this.ragdoll, side, 'arm', grip) : base;
+    return this.holding ? withNearArm(reaching, ITEMS[this.holding.kind].carry) : reaching;
+  }
+
   // which way he has to shuffle, or turn, before his hand gets there
   private towardsItem(): number {
-    const ahead = this.reaching!.item.position().x - this.ragdoll.end('torso', 'end').x, side = Math.sign(ahead);
-    return Math.abs(ahead) > STOOPING_REACH || (side !== this.ragdoll.facing && Math.abs(ahead) > BEHIND) ? side : 0;
+    const ahead = (this.reaching ? this.reaching.item.position() : this.patient!.kit.at).x - this.ragdoll.end('torso', 'end').x, side = Math.sign(ahead);
+    // he has it in his hands by now
+    if (this.patient && this.patient.time > 0) return 0;
+    return Math.abs(ahead) > (this.patient ? MENDING.within : STOOPING_REACH) || (side !== this.ragdoll.facing && Math.abs(ahead) > BEHIND) ? side : 0;
   }
 
   aim(at: Point | null): void {
@@ -2193,7 +2668,7 @@ export class Stickman {
   }
 
   private fidget(dt: number, around: Surroundings): void {
-    const busy = this.guard || this.showing || this.action !== 'idle' || this.attack || this.turning || this.lame || this.wary;
+    const busy = this.guard || this.showing || this.patient || this.action !== 'idle' || this.attack || this.turning || this.lame || this.wary;
     if (busy || !this.alone(around, ALONE)) {
       this.bored = Math.min(this.bored, 0);
       return;
@@ -2294,14 +2769,25 @@ export class Stickman {
   // with somebody at his back he throws the one at the other
   private grab(around: Surroundings): boolean {
     const foe = around.inSights(this);
-    if (this.holding || !foe || foe.action === 'rise' || Math.abs(foe.ragdoll.centre().x - this.ragdoll.centre().x) > GRABBING_DISTANCE) return false;
+    if (this.holding || !foe || foe.action === 'rise' || Math.abs(foe.ragdoll.centre().x - this.ragdoll.centre().x) > GRABBING_DISTANCE || Math.abs(foe.ragdoll.centre().y - this.ragdoll.centre().y) > OTHER_FLOOR) return false;
     if (this.attack && this.attack.phase !== 'recover') return true;
     this.queued = [];
     this.chain = null;
+    if (this.grapple(foe, around)) return true;
     this.attack = { ...this.newAttack('heavyPunch'), foe, strikes: [{ kind: 'heavyPunch', move: this.pick(THROWS, ({ blow }) => blow!.launch[0] > 0 || !this.within(around.inSights(this, -this.ragdoll.facing), BOWLING)), weapon: null, landed: false, aim: 0, tempo: 1, chain: null, struck: new Set() }] };
     this.startBlend(0.06);
     foe.hurt({ damage: 0, launch: [0, 0], spin: 0, knockdown: false }, this.ragdoll.facing, around);
     foe.slinger = this;
+    return true;
+  }
+
+  // now and then something else than a throw, and nearly always with a wall to use
+  private grapple(foe: Stickman, around: Surroundings): boolean {
+    const walled = around.wallBehind(foe, this.ragdoll.facing), faced = foe.ragdoll.facing !== this.ragdoll.facing, level = Math.abs(this.feet().y - foe.feet().y) < SLOPE.least;
+    if (!this.upright || !foe.upright || !faced || !level || foe.ragdoll.lost.length > 0 || this.roll() > (walled ? GRAPPLING.walled : GRAPPLING.free)) return false;
+    const plan = this.pick(walled ? WALL_GRAPPLES : GRAPPLES, one => headroomFor(one) < around.headroom(foe));
+    this.attack = { ...this.newAttack('heavyPunch'), foe, strikes: [this.strikeOf('heavyPunch', THROW, false)] };
+    this.engage(plan, foe, plan.end as Blow, foe.aimPoint('chest').y, around);
     return true;
   }
 
@@ -2382,7 +2868,7 @@ export class Stickman {
   }
 
   private alone(around: Surroundings, distance: number): boolean {
-    return !around.figures().some(figure => figure !== this && !figure.dead && Math.abs(figure.ragdoll.centre().x - this.ragdoll.centre().x) < distance);
+    return !this.others(around).some(figure => Math.abs(figure.ragdoll.centre().x - this.ragdoll.centre().x) < distance);
   }
 
   // his foot goes under a gun on the way past
@@ -2420,7 +2906,7 @@ export class Stickman {
       return;
     }
     const sameWay = steer === 0 || steer === this.ragdoll.facing;
-    if (attack?.phase === 'windUp' && !attack.strikes[0]!.chain?.step && sameWay && attack.strikes.length === 1 && limbOf(attack.kind) !== limbOf(kind)) {
+    if (attack?.phase === 'windUp' && !attack.strikes[0]!.move.touches && !attack.strikes[0]!.chain?.step && sameWay && attack.strikes.length === 1 && limbOf(attack.kind) !== limbOf(kind)) {
       this.setStrikes(attack, [...attack.strikes, this.strikeWith(kind)]);
       this.startBlend(0.06);
       return;
@@ -2439,7 +2925,18 @@ export class Stickman {
     return this.facedAt < TOO_CLOSE || (this.watched !== null && muzzle > this.facedAt - LIMB_RADIUS);
   }
 
+  // what he can do to the two of them with that key and what he has in his hands
+  private crowded(kind: AttackKind): CrowdedMove[] {
+    if (!this.flanks || this.guard || !this.grounded || this.queued.length > 1 || this.action === 'slide' || this.holding?.spent) return [];
+    const { apart } = this.flanks, held = this.holding;
+    return CROWDED_MOVES.filter(({ key, arms, low, apart: [least, most], move }) => key === kind && !!low === this.crouching && apart >= least && apart <= most
+      && (arms === 'any' || (held ? !!arms?.includes(held.kind) : !arms)) && (!held || arms === 'any' || highest(move, held.kind) < this.ceiling)
+      && (!held || !isGun(held.kind) || move.touches!.filter(({ with: using }) => using === 'shot').length <= held.rounds));
+  }
+
   private strikeWith(kind: AttackKind): Strike {
+    const crowded = this.crowded(kind);
+    if (crowded.length > 0) return { ...this.strikeOf(kind, this.varied(crowded).move, this.holding !== null), aim: 0, tempo: 1 };
     if (this.kneesAt(kind)) return this.strikeOf(kind, this.pick(KNEES[kind]), false);
     const armed = this.holding && ITEMS[this.holding.kind].moves[kind];
     if (armed && kind === 'lightPunch' && this.tooClose()) {
@@ -2449,13 +2946,34 @@ export class Stickman {
     }
     if (armed && kind === 'lightPunch' && this.holding!.kind === 'gun' && this.action === 'air' && this.ragdoll.facing * this.ragdoll.velocity().x > DIVE_SPEED) return this.strikeOf(kind, DIVE_SHOT, true);
     const club = armed && !isGun(this.holding!.kind) && this.holding!.kind !== 'sword';
-    const move = this.pick(this.holding?.kind === 'sword' ? this.swordMoves(kind) : this.gunFu(kind) ?? armed ?? this.movesFor(kind), ({ late }) => !late || club || !this.charged);
+    const moves = this.holding?.kind === 'sword' ? this.swordMoves(kind) : this.gunFu(kind) ?? this.clubMoves(kind) ?? armed ?? this.movesFor(kind), fits = (move: Move): boolean => !armed || highest(move, this.holding!.kind) < this.ceiling;
+    const cramped = this.upright && !moves.every(fits) && (!moves.some(fits) || this.roll() < CRAMPED_CHANCE) ? CRAMPED[this.holding!.kind] : undefined;
+    const move = this.pick(cramped ?? moves, one => (cramped !== undefined || fits(one)) && (!one.late || club || !this.charged) && (!one.wants || this.nearest < AT_HAND));
     return this.strikeOf(kind, move, Boolean(armed) && !move.hurls);
+  }
+
+  private clubMoves(kind: AttackKind): Move[] | null {
+    if (!isClub(this.holding?.kind ?? null) || limbOf(kind) === 'leg') return null;
+    return this.action === 'air' ? CLUB_DROPS : this.action === 'slide' ? CLUB_SLIDES : null;
+  }
+
+  // not one of the last few, if there is anything else
+  private varied(crowded: CrowdedMove[]): CrowdedMove {
+    const fresh = crowded.filter(({ name }) => !this.lately.includes(name)), from = fresh.length > 0 ? fresh : crowded, chosen = from[Math.floor(this.roll() * from.length)]!;
+    this.lately = [...this.lately.slice(-3), chosen.name];
+    return chosen;
   }
 
   // no room for a foot between them
   private kneesAt(kind: AttackKind): kind is 'lightKick' | 'heavyKick' {
     return limbOf(kind) === 'leg' && this.nearest < KNEEING_DISTANCE && this.grounded && !this.crouching && (this.action === 'idle' || this.action === 'walk') && !(this.attack && this.attack.hanging > 0);
+  }
+
+  // nor for a fist, and nobody else about to use the moment
+  private buttsAt(kind: AttackKind, around: Surroundings): boolean {
+    const near = (figure: Stickman): boolean => figure !== this && !figure.dead && this.ragdoll.within(BUTTING.alone, figure.ragdoll.centre().x) && Math.abs(figure.feet().y - this.feet().y) < OTHER_FLOOR;
+    return kind === 'lightPunch' && !this.guard && !this.holding && this.nearest < KNEEING_DISTANCE && this.grounded && !this.crouching && (this.action === 'idle' || this.action === 'walk')
+      && around.figures().filter(near).length === 1 && this.roll() < BUTTING.chance;
   }
 
   private strikeOf(kind: AttackKind, move: Move, armed: boolean): Strike {
@@ -2464,7 +2982,13 @@ export class Stickman {
 
   private gunFu(kind: AttackKind): Move[] | null {
     if (this.holding?.kind !== 'gun' || kind !== 'heavyPunch' || this.guard) return null;
-    return this.surrounded && this.action === 'idle' && this.crowdedBy > WHIPPING_DISTANCE ? [GUN_KATA, GUN_KATA_LOW] : null;
+    return this.surrounded && this.action === 'idle' && this.crowdedBy > WHIPPING_DISTANCE ? GUN_KATAS : null;
+  }
+
+  // everybody alive on the same floor as him
+  private others(around: Surroundings): Stickman[] {
+    const { y } = this.ragdoll.centre();
+    return around.figures().filter(figure => figure !== this && !figure.dead && Math.abs(figure.ragdoll.centre().y - y) < OTHER_FLOOR);
   }
 
   private closeBehind({ ragdoll }: Stickman): boolean {
@@ -2518,6 +3042,12 @@ export class Stickman {
     return this.ragdoll.facing * (foe.ragdoll.centre().x - this.ragdoll.centre().x);
   }
 
+  // behind a shut door, which is what he hits first
+  private shutOff(figure: Stickman, { doors }: Surroundings): boolean {
+    const { x, y } = this.ragdoll.centre(), far = figure.ragdoll.centre().x;
+    return doors.some(door => !door.open && !door.fallen && (door.x - x) * (door.x - far) < 0 && y > door.y && y < door.y + Door.height);
+  }
+
   // a sword on its way to somebody
   get swinging(): boolean {
     return this.holding?.kind === 'sword' && this.attack?.phase === 'strike' && !this.attack.duel && this.attack.strikes.some(({ weapon, landed, move }) => weapon === 'sword' && !landed && !move.awaits);
@@ -2567,7 +3097,7 @@ export class Stickman {
     if (this.sprung && kind === 'heavyPunch' && this.action === 'air' && this.actionTime < SPRINGING_SECONDS) return [RISING_UPPERCUT];
     if (this.crouching && kind === 'heavyKick' && this.stalked) return [MULE_KICK];
     if (this.crouching) return { ...LOW_KICKS, ...LOW_PUNCHES }[kind];
-    if (kind === 'lightPunch' || kind === 'heavyPunch') return this.action === 'air' ? AIR_PUNCHES[kind] : kind === 'heavyPunch' && this.surrounded ? [BOTH_SIDES] : ATTACKS[kind].moves;
+    if (kind === 'lightPunch' || kind === 'heavyPunch') return this.action === 'air' ? AIR_PUNCHES[kind] : ATTACKS[kind].moves;
     if (this.action !== 'air') return kind === 'heavyKick' && this.stalked ? [BACK_KICK] : ATTACKS[kind].moves;
     const { facing } = this.ragdoll;
     return this.queuedSide === facing || facing * this.ragdoll.velocity().x > WALK_SPEED ? FLYING_KICKS : JUMP_KICKS;
@@ -2618,13 +3148,13 @@ export class Stickman {
   }
 
   // the next blow of a combo at somebody close, or the first of a new one
-  private link({ inSights }: Surroundings): Strike | null {
+  private link(around: Surroundings): Strike | null {
     const [kind] = this.queued;
     if (!kind || this.queued.length > 1 || this.holding || this.crouching || this.action === 'air' || !this.grounded) return null;
-    const figure = inSights(this), done = this.chained(figure);
-    // one fist each is better than turning his back on somebody
-    if (this.surrounded && kind === 'heavyPunch' && done === 0) return null;
-    if (!figure || Math.abs(figure.ragdoll.centre().x - this.ragdoll.centre().x) > (done > 0 ? CHASING_DISTANCE : COMBO_DISTANCE)) return null;
+    const figure = around.inSights(this), done = this.chained(figure);
+    // something for both of them is better than turning his back on one
+    if (this.crowded(kind).length > 0) return null;
+    if (!figure || this.shutOff(figure, around) || Math.abs(figure.ragdoll.centre().x - this.ragdoll.centre().x) > (done > 0 ? CHASING_DISTANCE : COMBO_DISTANCE)) return null;
     const keys = [...(done > 0 ? this.chain!.combo.keys.slice(0, done) : []), kind];
     const goesOn = ({ keys: wanted }: Combo): boolean => keys.every((key, i) => key === wanted[i]);
     const fitting = COMBOS.filter(goesOn);
@@ -2636,8 +3166,8 @@ export class Stickman {
     this.chain = { figure, combo, punches: (done > 0 ? this.chain!.punches : 0) + Number(limbOf(kind) === 'arm'), landed: done, idle: 0 };
     const last = done === combo.keys.length - 1, aim = spread(this.roll(), AIM_SPREAD / 2);
     // the last one is no time to be careless
-    const move = combo.moves[done]!;
-    return { kind, move: done === 0 && this.kneesAt(kind) ? this.pick(KNEES[kind]) : move, weapon: null, landed: false, aim: last ? 0 : aim, tempo: 1 + spread(this.roll(), TEMPO_SPREAD), chain: { combo, step: done, last }, struck: new Set() };
+    const move = combo.moves[done]!, closer = done > 0 ? null : this.kneesAt(kind) ? KNEES[kind] : this.buttsAt(kind, around) ? HEADBUTTS : null;
+    return { kind, move: closer ? this.pick(closer) : move, weapon: null, landed: false, aim: last ? 0 : aim, tempo: 1 + spread(this.roll(), TEMPO_SPREAD), chain: { combo, step: done, last }, struck: new Set() };
   }
 
   // how many blows of a combo he has landed on him so far
@@ -2776,7 +3306,8 @@ export class Stickman {
       const touchedDown = attack.strikes[0]!.move.aloft !== undefined && attack.phase === 'strike' && this.action !== 'air';
       // nobody up there any more
       if (attack.phase === 'strike' && attack.strikes[0]!.move.awaits && !this.diver) attack.time = Math.max(attack.time, phaseSeconds(attack) - LOWERING);
-      if (attack.phase === 'strike' && this.shooting()) this.pullTrigger(attack, around);
+      if (attack.phase === 'strike' && attack.strikes[0]!.move.touches) this.shootBoth(attack, attack.strikes[0]!.move.touches, attack.strikes[0]!.move.halfTurns ?? [], around);
+      else if (attack.phase === 'strike' && this.shooting()) this.pullTrigger(attack, around);
       if (attack.phase === 'strike' && attack.strikes[0]!.move.hurls && this.holding && attack.time >= LET_GO_SECONDS) this.hurl(around);
       if (attack.snapping !== null) attack.snapping += dt;
       const { move, struck } = attack.strikes[0]!, over = move.rapid === true && attack.phase === 'strike' && attack.time >= Math.min(attack.kicks, RAPID_KICKS - this.climbs) * RAPID_SECONDS;
@@ -2818,6 +3349,7 @@ export class Stickman {
         Object.assign(this.attack.strikes[0]!, { move: PUSHED_OFF, chain: null });
       }
       else if (hanging && !link?.chain?.last) this.attack.strikes[0]!.move = this.pick(HANGING_KICKS);
+      else if (!link && !this.attack.foe && this.upright && this.grounded && limbOf(this.attack.kind) === 'leg' && this.nearest > COMBO_DISTANCE && around.ballBy(this)) this.attack.strikes[0]!.move = FLOOR_KICK;
       const ahead = this.action === 'air' && this.queued.length === 1 && this.queued[0] === 'lightKick' && this.climbs < RAPID_KICKS ? around.inSights(this) : null;
       if (ahead && Math.abs(ahead.ragdoll.centre().x - this.ragdoll.centre().x) < CLIMBING_DISTANCE) {
         this.attack.foe = ahead;
@@ -2866,16 +3398,28 @@ export class Stickman {
   }
 
   private shooting(using?: AttackKind): boolean {
-    return this.attack?.strikes.some(({ kind, weapon, move }) => isGun(weapon) && !move.melee && (!using || kind === using)) ?? false;
+    return this.attack?.strikes.some(({ kind, weapon, move }) => isGun(weapon) && !move.melee && !move.touches && (!using || kind === using)) ?? false;
   }
 
   // the bodies that hurt whatever they touch right now, which up close starts with the wind-up
+  // whether what he strikes with is that close to something
+  nears({ kind, weapon, move }: Strike, { x, y }: Point, within: number): boolean {
+    if (weapon && this.holding) {
+      const { body, kind: held } = this.holding, half = ITEMS[held].length / 2, along = Math.max(-half, Math.min(half, body.getLocalPoint(new Vec2(x, y)).x)), at = body.getWorldPoint(new Vec2(along, 0));
+      return (!isGun(held) || move.melee === true) && Math.hypot(at.x - x, at.y - y) < within;
+    }
+    return (limbOf(kind) === 'leg' ? ['nearFoot', 'farFoot', 'nearShin', 'farShin'] as const : ['nearForearm', 'farForearm'] as const).some(bone => {
+      const at = this.ragdoll.end(bone, 'end');
+      return Math.hypot(at.x - x, at.y - y) < within;
+    });
+  }
+
   strikers(): Map<Body, Strike> {
     const hurting = new Map<Body, Strike>();
     if (!this.attack || this.attack.phase === 'recover' || this.attack.duel) return hurting;
     for (const strike of this.attack.strikes) {
       // a shin brushing past on the way up is not one of his climbing kicks
-      if (strike.landed || strike.move.floored !== undefined || strike.move.rapid || strike.move.hurls || strike.move.grabs || strike.move.whirls || strike.move.awaits || (strike.move.spot && this.attack.foe) || (isGun(strike.weapon) && !strike.move.melee)) continue;
+      if (strike.landed || strike.move.touches || strike.move.floored !== undefined || strike.move.rapid || strike.move.hurls || strike.move.grabs || strike.move.whirls || strike.move.awaits || (strike.move.spot && this.attack.foe) || (isGun(strike.weapon) && !strike.move.melee)) continue;
       const bodies = strike.weapon ? [this.holding!.body] : (strike.move.round && limbOf(strike.kind) === 'leg' ? [...STRIKERS.leg, 'farShin', 'farFoot'] as const : STRIKERS[limbOf(strike.kind)]).map(bone => this.ragdoll.bodies[bone]);
       for (const body of bodies) hurting.set(body, strike);
     }
@@ -2916,11 +3460,13 @@ export class Stickman {
     this.advanceTwist(dt);
     const attack = this.attack, move = attack?.duel ? undefined : attack?.strikes[0]!.move;
     if (move?.whirls && attack!.phase === 'strike') this.yaw = 2 * Math.PI * move.whirls * clamp01(attack!.time / phaseSeconds(attack!));
+    else if (move?.yaws && attack!.phase === 'strike') this.yaw = playNumbers(move.yaws, attack!.time / phaseSeconds(attack!)) * Math.PI / 180;
     else if (move?.spins && attack!.phase !== 'recover') {
       const [from, to] = move.spins;
       this.yaw = 2 * Math.PI * (move.turns ?? 1) * clamp01((attack!.time + (attack!.phase === 'strike' ? move.seconds.windUp : 0) - from) / (to - from));
     }
     else if (this.showing?.taunt.looksOut) this.yaw = Math.PI / 2 * clamp01(Math.min(this.showing.time, this.showing.taunt.seconds - this.showing.time) / TURN_SECONDS / 2);
+    else if (this.hold?.climb && 'moments' in this.hold.climb && this.hold.climb.whirl) this.yaw = 2 * Math.PI * ascending(this.hold.climb, this.actionTime / this.hold.tempo).whirled;
     else if (this.rung) this.yaw += clamp(BACK_TURNED - this.yaw, UNWINDING * dt);
     else if (this.turning && !this.turning.round) this.yaw = Math.PI / 2 * clamp01(this.turning.time / TURN_SECONDS);
     else {
@@ -2942,6 +3488,7 @@ export class Stickman {
   // whom the blow of a combo has got to: stretched out, and as high as it was meant to go
   reached(): { strike: Strike; figure: Stickman; limb: Body; at: Point } | null {
     const { attack } = this, strike = attack?.phase === 'strike' ? attack.strikes[0]! : null;
+    if (strike?.move.touches) return this.touching(strike, strike.move.touches);
     if (!attack?.foe || !strike || strike.landed || this.early(strike.move) || strike.move.grabs || attack.duel) return null;
     if (strike.move.floored !== undefined) return this.treads(attack.foe, strike);
     const figure = attack.foe, kicks = limbOf(strike.kind) === 'leg', { spot, rapid, aloft } = strike.move;
@@ -2951,7 +3498,7 @@ export class Stickman {
     // one that goes up past him either hits on the way or not at all
     const lastChance = (kicks || !aloft) && attack.time > phaseSeconds(attack) - LAST_CHANCE_SECONDS;
     const neck = figure.ragdoll.end('torso', 'start').y, high = at.y > neck, { x } = high ? figure.ragdoll.bodies.head.getPosition() : figure.bodyAt(at.y);
-    if (figure.dead || figure.action === 'down' || strike.struck.has(figure) || this.ragdoll.facing * (x - at.x) > (high ? HEAD_SIZE : FIST_SIZE) + (lastChance || flying ? LAST_STRETCH : 0)) return null;
+    if (!figure.level(at) || figure.dead || figure.action === 'down' || strike.struck.has(figure) || this.ragdoll.facing * (x - at.x) > (high ? HEAD_SIZE : FIST_SIZE) + (lastChance || flying ? LAST_STRETCH : 0)) return null;
     const bone = joint ?? (kicks ? 'nearShin' : limb), drawn = this.ragdoll.pose()[bone], goal = this.target[bone];
     const stretched = flying || Math.abs(drawn - goal) < STRETCHED_DEGREES || lastChance;
     const aim = rapid ? this.climbingAt(figure) : spot && figure.kickPoint(spot);
@@ -2959,6 +3506,111 @@ export class Stickman {
     // an uppercut is on its way past
     const rising = high && this.ragdoll.bodies[limb].getLinearVelocity().y > RISING_SPEED;
     return (stretched || rising) && (flying || attack.time > BLOW_SECONDS) ? { strike, figure, limb: this.ragdoll.bodies[limb], at } : null;
+  }
+
+  // somewhere between his feet and the top of his head, give or take, rather than on another floor
+  level({ y }: Point): boolean {
+    return y < this.ragdoll.bodies.head.getPosition().y + HEAD_RADIUS + LAST_STRETCH && y > this.feet().y - LAST_STRETCH;
+  }
+
+  // the next of the two beside him it has got to, or has to get to by now
+  private touching(strike: Strike, touches: Touch[]): ReturnType<Stickman['reached']> {
+    const { touched, time } = this.attack!, progress = time / phaseSeconds(this.attack!);
+    for (const [i, touch] of touches.entries()) {
+      if (touch.with === 'shot' || touched.has(touch) || progress < touch.at - TOUCHING.early) continue;
+      const figure = this.flanks![touch.side];
+      if (figure.dead || figure.action === 'down') {
+        touched.add(touch);
+        continue;
+      }
+      const at = this.endOf(touch, figure), high = at.y > figure.ragdoll.end('torso', 'start').y, { x } = high ? figure.ragdoll.bodies.head.getPosition() : figure.bodyAt(at.y);
+      const away = Math.abs(x - at.x), aim = touch.spot && figure.kickPoint(touch.spot), late = progress > touch.at + TOUCHING.late;
+      const near = away < TOUCHING.near || Math.sign(x - this.ragdoll.centre().x) * (x - at.x) < 0;
+      if (!late && (!near || !figure.level(at) || (aim && Math.abs(aim.y - at.y) > TOUCHING.high))) continue;
+      touched.add(touch);
+      if (touch.hops) {
+        const v = this.ragdoll.velocity(), [back, up] = touch.hops;
+        this.ragdoll.addVelocity(Math.sign(this.ragdoll.centre().x - x) * back - v.x, up - v.y);
+      }
+      strike.struck.delete(figure);
+      const armed = this.holding && (touch.with === 'tip' || (touch.with === 'butt' && isGun(this.holding.kind)));
+      const limb = touch.with === 'tip' || touch.with === 'butt' ? this.holding!.body : this.ragdoll.bodies[touch.with];
+      return { strike: { ...strike, touch, last: !touches.slice(i + 1).some(({ side }) => side === touch.side), weapon: armed ? this.holding!.kind : null }, figure, limb, at };
+    }
+    return null;
+  }
+
+  // turned half round, he is seen the other way than the world has him
+  private seen({ x, y }: Point): Point {
+    const hips = this.ragdoll.end('torso', 'end').x;
+    return Math.cos(this.yaw) < 0 && !this.attack?.strikes[0]?.move.halfTurns ? { x: 2 * hips - x, y } : { x, y };
+  }
+
+  // no room to stretch an arm, so it is the elbow. until he has hit one he is on his way to the middle
+  private elbows({ with: using, holds, spot, side }: Touch): boolean {
+    return (using === 'nearForearm' || using === 'farForearm') && !holds && spot !== 'groin' && (this.attack!.touched.size > 0 ? Math.abs(this.ahead(this.flanks![side])) : this.flanks!.apart) < ELBOWING_DISTANCE[side];
+  }
+
+  private endOf(touch: Touch, figure: Stickman): Point {
+    if (touch.with !== 'tip' && touch.with !== 'butt' && touch.with !== 'shot') return this.seen(this.ragdoll.end(touch.with, this.elbows(touch) ? 'start' : 'end'));
+    const { x, y } = this.holding!.position(), along = this.holding!.direction(), half = ITEMS[this.holding!.kind].length / 2, body = figure.aimPoint('chest').x;
+    const at = (t: number): Point => this.seen({ x: x + along.x * half * t, y: y + along.y * half * t });
+    // anywhere along it will do, but for the blunt end
+    return touch.with === 'butt' ? at(-1) : [-0.6, -0.3, 0, 0.3, 0.6, 1].map(at).reduce((a, b) => Math.abs(b.x - body) < Math.abs(a.x - body) ? b : a);
+  }
+
+  private shootBoth(attack: AttackState, touches: Touch[], halfTurns: number[], around: Surroundings): void {
+    const progress = attack.time / phaseSeconds(attack);
+    if (progress >= (halfTurns[attack.turns] ?? Infinity)) {
+      attack.turns++;
+      this.mirror();
+      this.startBlend(TURN_OUT_SECONDS);
+    }
+    for (const touch of touches) if (touch.with === 'shot' && !attack.touched.has(touch) && progress >= touch.at) {
+      attack.touched.add(touch);
+      const figure = this.flanks![touch.side], spot = touch.spot ?? 'chest';
+      if (figure.dead || figure.action === 'down' || this.holding!.spent) continue;
+      attack.mark = { figure, spot };
+      this.holding!.aimAt(figure.aimPoint(spot));
+      this.shoot(attack, around);
+      attack.mark = null;
+    }
+  }
+
+  // whose head he has hold of, from the moment he gets it until he hits that man for the last time
+  private clutched(): { figure: Stickman; side: Touch['side']; touch: Touch }[] {
+    const { touches, heads } = this.attack?.phase === 'strike' ? this.attack.strikes[0]!.move : {};
+    if (!touches || !heads) return [];
+    return (['front', 'back'] as const).flatMap(side => {
+      const his = touches.filter(touch => touch.side === side), touch = his[0]!, figure = this.flanks![side];
+      return this.attack!.touched.has(touch) && !this.attack!.touched.has(his.at(-1)!) && figure.action !== 'down' && !figure.dead ? [{ figure, side, touch }] : [];
+    });
+  }
+
+  // their heads go where his hands go, and the rest of them comes along
+  private clap(): void {
+    const { heads } = this.attack?.strikes[0]?.move ?? {};
+    if (!heads) return;
+    const progress = this.attack!.time / phaseSeconds(this.attack!), apart = playNumbers(heads.apart, progress), up = this.ragdoll.floor().height + playNumbers(heads.up, progress);
+    for (const { figure, side } of this.clutched()) {
+      const { head, torso } = figure.ragdoll.bodies, { x, y } = head.getPosition(), way = side === 'front' ? this.ragdoll.facing : -this.ragdoll.facing;
+      const wanted = new Vec2(this.ragdoll.centre().x + way * apart - x, up - y).mul(CLUTCHING.gain), speed = wanted.length();
+      if (speed > CLUTCHING.speed) wanted.mul(CLUTCHING.speed / speed);
+      // his shoulders too, or his neck takes all of it
+      for (const body of [head, torso]) body.setLinearVelocity(wanted);
+    }
+  }
+
+  // a hand or a foot on the spot it is meant for, for as long as it takes
+  private atBoth(goal: Pose, touches: Touch[], progress: number, turns: boolean): Pose {
+    return touches.reduce((p, touch) => {
+      const { at, side, with: using, spot } = touch, figure = this.flanks![side], away = Math.cos(this.yaw) < 0;
+      if (!spot || !/Forearm|Foot/.test(using) || this.attack!.touched.has(touch) || Math.abs(progress - at) > TOUCHING.reaches || figure.action === 'down' || (turns && away !== (side === 'back'))) return p;
+      const limb = using.startsWith('near') ? 'near' : 'far', to = this.seen(figure.kickPoint(spot));
+      if (!this.elbows(touch)) return reachFor(p, this.ragdoll, limb, using.endsWith('Foot') ? 'leg' : 'arm', to);
+      const [upper, lower] = this.ragdoll.facing * (to.x - this.ragdoll.centre().x) > 0 ? ELBOW_OUT : ELBOW_BACK;
+      return { ...p, [`${limb}UpperArm`]: upper, [`${limb}Forearm`]: lower };
+    }, this.clutched().filter(({ figure }) => Math.abs(this.ahead(figure)) > CLUTCHING.folded).reduce((p, { figure, touch }) => reachFor(p, this.ragdoll, touch.with.startsWith('near') ? 'near' : 'far', 'arm', figure.kickPoint('head')), goal));
   }
 
   // the punch comes with the other arm
@@ -2975,7 +3627,7 @@ export class Stickman {
   // a blow has landed: the limb stays on that spot as long as it can reach it
   land(strike: Strike, limb: Body, target: Body, at: Point, pins: boolean): void {
     // a blow that goes all the way round isn't over yet, nor are these
-    if (strike.move.round || strike.move.rapid) return;
+    if (strike.move.round || strike.move.rapid || strike.move.touches) return;
     strike.landed = true;
     if (strike.chain && this.chain) {
       if (strike.chain.last) this.chain = null;
@@ -3006,7 +3658,7 @@ export class Stickman {
   }
 
   private goal(): Pose {
-    const goal = this.jolted(this.drawn()), fore = this.holding?.fore();
+    const goal = this.jolted(this.drawn()), fore = !this.patient && !this.scaling && !this.rising?.course.rise.marks.some(({ hands }) => hands) && this.holding?.fore();
     return fore && !this.attack?.duel?.plan.oneHanded ? reachFor(goal, this.ragdoll, 'far', 'arm', fore) : goal;
   }
 
@@ -3051,6 +3703,7 @@ export class Stickman {
   private drawn(): Pose {
     const base = this.watching(this.carry(this.basePose()));
     if (this.turning) return this.crouching ? this.carry(this.turning.round ? base : POSES.lowTurn) : this.carry(this.turning.round ? POSES.turnOut : playDrawings([POSES.turnIn, POSES.turn], this.turning.time / TURN_SECONDS)!);
+    if (this.patient) return this.patching(this.patient);
     if (this.showing) {
       const { taunt: { drawings, seconds, whole }, time } = this.showing, drawing = playDrawings(drawings, time / seconds)!;
       return whole ? drawing : { ...drawing, ...legs(base) };
@@ -3064,7 +3717,8 @@ export class Stickman {
     for (const { kind, move, weapon, aim } of strikes) {
       const drawn = drawingAt(move, phase, progress);
       const drawing = drawn && phase === 'strike' && !weapon ? aimed(drawn, limbOf(kind), aim) : drawn;
-      if (limbOf(kind) === 'leg') goal = drawing ? this.armed(drawing) : base;
+      if (move.touches) goal = !drawing ? base : this.holding && !move.blade ? this.armed(drawing) : drawing;
+      else if (limbOf(kind) === 'leg') goal = drawing ? this.armed(drawing) : base;
       else if (drawing && move.whole) goal = drawing;
       else if (drawing && move.low) goal = mirrored ? swapArms(drawing) : drawing;
       else if (drawing) goal = this.withFists(goal, mirrored ? swapArms(drawing) : drawing, strikes.length > 1);
@@ -3083,6 +3737,8 @@ export class Stickman {
     if (phase === 'strike' && strikes[0]!.move.floored !== undefined && this.attack.foe) goal = this.treadOn(goal, this.attack.foe);
     // a punch on its way up carries on past him
     if (phase === 'strike' && spot && this.attack.foe && !(strikes[0]!.landed && strikes[0]!.move.whole)) goal = reachFor(goal, this.ragdoll, this.farHanded ? 'far' : 'near', limbOf(strikes[0]!.kind), this.attack.foe.kickPoint(spot));
+    const { touches, yaws } = strikes[0]!.move;
+    if (phase === 'strike' && touches) goal = this.atBoth(goal, touches, progress, yaws !== undefined);
     if (phase === 'strike') for (const { kind, contact, move } of strikes) {
       // a leg on its way round goes on through
       if (contact && !move.turns && !(move.spot && this.attack.foe && limbOf(kind) === 'arm')) goal = reachFor(goal, this.ragdoll, contact.side, limbOf(kind), contact.body.getWorldPoint(contact.at));
@@ -3184,8 +3840,13 @@ export class Stickman {
 
   private carry(base: Pose): Pose {
     // the gun stays up between shots
-    if (this.rung) return base;
+    if (this.rung || this.rising || this.scaling) return base;
     if (this.holding?.kind === 'gun' && this.sinceShot < GUN_UP_SECONDS && !this.crouching) return this.oneHanded(withNearArm(base, GUN_UP));
+    if (this.holding?.fore() && this.gait > 0) {
+      // up and down with every step
+      const [upper, lower] = ITEMS[this.holding.kind].carry, swing = Math.sin(this.stridePhase * 4 * Math.PI) * this.gait;
+      return withNearArm(base, [upper + GUN_SWING.upper * swing, lower + GUN_SWING.raised * this.gait + GUN_SWING.lower * swing]);
+    }
     if (this.holding) return withNearArm(base, ITEMS[this.holding.kind].carry);
     if (this.flipped) return withNearArm(base, CATCHING);
     return this.reaching ? reachFor(base, this.ragdoll, 'near', 'arm', this.reaching.high ? this.reaching.item.handle() : this.reaching.item.position()) : base;
@@ -3193,7 +3854,7 @@ export class Stickman {
 
   private basePose(): Pose {
     if (this.action === 'walk') {
-      const stride = this.guarded(mixPoses(walkPose(this.stridePhase), runPose(this.stridePhase), this.gait));
+      const stride = this.guarded(mixPoses(walkPose(this.stridePhase), runPose(this.stridePhase, !!this.holding?.fore()), this.gait));
       return this.lame ? limp(stride, this.lame.side, this.lame.drags) : stride;
     }
     if (this.action === 'hurt') return this.reaction();
@@ -3205,6 +3866,7 @@ export class Stickman {
     if (this.action === 'down') return this.target;
     if (this.action === 'rise') return playDrawings(this.getUp.drawings, this.actionTime / this.getUp.seconds)!;
     if (this.action === 'ladder') return this.onRungs();
+    if (this.rising) return this.risingPose();
     if (this.action === 'hang' || this.action === 'climb') return this.clingingPose();
     if (this.action === 'land') return this.kneels ? KNELT : this.landing;
     if (this.action === 'air' && this.hold) return this.reachingUp();
@@ -3241,7 +3903,7 @@ export class Stickman {
 
   private balance(): void {
     const torso = this.ragdoll.bodies.torso;
-    const [strike] = this.attack?.strikes ?? [], flips = strike?.move.flips === true || (this.captivity !== null && beatOf(this.captivity).up !== undefined) || this.hold?.climb?.round === true;
+    const [strike] = this.attack?.strikes ?? [], flips = strike?.move.flips === true || (this.captivity !== null && beatOf(this.captivity).up !== undefined) || this.scaling || this.hold?.climb?.round === true || this.rising !== null;
     const spin = flips ? this.ragdoll.facing * this.turned : 0;
     const torque = this.ragdoll.leanError(this.target) * BALANCE_STIFFNESS + (spin - torso.getAngularVelocity()) * BALANCE_DAMPING;
     torso.applyTorque(clamp(torque, flips ? FLIPPING_MAX_TORQUE : BALANCE_MAX_TORQUE), true);
@@ -3262,7 +3924,7 @@ export class Stickman {
 
   // running legs only touch down for an instant, so his hips get help following the rise and fall of the drawings
   private lift(): void {
-    const sits = this.attack?.duel ? beatOf(this.attack.duel).sits : this.showing?.taunt.sinks && hipClearance(this.target);
+    const sits = this.attack?.duel ? beatOf(this.attack.duel).sits : (this.showing?.taunt.sinks || (this.patient && this.patient.time > MENDING.takes)) && hipClearance(this.target);
     if (sits) return this.holdHips(sits);
     if (this.footing) {
       this.stayPut(this.footing);
@@ -3307,6 +3969,11 @@ export class Stickman {
   private steer(direction: number): void {
     const airborne = this.action === 'air', duel = this.attack?.duel;
     if (duel) return this.settle(duel.x - this.ragdoll.facing * gapOf(duel));
+    // in between them until he has hit one, so he reaches them both
+    if (this.attack?.strikes[0]!.move.touches && this.flanks && !airborne) {
+      const middle = (this.flanks.front.ragdoll.centre().x + this.flanks.back.ragdoll.centre().x) / 2, off = this.attack.touched.size > 0 ? 0 : middle - this.ragdoll.centre().x;
+      return this.drift(clamp(off * DUEL_GAIN, TOUCHING.slides), 4 * DUEL_GAIN, DUEL_FORCE);
+    }
     if (airborne ? direction === 0 : !this.grounded) return;
     if (this.action === 'skid') return this.drift(0, SKID_GRIP);
     if (this.attack?.phase !== 'recover' && this.attack?.strikes[0]!.move.whirls && !airborne && this.action !== 'slide') return this.drift(this.ragdoll.facing * lungeOf(this.attack));
@@ -3362,6 +4029,16 @@ function heelDrop(p: Pose, side: 'near' | 'far'): number {
 }
 
 // how high the hips sit when this pose stands on its lowest joint
+// how far over the floor the weapon gets on its way
+function highest({ drawings: { windUp, strike }, blade, wrist }: Move, weapon: Item['kind']): number {
+  const up = (degrees: number, length: number): number => -length * Math.cos(degrees * Math.PI / 180), { length, height, grip, angle } = ITEMS[weapon];
+  return Math.max(...[...windUp, ...strike].flatMap((pose, i) => {
+    const hand = LIMB_RADIUS + hipHeight(pose) - up(pose.torso, SKELETON.torso.length) + up(pose.nearUpperArm, SKELETON.nearUpperArm.length) + up(pose.nearForearm, SKELETON.nearForearm.length);
+    const held = pose.nearForearm + (wrist ?? angle) - IN_LINE, along = i < windUp.length ? [held] : blade ?? [held];
+    return [hand, ...along.map(at => hand + up(at, length / 2 + grip) + height / 2)];
+  }));
+}
+
 function hipHeight(p: Pose): number {
   const drop = (['near', 'far'] as const).flatMap(side => {
     const down = (bone: 'Thigh' | 'Shin' | 'Foot'): number => SKELETON[`${side}${bone}`].length * Math.cos(p[`${side}${bone}`] * Math.PI / 180);
@@ -3401,9 +4078,9 @@ function woundedAt(foe: Stickman, y: number): Victim {
   return { foe, wound: foe.ragdoll.bodies.torso.getLocalPoint(new Vec2(x, height)).clone(), x: foe.ragdoll.end('torso', 'end').x };
 }
 
-function nearestWalkPhase(from: Pose): number {
+function nearestPhase(from: Pose, cycle: (phase: number) => Pose): number {
   const phases = Array.from({ length: 40 }, (_, i) => i / 40);
-  const distances = phases.map(phase => legDistance(from, walkPose(phase)));
+  const distances = phases.map(phase => legDistance(from, cycle(phase)));
   return phases[distances.indexOf(Math.min(...distances))]!;
 }
 

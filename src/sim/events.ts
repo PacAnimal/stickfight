@@ -2,15 +2,18 @@ import type { Body } from 'planck';
 import type { AttackKind, Spot } from './attacks.ts';
 import type { ItemKind } from './items.ts';
 import type { Point } from './ragdoll.ts';
-import type { DecorKind, Shed } from './scenery.ts';
+import type { DecorKind, PartKind, Shed } from './scenery.ts';
 import type { BoneName } from './skeleton.ts';
 
-export type Gore = 'pierce' | 'withdraw' | 'heartbeat' | 'crush' | 'bonk' | 'squash' | 'pop' | 'slap' | 'snap' | 'clank' | 'inflate' | 'flick';
+export type Gore = 'pierce' | 'withdraw' | 'heartbeat' | 'crush' | 'slap' | 'snap' | 'clank' | 'inflate' | 'flick';
 export type Material = 'concrete' | 'wood' | 'leather' | 'rubber' | 'steel' | 'brass' | 'glass' | 'flesh';
+// what it sounds like to walk there
+export type Surface = 'floor' | 'carpet' | 'parquet' | 'tiles' | 'grating' | 'street' | 'wet' | 'stairs' | 'rung' | 'crate';
 
 // What just happened, for sounds and effects. Strength is the speed of the impact in m/s.
 export type SimEvent = Point & { strength: number } & (
-  | { kind: 'step' | 'land' | 'impact' | 'thud'; material: Material; spot?: Spot; item?: ItemKind }
+  | { kind: 'step' | 'land'; material: Material; surface?: Surface }
+  | { kind: 'impact' | 'thud'; material: Material; spot?: Spot; item?: ItemKind }
   | { kind: 'jump' | 'skid' | 'cry' | 'rack' }
   // bleed is a spurt, from a stump or, when it sprays that way in m/s, a nose
   | { kind: 'sever'; bone: BoneName; torn?: true }
@@ -22,7 +25,7 @@ export type SimEvent = Point & { strength: number } & (
   // a blade through somebody, and which way the blood goes
   | { kind: 'stab'; direction: number; out: boolean }
   | { kind: 'swing'; attack: AttackKind; weapon: ItemKind | null; round: boolean }
-  | { kind: 'hit'; attack: AttackKind; weapon: ItemKind | null; material: Material; thrown: boolean; combo?: string; spot?: Spot }
+  | { kind: 'hit'; attack: AttackKind; weapon: ItemKind | null; material: Material; thrown: boolean; combo?: string; spot?: Spot; clonks?: true }
   // blade against blade
   | { kind: 'clash' }
   // others are the rest of a load of shot
@@ -32,10 +35,14 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'pickup' | 'drop'; item: ItemKind }
   // a door flat on the floor, off its hinges
   | { kind: 'doorFall'; way: number }
-  // a crate to pieces, from its middle, or a printer
-  | { kind: 'smash'; direction: number; size: number; angle: number; printer?: true }
+  // a crate to pieces, from its middle
+  | { kind: 'smash'; direction: number; size: number; angle: number }
   // something that stood there for show, or a window, from its middle
-  | { kind: 'wreck'; what: DecorKind | 'pane' | 'lamp'; direction: number; width: number; height: number; serial: number }
+  | { kind: 'wreck'; what: DecorKind | PartKind | 'pane'; direction: number; width: number; height: number; serial: number }
+  // bits of it as it is hit, and whether something larger came off
+  | { kind: 'chip'; what: DecorKind | 'crate'; off: boolean; direction: number; width: number; height: number; serial: number }
+  // something catches fire, or has not gone out yet
+  | { kind: 'fire'; what: 'catch' | 'crackle' }
   // what comes out of it as it is hit, from its middle, whether it breaks or not
   | { kind: 'shed'; what: Shed; direction: number; width: number; height: number; serial: number }
   // a lamp comes on, and a printer gets to work
@@ -46,6 +53,10 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'smoke'; drift: Point; blown: boolean }
   // what he gets up to with nobody about
   | { kind: 'idle'; does: 'light' | 'spin' | 'snore' | 'strum' | 'knock' | 'found' }
+  // somebody patching himself up
+  // a ball through it, or off the ring
+  | { kind: 'hoop'; does: 'basket' | 'rim' }
+  | { kind: 'kit'; does: 'open' | 'rummage' | 'done' }
   // out of a punctured extinguisher, and how fast it goes
   | { kind: 'foam'; drift: Point }
   // off his head, at this speed

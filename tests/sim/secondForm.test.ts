@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BACK_KICK, BULLET_LEAN, DIVE_SHOT, FOUND, GUN_KATA, GUN_KATA_LOW, PUSHED_OFF, type Move } from '../../src/sim/attacks.ts';
-import { MANTLES } from '../../src/sim/climbs.ts';
+import { BACK_KICK, BULLET_LEAN, DIVE_SHOT, FOUND, GUN_KATAS, PUSHED_OFF, type Move } from '../../src/sim/attacks.ts';
+import { RISES } from '../../src/sim/rises.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import type { Stretch } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
@@ -59,7 +59,7 @@ it('knows two forms of gun kata, and never has both arms straight out', () => {
       player.wait(1 / 60);
     }
   }
-  expect(seen).toEqual(new Set([GUN_KATA, GUN_KATA_LOW]));
+  expect(seen).toEqual(new Set(GUN_KATAS));
 });
 
 describe('a dive with a pistol', () => {
@@ -115,7 +115,7 @@ it('kicks off the wall he hangs from', () => {
 
 it('goes over a chest-high edge heels first', () => {
   const player = walled(1.05);
-  player.sim.stickman['pickClimb'] = () => MANTLES[2]!;
+  player.sim.stickman['pickRise'] = () => RISES.find(({ name }) => name === 'handspring')!;
   player.play('right 0.3, right+up 0.05, wait 2');
   expect(player.now.centre.y).toBeGreaterThan(1.8);
   expectStanding(player.now);

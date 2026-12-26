@@ -8,13 +8,14 @@ const UNDER_WAY = 6;
 const LOST_SECONDS = 9;
 const ALONE = { away: 9, height: 2 };
 const FADING_SECONDS = 0.4;
+// one that is less to look at than this is not there to be hit
+const CLEAR = 0.6;
 // where it hangs, from him and from the floor: as high as his head, so he can hit it
 const AHEAD = 1.7;
 const HEIGHT = 1.6;
 const SWAY = { width: 0.13, speed: 4.5 };
-// a climb or a drop he is close to, and one that is worth an arrow of its own
-const AT_TURN = 2.2;
-const NEXT_TURN = 7;
+// a climb or a drop this close gets the arrow, or else it points towards it
+const NEXT_TURN = 5;
 const BESIDE_TURN = 0.6;
 // this far from the way on, he is on another floor
 const ASTRAY = 1.2;
@@ -27,30 +28,29 @@ type Way = keyof typeof WAYS;
 export interface Arrow { at: Point; angle: number; opacity: number }
 interface Post { x: number; y: number; way: Way; broken: boolean; opacity: number }
 
-// The glass arrows that say where to go. They hang where they are put up, until he is under way or somebody breaks them.
+// The glass arrow that says where to go, never more than one at a time. It hangs where it is put up, until he is under way or somebody breaks it.
 export class Signpost {
-  private posts: Post[];
+  private post: Post;
   private furthest = 0;
   private deepest = 0;
   private lost = 0;
   private time = 0;
 
   constructor(sim: Simulation) {
-    this.posts = this.guide(sim);
-    for (const post of this.posts) post.opacity = 1;
+    this.post = { ...this.guide(sim), opacity: 1 };
   }
 
-  // the one beside him
   get opacity(): number {
-    return this.posts[0]!.opacity;
+    return this.post.opacity;
   }
 
   get at(): Point {
-    return this.middle(this.posts[0]!);
+    return this.middle(this.post);
   }
 
-  get arrows(): Arrow[] {
-    return this.posts.filter(({ opacity }) => opacity > 0).map(post => ({ at: this.middle(post), angle: WAYS[post.way], opacity: post.opacity }));
+  get arrow(): Arrow | null {
+    const { opacity, way } = this.post;
+    return opacity > 0 ? { at: this.at, angle: WAYS[way], opacity } : null;
   }
 
   update(sim: Simulation, seconds: number): void {
@@ -63,12 +63,12 @@ export class Signpost {
       this.lost = 0;
     }
     this.lost = alone ? this.lost + seconds : 0;
-    const lost = this.lost > LOST_SECONDS, near = Math.abs(x - this.posts[0]!.x) < UNDER_WAY;
-    // new ones, where he is now
-    if (lost && this.arrows.length === 0) this.posts = this.guide(sim);
+    const lost = this.lost > LOST_SECONDS, near = Math.abs(x - this.post.x) < UNDER_WAY;
+    // a new one, where he is now
+    if (lost && this.post.opacity === 0) this.post = this.guide(sim);
     const wanted = near && (this.furthest < UNDER_WAY || lost);
-    for (const post of this.posts) post.opacity = Math.max(0, Math.min(1, post.opacity + (wanted && !post.broken ? 1 : -1) * seconds / FADING_SECONDS));
-    for (const post of this.posts) if (post.opacity > 0) this.feel(sim, post);
+    this.post.opacity = Math.max(0, Math.min(1, this.post.opacity + (wanted && !this.post.broken ? 1 : -1) * seconds / FADING_SECONDS));
+    if (this.post.opacity > CLEAR) this.feel(sim, this.post);
   }
 
   // swaying the way it points
@@ -77,30 +77,28 @@ export class Signpost {
     return { x: x + Math.cos(WAYS[way]) * sway, y: y + Math.sin(WAYS[way]) * sway };
   }
 
-  private guide({ stickman: { ragdoll }, level }: Simulation): Post[] {
+  private guide({ stickman: { ragdoll }, level }: Simulation): Post {
     const { x } = ragdoll.centre(), { height } = ragdoll.floor();
     const post = (at: number, y: number, way: Way): Post => ({ x: at, y: y + HEIGHT, way, broken: false, opacity: 0 });
     // above whichever floor is higher, his own or the one ahead
     const onwards = post(x + AHEAD, Math.max(height, level && Math.abs(level.pathAt(x + AHEAD) - height) < ASTRAY ? level.pathAt(x + AHEAD) : -Infinity), 'right');
-    if (!level) return [onwards];
+    if (!level) return onwards;
     // to the nearest way down, once down is the way
     if (level.complex && x > level.complex.from) {
       const down = level.turns.filter(turn => turn.x > level.complex!.from && Math.abs(turn.y - height) < ASTRAY).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
-      if (!down) return [post(x + AHEAD, height, 'right')];
-      const way = down.x > x ? 1 : -1, there = post(down.x + BESIDE_TURN, down.y, 'down');
-      return Math.abs(down.x - x) < AT_TURN ? [there] : [post(x + way * AHEAD, height, way > 0 ? 'right' : 'left'), there];
+      if (!down) return post(x + AHEAD, height, 'right');
+      const way = down.x > x ? 1 : -1;
+      return Math.abs(down.x - x) < NEXT_TURN ? post(down.x + BESIDE_TURN, down.y, 'down') : post(x + way * AHEAD, height, way > 0 ? 'right' : 'left');
     }
     const off = height - level.pathAt(x);
     // down in a cellar the ladder is the way back, and from a roof everything on the right leads down again
     if (off < -ASTRAY) {
       const ladder = nearestLadder(level, x, height);
-      return ladder === null ? [onwards] : [post(ladder + BESIDE_TURN, height, 'up')];
+      return ladder === null ? onwards : post(ladder + BESIDE_TURN, height, 'up');
     }
-    if (off > ASTRAY) return [onwards];
+    if (off > ASTRAY) return onwards;
     const turn = level.turns.find(({ x: at, y }) => at > x - BESIDE_TURN && at < x + NEXT_TURN && Math.abs(y - height) < ASTRAY * 3);
-    if (!turn) return [onwards];
-    const there = post(turn.x + (turn.go === 'up' ? -BESIDE_TURN : BESIDE_TURN), turn.y, turn.go);
-    return turn.x - x < AT_TURN ? [there] : [onwards, there];
+    return turn ? post(turn.x + (turn.go === 'up' ? -BESIDE_TURN : BESIDE_TURN), turn.y, turn.go) : onwards;
   }
 
   // what he hits with, or a bullet

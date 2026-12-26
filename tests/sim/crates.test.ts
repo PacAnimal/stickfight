@@ -56,6 +56,12 @@ describe('a crate', () => {
   });
 
   describe('big enough to climb', () => {
+    it.each([[2.3, 0], [3.4, 2]])('is only for climbing with room to stand on it, below something at %s m', (under, edges) => {
+      const { sim } = new Playtester({ props: false }), before = sim.ledges.length;
+      sim.build({ platforms: [{ from: 1, to: 4, y: under + 0.24, thickness: 0.24 }], things: [{ kind: 'crate', x: 2.5, y: 0, size: 1 }] });
+      expect(sim.ledges.length - before).toBe(edges);
+    });
+
     const before = (size: number): Playtester => {
       const player = new Playtester({ props: false });
       (player.sim as unknown as { addCargo(x: number, y: number, size: number): void }).addCargo(1 + size / 2, 0, size);

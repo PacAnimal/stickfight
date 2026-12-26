@@ -1,5 +1,7 @@
 import type { Ledge } from './climbs.ts';
 import { DEEPER, SKIPPED, ZONES, type Zone } from './complex.ts';
+import { PIPE_KINDS, PIPES, isWired, type PipeKind, type Run } from './piping.ts';
+import { HEALTH_KIT } from './healthKit.ts';
 import type { ItemKind } from './items.ts';
 import type { Ladder } from './ladders.ts';
 import { ROOMS, type Theme } from './rooms.ts';
@@ -11,16 +13,25 @@ export interface Ground { from: number; to: number; y: number; step?: true }
 // a slab hanging in the air, y is its top
 export interface Platform { from: number; to: number; y: number; thickness: number }
 // loose is a door that comes off its hinges
-export type Thing = { kind: 'crate'; x: number; y: number; size: number } | { kind: 'ball' | 'printer' | 'pane'; x: number; y: number } | { kind: 'door'; x: number; y: number; loose: boolean; height?: number } | { kind: ItemKind; x: number; y: number; lean?: number };
+export type Thing = { kind: 'crate'; x: number; y: number; size: number } | { kind: 'ball' | 'pane'; x: number; y: number } | { kind: 'door'; x: number; y: number; loose: boolean; height?: number } | { kind: ItemKind; x: number; y: number; lean?: number };
 // somebody who turns up once the player is close enough
 export interface Post { x: number; y: number; armed?: ItemKind; runs?: boolean; health: number }
 // low is where it starts, up which way it goes from there
-export interface Stairs { from: number; to: number; low: number; high: number; up: 1 | -1; steps: number }
+// inside, there is a floor under them
+export interface Stairs { from: number; to: number; low: number; high: number; up: 1 | -1; steps: number; inside?: true }
+interface Span { from: number; to: number }
+// Down from one floor of the complex to the next: where it begins and where he ends up, and what it takes up of either floor. a shaft is a ladder through a lot of rock
+export interface Way { kind: 'ladder' | 'shaft' | 'hole' | 'stairs'; x: number; y: number; foot: number; low: number; above: Span; below: Span }
+// one after another, up from the floor below
+export const treads = ({ from, to, low, high, up, steps }: Stairs): { left: number; right: number; low: number; high: number }[] => Array.from({ length: steps }, (_, i) => {
+  const run = (to - from) / steps, left = up > 0 ? from + i * run : to - (i + 1) * run;
+  return { left, right: left + run, low, high: low + (i + 1) * (high - low) / steps };
+});
 // a thin wall, y is where it stands
 export interface Wall { x: number; y: number; top: number }
 // what a room looks like behind him. in a dark one there is only what the lamps show
 export interface Interior { from: number; to: number; y: number; top: number; dark: boolean; style: number; theme: Theme }
-export interface Fitting { kind: DecorKind | 'lamp'; x: number; y: number; dark?: boolean }
+export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y: number; dark?: boolean }
 // a place on the way where it is not just straight ahead
 export interface Turn { x: number; y: number; go: 'up' | 'down' }
 // rock, or the wall at the end of it all. edge is the side of it that shows, if any
@@ -37,6 +48,8 @@ const LANDING = 1.2;
 export const CRATE = 0.5;
 // what there is to climb onto, one hop or a proper climb. always on a floor that leads on without them, since they can be smashed
 const CARGO = { low: 1, high: 1.9 };
+// from his soles to the top of his head, and a little more
+export const STANDING_ROOM = 1.9;
 export const DOORWAY_HEIGHT = 2.1;
 const CEILING = 3;
 export const STOREY = CEILING + SLAB;
@@ -45,8 +58,18 @@ const STEP = { rise: 0.18, run: 0.3 };
 const HIGH_WALL: [least: number, most: number] = [3.5, 5.6];
 // how much room there is round a ladder, and round a door
 const ROUND_LADDER = 0.75;
-const ONE_PER_ROOM: DecorKind[] = ['clock', 'tallClock', 'globe', 'statue', 'fusebox', 'vending', 'warning', 'extinguisher'];
+// under the ceiling, one below the other, with room for a head under the lowest
+const PLUMBING = { most: 6, below: 0.1, apart: 0.05, lowest: 2.42 };
+// how many of them come down from the floor above
+const RISES = 0.55;
+interface Main { kind: PipeKind; from: number; to: number; y: number }
+const ONE_PER_ROOM: DecorKind[] = ['clock', 'tallClock', 'globe', 'statue', 'fusebox', 'vending', 'warning', 'extinguisher', 'printer'];
+// where somebody plays basketball
+const COURTS: Theme[] = ['lounge', 'barracks', 'carpark', 'bare'];
+const COURT_CHANCE = 0.3;
 const BY_LADDER = 0.35, BY_WALL = 0.3;
+// rooms with something for the wounded
+const PATCHED_UP = { above: 0.35, below: 0.6 };
 const INDOORS = 0.9;
 const ELBOW_ROOM = 0.4;
 // walls lower than this are not worth climbing
@@ -55,6 +78,15 @@ const HIGHEST = 9, DEEPEST = -9;
 const GUNS: ItemKind[] = ['gun', 'gun', 'shotgun', 'rifle', 'sword', 'sword'];
 // how far he has to go before it is as hard as it gets, metres
 const TOUGHEST_AT = 260;
+// and how far along that is when the first building stands there
+const OUTDOORS = 0.3;
+// how often a floor of the complex is a high one, and how high
+const HALLS = 0.4;
+const HALL: [number, number] = [5.6, 7.4];
+// high enough to walk under, low enough to jump at
+const OVERHEAD: [number, number] = [2.15, 2.6];
+// what hangs in there: how high up the first one is, and the next from there, how wide they are, and the room above and beside them
+const GALLERY: { first: [number, number]; next: [number, number]; least: number; most: number; head: number; clear: number } = { first: OVERHEAD, next: [2.15, 2.5], least: 1.8, most: 3.8, head: 2.3, clear: 0.7 };
 // ordinary buildings before the gate, how often there is another right next to one, and how often there is a way across
 const BUILDINGS = { least: 8, most: 14 };
 const NEIGHBOUR = 0.55, LINKED = 0.8;
@@ -63,17 +95,23 @@ const FENCE = 4;
 const BEHIND = 30;
 // somebody for every so many metres of room down there
 const CROWD = 4.5, MOST_IN_ROOM = 8;
+// how often there are stairs, a shaft instead of a ladder on the whole floor, and a hole instead of any one ladder
+const BY_STAIRS = 0.35, BY_SHAFT = 0.2, BY_HOLE = 0.45;
+const SHAFT = { half: 0.75, deep: [4, 7.5] as [least: number, most: number] };
+const HOLE = { half: 0.7, deepest: 5.3 };
+// from the top of the stairs to anything else, and what there has to be of the floor besides them
+const TOP_OF_STAIRS = 1.3, BESIDE_STAIRS = 8;
 
 // holes are ladders down from its lowest floor, doors lead to the house next to it
 interface Lot { from: number; to: number; storeys: number; holes: number[]; doors: { x: number; storey: number }[] }
 // The complex, as far as it has been dug. y is the lowest floor there is, with ways down through it to one that is not there yet. left is how many more floors like that
-interface Site { from: number; to: number; y: number; ways: number[]; zones: Zone[]; zone: Zone; slab: number; left: number; depth: number; below: { from: number; to: number; height: number } }
+interface Site { from: number; to: number; y: number; ways: Way[]; zones: Zone[]; zone: Zone; slab: number; left: number; depth: number; stairs: boolean; mains?: Main[]; below: { from: number; to: number; height: number } }
 
-type Part = 'yard' | 'step' | 'cliff' | 'drop' | 'pit' | 'balcony' | 'scaffold' | 'building' | 'stairsUp' | 'stairsDown' | 'ladderUp' | 'ladderDown' | 'cellar';
+type Part = 'yard' | 'step' | 'cliff' | 'drop' | 'pit' | 'terraces' | 'balcony' | 'scaffold' | 'building' | 'stairsUp' | 'stairsDown' | 'ladderUp' | 'ladderDown' | 'cellar';
 // after is how far along the way it turns up for the first time, from 0 to 1
 const PARTS: { part: Part; weight: number; rises?: number; after?: number }[] = [
-  { part: 'yard', weight: 3 }, { part: 'step', weight: 2, rises: 1 }, { part: 'cliff', weight: 3, rises: 1, after: 0.02 }, { part: 'drop', weight: 4, rises: -1 },
-  { part: 'pit', weight: 2, after: 0.05 }, { part: 'balcony', weight: 2, after: 0.06 }, { part: 'scaffold', weight: 2, after: 0.15 }, { part: 'building', weight: 8 }, { part: 'cellar', weight: 3, after: 0.12 },
+  { part: 'yard', weight: 3 }, { part: 'step', weight: 2, rises: 1 }, { part: 'cliff', weight: 3, rises: 1, after: 0.02 }, { part: 'drop', weight: 4, rises: -1 }, { part: 'terraces', weight: 4 },
+  { part: 'pit', weight: 2, after: 0.05 }, { part: 'balcony', weight: 2, after: 0.06 }, { part: 'scaffold', weight: 2, after: 0.15 }, { part: 'building', weight: 8, after: OUTDOORS }, { part: 'cellar', weight: 3, after: 0.38 },
   { part: 'stairsUp', weight: 4, rises: 1, after: 0.04 }, { part: 'stairsDown', weight: 4, rises: -1, after: 0.04 }, { part: 'ladderUp', weight: 2, rises: 1, after: 0.08 }, { part: 'ladderDown', weight: 2, rises: -1, after: 0.08 },
 ];
 
@@ -84,9 +122,14 @@ export class Level {
   readonly walls: Wall[] = [];
   readonly solids: Solid[] = [];
   readonly ladders: Ladder[] = [];
+  readonly flights: Stairs[] = [];
   readonly interiors: Interior[] = [];
   // the way on, wherever it goes up or down
+  // only to look at
+  readonly runs: Run[] = [];
   readonly turns: Turn[] = [];
+  // all of them in the complex
+  readonly ways: Way[] = [];
   // floors over a cellar, which he walks across
   private readonly lids: Platform[] = [];
   private dice: number;
@@ -94,7 +137,7 @@ export class Level {
   private y = 0;
   private last: Part = 'yard';
   private readonly parts: Record<Part, () => void> = {
-    yard: () => this.yard(), step: () => this.step(), cliff: () => this.cliff(), drop: () => this.drop(), pit: () => this.pit(), balcony: () => this.balcony(), scaffold: () => this.scaffold(), building: () => this.building(), cellar: () => this.cellar(),
+    yard: () => this.yard(), step: () => this.step(), cliff: () => this.cliff(), drop: () => this.drop(), pit: () => this.pit(), terraces: () => this.terraces(), balcony: () => this.balcony(), scaffold: () => this.scaffold(), building: () => this.building(), cellar: () => this.cellar(),
     stairsUp: () => this.stairs(1), stairsDown: () => this.stairs(-1), ladderUp: () => this.highWall(1), ladderDown: () => this.highWall(-1),
   };
   private open: Ground = { from: LEVEL_START, to: LEVEL_START, y: 0 };
@@ -165,9 +208,14 @@ export class Level {
     return this.site || this.wanted === 0 ? 1 : Math.min(1, Math.max(0, this.at ?? this.x) / TOUGHEST_AT);
   }
 
-  // from the one at the start to the other when it is as hard as it gets
+  // the same, only from the first building on
+  private get indoors(): number {
+    return Math.max(0, this.toughness - OUTDOORS) / (1 - OUTDOORS);
+  }
+
+  // from the one in the first building to the other when it is as hard as it gets
   private ramp(early: number, late: number): number {
-    return early + (late - early) * this.toughness;
+    return early + (late - early) * this.indoors;
   }
 
   private weighted<T extends { weight: number }>(choices: readonly T[]): T {
@@ -176,7 +224,7 @@ export class Level {
   }
 
   private theme(): Theme {
-    const { toughness } = this;
+    const { indoors: toughness } = this;
     return this.weighted((Object.keys(ROOMS) as Theme[]).filter(theme => toughness >= ROOMS[theme].after && toughness < (ROOMS[theme].until ?? Infinity)).map(theme => ({ theme, weight: ROOMS[theme].weight }))).theme;
   }
 
@@ -230,6 +278,11 @@ export class Level {
     this.stretch.things.push({ kind: 'door', x, y, loose: this.roll() < 0.4, ...(height && { height }) });
   }
 
+  private flight(stairs: Stairs): void {
+    this.flights.push(stairs);
+    this.stretch.stairs.push(stairs);
+  }
+
   private ladder(x: number, from: number, to: number): void {
     this.ladders.push({ x, from, to });
     this.stretch.ladders.push({ x, from, to });
@@ -264,8 +317,8 @@ export class Level {
   }
 
   private post(x: number, y = this.y, weapon?: ItemKind): void {
-    const armed = weapon ?? (this.site ? (this.roll() < 0.4 ? this.oneOf(['gun', 'gun', 'rifle', 'shotgun', 'bat'] as const) : undefined) : this.roll() < 0.12 + 0.16 * this.toughness ? this.oneOf(['gun', 'sword', 'sword', 'bat'] as const) : undefined);
-    this.stretch.posts.push({ ...this.clear(x, y), health: Math.round(45 + 45 * this.toughness + Math.min(40, 3 * (this.site?.depth ?? 0)) + this.between(0, 15)), runs: this.roll() < 0.4, ...(armed && { armed }) });
+    const armed = weapon ?? (this.site ? (this.roll() < 0.3 ? this.oneOf(['gun', 'gun', 'rifle', 'shotgun', 'bat'] as const) : undefined) : this.roll() < 0.12 + 0.16 * this.toughness ? this.oneOf(['gun', 'sword', 'sword', 'bat'] as const) : undefined);
+    this.stretch.posts.push({ ...this.clear(x, y), health: Math.round(38 + 27 * this.toughness + Math.min(35, 2 * (this.site?.depth ?? 0)) + this.between(0, 15)), runs: this.roll() < 0.4, ...(armed && { armed }) });
   }
 
   // one, or two of them later on
@@ -275,23 +328,19 @@ export class Level {
   }
 
   // nobody at all, or the whole platoon
-  private crowd(from: number, to: number, y: number): void {
+  private crowd(from: number, to: number, y: number, spans: Span[]): void {
     const several = Math.min(MOST_IN_ROOM, Math.round((to - from) / CROWD * this.between(0, 2)));
-    for (let i = 0; i < several; i++) this.post(from + (to - from) * (i + 0.5 + this.between(-0.3, 0.3)) / several, y);
+    for (let i = 0; i < several; i++) {
+      const x = this.beside(from + (to - from) * (i + 0.5 + this.between(-0.3, 0.3)) / several, from, to, spans, ELBOW_ROOM);
+      if (x !== null) this.post(x, y);
+    }
   }
 
-  // printers belong indoors
   private litter(from: number, to: number, roofed = false, y = this.y): void {
-    const gun = this.roll() < 0.4 ? this.between(from, to) : null, x = this.between(from, to - 0.6), kind = this.oneOf(['cargo', 'cargo', 'crates', 'crate', 'ball', roofed ? 'crate' : 'cargo', roofed ? 'printer' : 'none', roofed ? 'printer' : 'none'] as const);
+    const gun = this.roll() < 0.4 ? this.between(from, to) : null, x = this.between(from, to - 0.6), kind = this.oneOf(['cargo', 'cargo', 'crates', 'crate', roofed ? 'none' : 'crate', roofed ? 'crate' : 'cargo', 'none', 'none'] as const);
     if (kind === 'crates') for (const [dx, dy] of [[0, 0], [0.55, 0], [0.28, 0.5]] as const) this.crate(x + dx, CRATE, y + dy);
     else if (kind === 'crate') this.crate(x, CRATE, y);
     else if (kind === 'cargo') this.stack(from, to, roofed, y);
-    else if (kind === 'printer') {
-      const at = this.between(from + 0.5, to - 0.5);
-      this.thing('printer', at, y);
-      this.block(at, y, CARGO.low);
-    }
-    else if (kind !== 'none') this.thing(kind, x, y);
     if (gun !== null) this.thing(this.oneOf(GUNS), gun, y);
   }
 
@@ -335,6 +384,24 @@ export class Level {
     this.floor(4);
   }
 
+  // slabs to climb about on, none of them further up than a jump and a pull. the way on is under them
+  private terraces(): void {
+    const { from } = this.floor(this.between(11, 14)), last = from + this.between(8.5, 10);
+    let left = from + this.between(2, 3), up = this.between(...OVERHEAD);
+    for (let i = this.toughness < 0.1 ? 2 : 3; i > 0 && left < last - 2; i--) {
+      const right = Math.min(last, left + this.between(2.2, 3.6)), y = this.y + up;
+      this.slab(left, right, y);
+      const luck = this.roll();
+      if (luck < 0.4) this.post((left + right) / 2, y);
+      else if (luck < 0.65) this.thing(this.oneOf(GUNS), (left + right) / 2, y);
+      // over the end of the last one on the way up, clear of it on the way down
+      const down = up > 3;
+      left = right + (down ? this.between(0.3, 1) : -this.between(0.3, 0.9));
+      up = down ? this.between(...OVERHEAD) : up + this.between(1.6, 2.2);
+    }
+    this.guards(from + 4, last);
+  }
+
   // somebody up there, and somebody below
   private balcony(): void {
     const { from, to } = this.floor(this.between(10, 13)), left = from + this.between(2.5, 4), right = left + this.between(3.5, 5), y = this.y + this.between(2.4, 2.8);
@@ -367,7 +434,7 @@ export class Level {
         this.floor(STEP.run, { step: true });
       }
       this.y = end;
-      this.stretch.stairs.push({ from, to: this.x, low: Math.min(y, end), high: Math.max(y, end), up, steps });
+      this.flight({ from, to: this.x, low: Math.min(y, end), high: Math.max(y, end), up, steps });
       const { from: left, to } = this.floor(this.between(2.6, 5));
       if (this.roll() < 0.75) this.post(this.between(left + 0.6, to - 0.6), this.y, this.roll() < 0.6 ? 'sword' : undefined);
     }
@@ -392,7 +459,7 @@ export class Level {
     const { from, to } = this.floor(this.between(7, 12), { covered: true }), ladder = this.between(from + 1.2, to - 1.2);
     this.lids.push(this.slab(from - 0.05, to + 0.05, y, false));
     this.ladder(ladder, this.y, y);
-    this.furnish(from, to, this.y, [ladder], this.theme(), this.roll() < 0.8);
+    this.furnish(from, to, this.y, [spot(ladder)], this.theme(), this.roll() < 0.8);
     this.thing(this.oneOf(GUNS), ladder < (from + to) / 2 ? to - 1.1 : from + 1.1);
     this.y = y;
     this.floor(3, { covered: true });
@@ -402,7 +469,7 @@ export class Level {
   // Later on they are higher, darker and fuller. Up to three in a row, often with a way across from one to the next above the street or under it.
   private building(): void {
     this.floor(3);
-    const { toughness, y } = this, lots: Lot[] = [];
+    const { indoors: toughness, y } = this, lots: Lot[] = [];
     let at = this.x;
     for (let more = true; more;) {
       const storeys = this.oneOf(toughness < 0.15 ? [1] : toughness < 0.3 ? [1, 2, 2] : toughness < 0.6 ? [1, 2, 2, 3] : [2, 3, 3]), width = this.between(storeys > 1 ? 11 : 9, 18);
@@ -429,7 +496,7 @@ export class Level {
     this.floor(end - start, { covered: true });
     this.lids.push(this.slab(start - 0.05, end + 0.05, y, false));
     for (const x of ladders) this.ladder(x, this.y, y);
-    this.furnish(start, end, this.y, ladders, 'tunnel', this.roll() < this.ramp(0, 0.7));
+    this.furnish(start, end, this.y, ladders.map(spot), 'tunnel', this.roll() < this.ramp(0, 0.7));
     this.y = y;
     left.holes.push(ladders[0]!);
     right.holes.push(ladders[1]!);
@@ -445,8 +512,8 @@ export class Level {
   }
 
   // as near to there as it can be with that much room to everything else
-  private beside(x: number, from: number, to: number, others: number[], room: number): number | null {
-    for (let off = 0; off < to - from; off += 0.1) for (const at of [x - off, x + off]) if (at >= from && at <= to && others.every(other => Math.abs(other - at) >= room)) return at;
+  private beside(x: number, from: number, to: number, others: Span[], room: number): number | null {
+    for (let off = 0; off < to - from; off += 0.1) for (const at of [x - off, x + off]) if (at >= from && at <= to && others.every(other => at <= other.from - room || at >= other.to + room)) return at;
     return null;
   }
 
@@ -458,8 +525,8 @@ export class Level {
       const y = ground + storey * STOREY, top = storey === storeys - 1, pick = (): Theme => themes ? this.oneOf(themes) : this.theme(), theme = pick();
       const inner = to - from > 14 ? [this.between(0.28, 0.4), this.between(0.62, 0.74)] : to - from > 9.5 ? [this.between(0.4, 0.6)] : [];
       // nobody opens a door onto a ladder
-      const doors = inner.map(share => this.beside(from + share * (to - from), from + 2, to - 2, below, ROUND_LADDER)).filter(x => x !== null), bounds = [from, ...doors, to];
-      const wanted = !top || !(first || last) || this.roll() < 0.5, ladder = wanted ? this.beside(this.between(from + INDOORS, to - INDOORS), from + INDOORS, to - INDOORS, [...below.flatMap(x => [x - ROUND_LADDER, x, x + ROUND_LADDER]), ...doors], INDOORS) : null;
+      const doors = inner.map(share => this.beside(from + share * (to - from), from + 2, to - 2, below.map(spot), ROUND_LADDER)).filter(x => x !== null), bounds = [from, ...doors, to];
+      const wanted = !top || !(first || last) || this.roll() < 0.5, ladder = wanted ? this.beside(this.between(from + INDOORS, to - INDOORS), from + INDOORS, to - INDOORS, [...below.flatMap(x => [x - ROUND_LADDER, x, x + ROUND_LADDER]), ...doors].map(spot), INDOORS) : null;
       for (const x of doors) this.door(x, y);
       for (const x of [from, to]) {
         if (storey === 0 || links.some(link => link.x === x && link.storey === storey)) this.door(x, y);
@@ -468,7 +535,7 @@ export class Level {
       }
       for (const [i, right] of bounds.slice(1).entries()) {
         const here = this.roll() < 0.35 ? pick() : theme;
-        this.furnish(bounds[i]!, right, y, [...below, ...(ladder === null ? [] : [ladder])], here, this.roll() < ROOMS[here].dark * Math.min(1, this.ramp(-0.2, 2.6)));
+        this.furnish(bounds[i]!, right, y, [...below, ...(ladder === null ? [] : [ladder])].map(spot), here, this.roll() < ROOMS[here].dark * Math.min(1, this.ramp(-0.2, 2.6)));
       }
       const linked = (x: number): boolean => links.some(link => link.x === x && link.storey === storey);
       this.slab(from - (top ? 0.3 : 0.05), to + (top ? 0.3 : 0.05), y + STOREY, top, { left: !linked(from), right: !linked(to) });
@@ -502,59 +569,139 @@ export class Level {
     this.stretch.grounds.push(this.open);
     const right = left + this.between(42, 56), house = { from: left + this.between(3, 8), to: 0 };
     house.to = house.from + this.between(14, 19);
-    const hatch = this.between(house.to + 4, right - 4), hole = this.between(house.from + 2.5, house.to - 2.5), ways = this.roll() < 0.6 ? [hole, hatch] : [this.oneOf([hole, hatch])];
+    const hatch = this.between(house.to + 4, right - 4), hole = this.between(house.from + 2.5, house.to - 2.5), ways = (this.roll() < 0.6 ? [hole, hatch] : [this.oneOf([hole, hatch])]).map(x => way('ladder', x));
     this.site = { from: left, to: right, y, ways, zones: ZONES.filter((_, i) => i === 0 || this.roll() > SKIPPED), slab: ZONES[0]!.slab, depth: 0, ...this.nextFloor(ways, left, right, ZONES[0]!) };
     this.open = { from: left, to: right, y };
     this.x = right;
-    this.raise({ ...house, storeys: this.oneOf([1, 2, 2]), holes: ways.filter(x => x < house.to), doors: [] }, y, true, true, ['barracks', 'barracks', 'bunker']);
+    this.raise({ ...house, storeys: this.oneOf([1, 2, 2]), holes: ways.map(({ x }) => x).filter(x => x < house.to), doors: [] }, y, true, true, ['barracks', 'barracks', 'bunker']);
     this.guards(house.to + 2, right - 2);
     this.guards(house.to + 2, right - 2);
     this.lay(this.site, left, right);
     this.stretch.solids.push({ from: right, to: right + BEHIND, low: y, high: y + START_WALL, edge: right });
   }
 
+  // Something to climb up on in a high room, one above the other from the walls and between them, clear of every way down.
+  private galleries(from: number, to: number, y: number, height: number, spans: Span[]): void {
+    const free = [...spans, spot(to)].sort((a, b) => a.from - b.from).reduce<{ at: number; gaps: Span[] }>(({ at, gaps }, span) => ({ at: Math.max(at, span.to), gaps: span.from - at > GALLERY.least + 2 * GALLERY.clear ? [...gaps, { from: at, to: span.from }] : gaps }), { at: from, gaps: [] }).gaps;
+    for (const gap of free) {
+      let up = this.between(...GALLERY.first), side = this.oneOf([-1, 1]);
+      const first = gap.from + GALLERY.clear, last = gap.to - GALLERY.clear;
+      for (; up < height - GALLERY.head; up += this.between(...GALLERY.next), side = -side) {
+        const wide = Math.min(last - first, this.between(GALLERY.least, GALLERY.most)), left = side < 0 ? first : last - wide;
+        this.slab(left, left + wide, y + up);
+        this.clearUnder(left, left + wide, y, y + up - SLAB);
+        const middle = left + wide / 2;
+        if (this.roll() < 0.45) this.post(middle, y + up);
+        else if (this.roll() < 0.6) this.thing(this.oneOf(GUNS), middle, y + up);
+      }
+    }
+  }
+
+  // no crate that somebody could climb, but not stand on. whatever was on it goes to the floor
+  private clearUnder(from: number, to: number, y: number, high: number): void {
+    const tight = this.cargo.filter(crate => crate.y === y && crate.to > from && crate.from < to && high - crate.top < STANDING_ROOM);
+    if (tight.length === 0) return;
+    const under = (x: number): boolean => tight.some(crate => x > crate.from - ELBOW_ROOM && x < crate.to + ELBOW_ROOM), lowered = <T extends { x: number; y: number }>(one: T): T => (one.y > y && one.y < high && under(one.x) ? { ...one, y } : one);
+    this.cargo = this.cargo.filter(crate => !tight.includes(crate));
+    this.stretch.things = this.stretch.things.filter(thing => !(thing.kind === 'crate' && thing.size > CRATE && thing.y === y && under(thing.x))).map(lowered);
+    this.stretch.posts = this.stretch.posts.map(lowered);
+  }
+
   // where the floor below goes, so that every way down ends in it
-  private nextFloor(ways: number[], left: number, right: number, zone: Zone): Pick<Site, 'below' | 'zone' | 'left'> {
-    const least = Math.max(20, Math.max(...ways) - Math.min(...ways) + 5), width = Math.min(right - left - 2, least + this.between(0, 18));
-    const from = this.between(Math.max(left + 1, Math.max(...ways) + 2 - width), Math.min(right - 1 - width, Math.min(...ways) - 2));
-    return { below: { from, to: from + width, height: this.between(...zone.height) }, zone, left: Math.round(this.between(...zone.floors)) };
+  private nextFloor(all: Way[], left: number, right: number, zone: Zone): Pick<Site, 'below' | 'zone' | 'left' | 'stairs'> {
+    const ways = all.map(({ x }) => x), least = Math.max(20, Math.max(...ways) - Math.min(...ways) + 5), stairs = this.roll() < BY_STAIRS, width = Math.min(right - left - 2, least + this.between(0, stairs ? 5 : 18));
+    const furthest = [Math.max(left + 1, Math.max(...ways) + 2 - width), Math.min(right - 1 - width, Math.min(...ways) - 2)] as const;
+    // stairs go down at one end of it, and need all the room beyond
+    const from = stairs ? this.oneOf(furthest) : this.between(...furthest);
+    return { below: { from, to: from + width, height: this.tall(zone) }, zone, stairs, left: Math.round(this.between(...zone.floors)) };
   }
 
   // the floor he walks on, with what is under it hanging below, and the ways down through it
   private lay({ from: left, to: right, y, ways, below, slab: thickness }: Site, from: number, to: number): void {
-    const slab = { from: Math.min(from, below.from - 0.05), to: Math.max(to, below.to + 0.05), y, thickness };
-    this.platforms.push(slab);
-    this.stretch.platforms.push(slab);
+    const slab = { from: Math.min(from, below.from - 0.05), to: Math.max(to, below.to + 0.05) }, low = y - thickness - below.height;
+    const gaps = ways.filter(({ kind }) => kind !== 'ladder').map(({ above }) => above).sort((a, b) => a.from - b.from);
+    const lay = (part: Platform): void => {
+      this.platforms.push(part);
+      this.stretch.platforms.push(part);
+    };
+    for (const [i, end] of [...gaps, { from: slab.to }].entries()) lay({ from: gaps[i - 1]?.to ?? slab.from, to: end.from, y, thickness });
+    for (const gap of gaps) this.room({ ...gap, y: y - thickness, top: y, dark: false, style: Math.floor(gap.from * 7) % 997, theme: 'shaft' });
     // no higher than the floor, or he would trip over it
     this.stretch.solids.push({ from: left - 1, to: slab.from, low: y - thickness, high: y }, { from: slab.to, to: right + BEHIND, low: y - thickness, high: y });
-    for (const x of ways) {
-      this.ladder(x, y - thickness - below.height, y);
+    for (const one of ways) {
+      const { kind, x, above } = one;
+      if (kind === 'ladder' || kind === 'shaft') this.ladder(x, low, y);
+      // a lid to stand on at the top
+      if (kind === 'shaft') lay({ ...above, y, thickness: THIN });
+      if (kind === 'hole') this.stretch.ledges.push({ x: above.from, y, side: -1, wall: false }, { x: above.to, y, side: 1, wall: false });
+      if (kind === 'stairs') this.flight({ ...above, low, high: y, up: x > above.from ? 1 : -1, steps: stepsDown(y - low), inside: true });
       this.turns.push({ x, y, go: 'down' });
+      this.ways.push({ ...one, y, low });
     }
+  }
+
+  // At the end of the floor, with the next one beginning under the top of them. Nothing else leads down from there.
+  private stairwell({ from: left, to: right, below: { from, to } }: Site, taken: Span[], drop: number): { way: Way; from: number; to: number } | null {
+    const long = stepsDown(drop) * STEP.run, least = long + BESIDE_STAIRS;
+    for (const side of this.roll() < 0.5 ? [1, -1] : [-1, 1]) {
+      const above = side > 0 ? { from: to - long, to } : { from, to: from + long }, x = side > 0 ? above.from : above.to, foot = side > 0 ? above.to : above.from;
+      if (to - from - long < 4 || taken.some(span => span.from < above.to + TOP_OF_STAIRS && span.to > above.from - TOP_OF_STAIRS)) continue;
+      const room = side > 0 ? right - 1 - above.from : above.to - left - 1, width = this.between(least, Math.min(room, least + 18)), floor = side > 0 ? { from: above.from, to: above.from + width } : { from: above.to - width, to: above.to };
+      if (room >= least) return { way: { kind: 'stairs', x, foot: foot + side * 0.6, y: 0, low: 0, above, below: { from: Math.min(above.from, foot + side), to: Math.max(above.to, foot + side) } }, ...floor };
+    }
+    return null;
+  }
+
+  // now and then a hall that goes up through what would have been two floors
+  private tall(zone: Zone): number {
+    return this.roll() < HALLS ? this.between(...HALL) : this.between(...zone.height);
   }
 
   // one more floor of the complex, under the last one
   private dig(site: Site): void {
-    const { from: left, to: right, ways: entries, below: { from, to, height }, zone } = site, top = site.y - site.slab, y = top - height;
+    const { from: left, to: right, ways: landings, below: { from, to, height }, zone } = site, top = site.y - site.slab, y = top - height;
     site.depth++;
     for (const [a, b, edge] of [[left - 1, from, from], [to, right + BEHIND, to]] as const) this.stretch.solids.push({ from: a, to: b, low: y, high: top, edge });
-    const inner: number[] = [];
-    for (let x = from + this.between(...zone.rooms); x < to - 5; x += this.between(...zone.rooms)) {
-      const door = this.beside(x, from + 3, to - 3, entries, INDOORS);
-      if (door !== null && door - (inner.at(-1) ?? from) > 3) inner.push(door);
-    }
-    const away = [...entries.flatMap(x => [x - 1, x, x + 1]), ...inner], ways: number[] = [];
-    for (let i = this.roll() < 0.6 ? 2 : 1; i > 0; i--) {
+    const last = --site.left <= 0, zones = last ? site.zones.slice(1) : site.zones, next = !last ? zone : zones[0] ?? this.oneOf(DEEPER), deep = this.roll() < BY_SHAFT, slab = deep ? this.between(...SHAFT.deep) : next.slab, tall = site.stairs ? this.between(...next.height) : this.tall(next);
+    const entries = landings.map(({ below }) => below), stairs = !deep && site.stairs ? this.stairwell(site, entries, slab + tall) : null, ways = stairs ? [stairs.way] : [];
+    for (let i = stairs ? 0 : this.roll() < 0.6 ? 2 : 1; i > 0; i--) {
       // rather at the other end than next to where he came down
-      const x = [0, 1, 2].map(() => this.between(from + 1.5, to - 1.5)).sort((a, b) => nearest(b, [...entries, ...ways]) - nearest(a, [...entries, ...ways]))[0]!, way = this.beside(x, from + 1.5, to - 1.5, [...away, ...ways.flatMap(other => [other - 3, other, other + 3])], INDOORS);
-      if (way !== null) ways.push(way);
+      const others = [...landings.map(({ foot }) => foot), ...ways.map(({ x }) => x)], kind = deep ? 'shaft' : slab + tall < HOLE.deepest && this.roll() < BY_HOLE ? 'hole' : 'ladder', half = kind === 'hole' ? HOLE.half : 0;
+      const x = [0, 1, 2].map(() => this.between(from + 1.5, to - 1.5)).sort((a, b) => nearest(b, others) - nearest(a, others))[0]!, there = this.beside(x, from + 1.5 + half, to - 1.5 - half, [...entries.map(({ from: a, to: b }) => ({ from: a - 1, to: b + 1 })), ...ways.map(({ above }) => ({ from: above.from - 3, to: above.to + 3 }))], INDOORS + half);
+      if (there !== null) ways.push(way(kind, there));
+    }
+    const spans = [...entries, ...ways.map(({ above }) => above)], inner: number[] = [];
+    for (let x = from + this.between(...zone.rooms); x < to - 5; x += this.between(...zone.rooms)) {
+      const door = this.beside(x, from + 3, to - 3, spans, INDOORS);
+      if (door !== null && door - (inner.at(-1) ?? from) > 3) inner.push(door);
     }
     for (const x of inner) this.door(x, y, height);
     const bounds = [from, ...inner, to], theme = this.oneOf(zone.themes);
-    for (const [i, end] of bounds.slice(1).entries()) this.furnish(bounds[i]!, end, y, [...entries, ...ways], this.roll() < 0.4 ? this.oneOf(zone.themes) : theme, this.roll() < zone.dark, height);
-    const last = --site.left <= 0, zones = last ? site.zones.slice(1) : site.zones, next = !last ? zone : zones[0] ?? this.oneOf(DEEPER), { below, left: floors } = this.nextFloor(ways, left, right, next);
-    Object.assign(site, { y, ways, zones, below, zone: next, slab: next.slab, left: last ? floors : site.left });
+    for (const [i, end] of bounds.slice(1).entries()) this.furnish(bounds[i]!, end, y, spans, this.roll() < 0.4 ? this.oneOf(zone.themes) : theme, this.roll() < zone.dark, height);
+    if (height > HALL[0]) for (const [i, end] of bounds.slice(1).entries()) this.galleries(bounds[i]!, end, y, height, spans.filter(span => span.to > bounds[i]! && span.from < end));
+    site.mains = this.plumb(from, to, y, height, spans, site.mains);
+    const { below, left: floors, stairs: planned } = this.nextFloor(ways, left, right, next);
+    Object.assign(site, { y, ways, zones, below: { ...below, ...(stairs && { from: stairs.from, to: stairs.to }), height: tall }, zone: next, slab, stairs: planned, left: last ? floors : site.left });
     this.lay(site, from - 0.05, to + 0.05);
+  }
+
+  // Pipes and cables all along the ceiling. some turn up through it, and go on to one of those on the floor above.
+  private plumb(from: number, to: number, y: number, height: number, spans: Span[], above: Main[] = []): Main[] {
+    const mains: Main[] = [], risers: number[] = spans.flatMap(span => [span.from, (span.from + span.to) / 2, span.to]);
+    for (let i = 0, high = y + height - PLUMBING.below; i < PLUMBING.most; i++) {
+      const upper = this.roll() < RISES && above.length > 0 ? this.oneOf(above) : null, kind = upper && this.roll() < 0.6 ? upper.kind : this.oneOf(PIPE_KINDS), { radius } = PIPES[kind], lane = high - radius;
+      if (lane - radius < y + PLUMBING.lowest) break;
+      high = lane - radius - PLUMBING.apart;
+      const least = Math.max(from, upper?.from ?? Infinity) + 0.6, most = Math.min(to, upper?.to ?? -Infinity) - 0.6, x = upper && most > least ? this.beside(this.between(least, most), least, most, risers.map(spot), 0.45) : null, right = this.roll() < 0.5;
+      const main: Main = { kind, from: x !== null && !right ? x : from, to: x !== null && right ? x : to, y: lane };
+      mains.push(main);
+      if (x === null || !upper) this.runs.push({ kind, points: [{ x: from, y: lane }, { x: to, y: lane }] });
+      else {
+        risers.push(x);
+        this.runs.push({ kind, points: [{ x: right ? from : to, y: lane }, { x, y: lane }, { x, y: upper.y }] });
+      }
+    }
+    return mains;
   }
 
   private wall(x: number, y: number): void {
@@ -563,25 +710,40 @@ export class Level {
     this.stretch.walls.push(wall);
   }
 
-  // lamps, things against the wall and on it, something in the way, and somebody who works there
-  private furnish(from: number, to: number, y: number, ladders: number[], theme: Theme, dark: boolean, height = CEILING): void {
-    const interior = { from, to, y, top: y + height, dark, style: Math.floor(this.roll() * 997), theme }, lamps = Math.max(1, Math.round((to - from) / 3.4)), { fittings } = this.stretch;
+  private room(interior: Interior): void {
     this.interiors.push(interior);
     this.stretch.interiors.push(interior);
+  }
+
+  // lamps, things against the wall and on it, something in the way, and somebody who works there
+  private furnish(from: number, to: number, y: number, spans: Span[], theme: Theme, dark: boolean, height = CEILING): void {
+    const interior = { from, to, y, top: y + height, dark, style: Math.floor(this.roll() * 997), theme }, lamps = Math.max(1, Math.round((to - from) / 3.4)), { fittings } = this.stretch;
+    this.room(interior);
     for (let i = 0; i < lamps; i++) fittings.push({ kind: 'lamp', x: from + (i + 0.5) * (to - from) / lamps, y: y + height, dark });
-    this.decorate(from, to, y, ladders, theme);
-    const walls = [from, ...ladders.filter(x => x > from && x < to), to].sort((a, b) => a - b), [left, right] = walls.slice(1).map((end, i) => [walls[i]! + INDOORS, end - INDOORS] as const).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0]!;
+    const ball = this.decorate(from, to, y, spans, theme, height);
+    if (ROOMS[theme].piped && !this.site) this.plumb(from, to, y, height, spans);
+    const walls = [spot(from), ...spans.filter(span => span.to > from && span.from < to), spot(to)].sort((a, b) => a.from - b.from), [left, right] = walls.slice(1).map((next, i) => [walls[i]!.to + INDOORS, next.from - INDOORS] as const).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0]!;
     if (right - left > 2.2 && this.roll() < 0.7) this.litter(left, right, true, y);
+    if (ball !== null) this.thing('ball', ball, y);
     // somebody plays baseball
     const bat = this.clear(this.between(left, Math.max(left, right)), y);
     if (bat.y === y && right - left > 1 && this.roll() < 0.45) this.stretch.things.push({ kind: 'bat', ...bat, lean: this.oneOf([-13, -9, 9, 13]) });
-    if (this.site && this.site.depth > 0) this.crowd(from + INDOORS, to - INDOORS, y);
+    if (this.site && this.site.depth > 0) this.crowd(from + INDOORS, to - INDOORS, y, spans);
     else if (right > left && this.roll() < 0.8) this.guards(left, right, y);
   }
 
-  // what stands along the wall, closer together the further he gets, and what hangs above it
-  private decorate(from: number, to: number, y: number, ladders: number[], theme: Theme): void {
-    const { stands, hangs, rows } = ROOMS[theme], taken = ladders.map(x => ({ from: x - BY_LADDER, to: x + BY_LADDER, high: CEILING })), had = new Set<DecorKind>();
+  // on whatever is free of the wall
+  private hangKit(from: number, to: number, y: number, taken: { from: number; to: number }[]): void {
+    const half = HEALTH_KIT.width / 2 + 0.06;
+    for (let tries = 0; tries < 6; tries++) {
+      const x = this.between(from, to);
+      if (taken.every(other => x + half < other.from || x - half > other.to)) return void this.stretch.fittings.push({ kind: 'healthKit', x, y });
+    }
+  }
+
+  // what stands along the wall, closer together the further he gets, and what hangs above it. where the ball lies, if there is one
+  private decorate(from: number, to: number, y: number, spans: Span[], theme: Theme, height: number): number | null {
+    const { stands, hangs, rows, repeats } = ROOMS[theme], taken = spans.map(span => ({ from: span.from - BY_LADDER, to: span.to + BY_LADDER, high: CEILING })), had = new Set<DecorKind>();
     const put = (kind: DecorKind, x: number): boolean => {
       const { width, height, hangs: low = 0 } = DECOR[kind], left = x - width / 2, right = x + width / 2;
       if (left < from + BY_WALL || right > to - BY_WALL || taken.some(other => right > other.from && left < other.to && other.high > low)) return false;
@@ -592,21 +754,46 @@ export class Level {
     };
     // never the same twice in a row
     const pick = (kinds: DecorKind[]): DecorKind | null => {
-      const left = kinds.filter(kind => kind !== last && !(had.has(kind) && ONE_PER_ROOM.includes(kind)));
+      const left = kinds.filter(kind => (repeats || kind !== last) && !(had.has(kind) && ONE_PER_ROOM.includes(kind)));
       return last = left.length > 0 ? this.oneOf(left) : null;
     };
     let last: DecorKind | null = null;
+    let ball: number | null = null;
+    if (COURTS.includes(theme) && to - from > 5 && height >= CEILING && this.roll() < COURT_CHANCE) {
+      const x = this.between(from + 1.5, to - 1.5);
+      if (put('hoop', x)) {
+        // right under it, if it would fall through the floor anywhere else
+        const lies = Math.max(from + 0.6, Math.min(to - 0.6, x + this.oneOf([-1, 1]) * this.between(1, 2.5)));
+        ball = spans.some(span => lies > span.from - 0.3 && lies < span.to + 0.3) ? x : lies;
+      }
+    }
+    // whatever else there is room for, that is what it is
+    for (let tries = 0; repeats && tries < 8 && !put(stands[0]!, this.between(from + 1, to - 1)); tries++);
     for (let x = from + this.between(BY_WALL, 0.8); x < to - 0.5;) {
       const kind = rows && this.roll() < 0.8 ? rows : pick(stands), width = kind ? DECOR[kind].width : 0;
-      if (kind && put(kind, x + width / 2)) x += width + (kind === rows ? 0.03 : this.between(this.ramp(1.6, 0.08), this.ramp(3, 0.5)));
+      const stood = kind !== null && put(kind, x + width / 2);
+      if (stood && kind === 'sink') put('mirror', x + width / 2);
+      if (stood) x += width + (kind === rows ? 0.03 : repeats ? this.between(0.06, 0.4) : this.between(this.ramp(1.6, 0.08), this.ramp(3, 0.5)));
       else x += 0.25;
     }
     for (let x = from + this.between(0.5, 1.1); x < to - 0.4; x += this.between(this.ramp(2.2, 0.4), this.ramp(3.4, 0.9))) {
       const kind = pick(hangs);
       if (kind) put(kind, x);
     }
+    // whatever has wires in it gets them from the ceiling
+    for (const { kind, x, y: floor } of this.stretch.fittings) if ((kind === 'fusebox' || kind === 'junction') && floor === y && x > from && x < to) this.runs.push({ kind: this.oneOf(CABLES), points: [{ x, y: y + DECOR[kind].hangs! + DECOR[kind].height }, { x, y: y + height }] });
+    if (this.roll() < (this.site ? PATCHED_UP.below : PATCHED_UP.above)) this.hangKit(from + BY_WALL + 0.2, to - BY_WALL - 0.2, y, taken.filter(({ high }) => high > HEALTH_KIT.low));
+    return ball;
   }
 }
 
+const CABLES = PIPE_KINDS.filter(kind => isWired(kind) && PIPES[kind].radius < 0.08);
+const spot = (x: number): Span => ({ from: x, to: x });
+const stepsDown = (drop: number): number => Math.round(drop / STEP.rise);
+// straight down. y and low come once it is laid
+const way = (kind: 'ladder' | 'shaft' | 'hole', x: number): Way => {
+  const half = { ladder: 0, shaft: SHAFT.half, hole: HOLE.half }[kind];
+  return { kind, x, foot: x, y: 0, low: 0, above: { from: x - half, to: x + half }, below: { from: x - half / 2, to: x + half / 2 } };
+};
 const nearest = (x: number, others: number[]): number => Math.min(...others.map(other => Math.abs(other - x)));
 const blank = (): Stretch => ({ solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], things: [], posts: [] });

@@ -5,6 +5,8 @@ export interface Paint { points: Point[]; fill?: number; line?: number; width?: 
 
 export const BLACK = 0x000000, WHITE = 0xffffff, GREY = 0x999999, PALE = 0xdddddd, WATER = 0xbfe3f2, LEAF = 0x3f8f4f, GLOW = 0xfff2b0;
 
+export const shaded = (colour: number, by: number): number => [16, 8, 0].reduce((sum, shift) => sum + (Math.round((colour >> shift & 255) * by) << shift), 0);
+
 export type Corner = readonly [x: number, y: number];
 // no line, no outline. draws around a point, leaning over with whatever it draws
 export class Brush {

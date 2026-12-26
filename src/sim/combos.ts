@@ -1,4 +1,4 @@
-import { ATTACKS, AXE_KICK, BACKFIST, BOSS_SPIN, CHEST_KICK, CORKSCREW_KICK, CRESCENT_KICK, DOUBLE_PALM, FACE_KICK, FLASH_KICK, HIGH_ROUND, HOOK_KICK, LEAPING_KICK, LIGHT_KICKS, ONE_INCH_PUNCH, SHIN_KICK, SIDE_KICK, SIDE_THRUST, SLAPS, SPINNING_BACKFIST, STOMACH_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, STANDING_KICKS, TORNADO_KICK, TURNING_HEEL, WHEEL_KICK, WHIRLWIND_KICK, type AttackKind, type Blow, type Move } from './attacks.ts';
+import { HEADBUTT, ATTACKS, AXE_KICK, BACKFIST, BAIT_AND_SWITCH, LOW_ROUND, QUESTION_MARK, STOP_KICK, THUNDERCLAP, BOSS_SPIN, CHEST_KICK, CORKSCREW_KICK, CRESCENT_KICK, DOUBLE_PALM, FACE_KICK, FLASH_KICK, HIGH_ROUND, HOOK_KICK, LEAPING_KICK, LIGHT_KICKS, ONE_INCH_PUNCH, SHIN_KICK, SIDE_KICK, SIDE_THRUST, SLAPS, SPINNING_BACKFIST, STOMACH_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, STANDING_KICKS, TORNADO_KICK, TURNING_HEEL, WHEEL_KICK, WHIRLWIND_KICK, type AttackKind, type Blow, type Move } from './attacks.ts';
 import { pose, type Arm, type Pose } from './poses.ts';
 
 // Keys that belong together when they land on somebody close. Every blow but the last rocks him on the spot, the last one throws him.
@@ -46,6 +46,7 @@ const chambered = (move: Move, windUp: number, strike: number): Move => ({ ...mo
 const hurried = ({ seconds: { windUp, strike, recover }, spins: [from, to] = [0, 0], late = 0, ...move }: Move, by: number): Move => ({ ...move, seconds: { windUp: windUp * by, strike: strike * by, recover }, spins: [from * by, to * by], late: late * by });
 const [QUICK_CORKSCREW, QUICK_TORNADO] = [CORKSCREW_KICK, TORNADO_KICK].map(move => hurried(move, 0.68)) as [Move, Move];
 const [THRUST, SNAP, STOMACH] = LIGHT_KICKS.map(move => chambered(move, 0.11, 0.14)) as [Move, Move, Move];
+const QUICK_ROUND = chambered(LOW_ROUND, 0.14, 0.18);
 const [ROUNDHOUSE, HEAD_KICK] = STANDING_KICKS.map(move => chambered(move, 0.15, 0.24)) as [Move, Move];
 
 // Muay Thai: the elbow across, then both hands behind his neck and the knee up into him
@@ -70,6 +71,18 @@ const [HORSE, STIRRUP] = [[82, 90, 20, 120], [70, 86, -40, 90]].map(([upper, for
   drawings: { windUp: [riding(4, [-40, 70], [40, 120])], strike: [riding(-8, [upper!, fore!], [other!, otherFore!])], recover: [riding(0, [10, 110], [30, 120])] },
   seconds: { windUp: 0.1, strike: 0.15, recover: 0.1 }, lunge: 1.4,
 })) as [Move, Move];
+
+// Muay Thai again: straight up under his chin
+const RISING_ELBOW: Move = { ...heavy(pose(-14, -10, [36, -28, 88], [-18, -44, 74], [-24, 90], [28, 148]), pose(-8, 6, [32, -10, 88], [-32, -32, 64], [132, 292], [-30, 90])), joint: 'nearUpperArm', close: 0.3 };
+// his head goes round in a figure of eight, and a hook comes out of either end of it
+const weaving = (strike: Pose, under: Pose): Move => ({ ...quick(strike, 1.3, under), seconds: { windUp: 0.1, strike: 0.13, recover: 0.06 } });
+const WEAVE_UP = weaving(pose(-8, -2, [28, -12, 88], [-28, -22, 74], [72, 136], [14, 150]), pose(-44, -30, [56, -34, 88], [-10, -62, 64], [-20, 110], [20, 150]));
+const WEAVE_OVER = weaving(pose(-24, -16, [42, -16, 88], [-30, -42, 64], [70, 116], [16, 150]), pose(14, -6, [14, -26, 88], [-14, -34, 82], [-40, 100], [24, 150]));
+// sways back drunk, and then all of him falls into the other man
+const IRON_SHOULDER: Move = {
+  drawings: { windUp: [pose(18, 26, [20, -16, 88], [-10, -34, 84], [-10, 120], [70, 150])], strike: [pose(-38, -20, [60, -10, 88], [-44, -54, 46], [34, 170], [-70, -40])], recover: [] },
+  seconds: { windUp: 0.18, strike: 0.18, recover: 0.18 }, lunge: 3, joint: 'nearUpperArm', close: 0.3,
+};
 
 const KEYS: Record<string, AttackKind> = { p: 'lightPunch', P: 'heavyPunch', k: 'lightKick', K: 'heavyKick' };
 const combo = (name: string, keys: string, ...moves: Move[]): Combo => ({ name, keys: [...keys].map(key => KEYS[key]!), moves });
@@ -114,6 +127,13 @@ export const COMBOS: Combo[] = [
   combo('Switchblade', 'pkpK', JAB, STOMACH, HOOK, ROUNDHOUSE),
   combo('Up and down', 'pPkK', JAB, LIVER, SNAP, SPINNING_HEEL_KICK),
   combo('Up and down', 'pPkK', JAB, LIVER, SNAP, SPINNING_HOOK_KICK),
+  combo('Glasgow handshake', 'pPP', JAB, LIVER, HEADBUTT),
+  combo('Dempsey roll', 'pppP', WEAVE_UP, WEAVE_OVER, WEAVE_UP, BIG_HOOK),
+  combo('Eight limbs', 'KKP', QUICK_ROUND, KNEE, RISING_ELBOW),
+  combo('Timber', 'PKK', HAYMAKER, LOW_ROUND, QUESTION_MARK),
+  combo('Last call', 'kkP', STUMBLE, REEL, IRON_SHOULDER),
+  combo('Bait shop', 'KpP', QUICK_ROUND, THUNDERCLAP, BAIT_AND_SWITCH),
+  combo('Stop sign', 'kPP', STOP_KICK, LIVER, HEADBUTT),
 ];
 
 // keeps him where the next one can find him

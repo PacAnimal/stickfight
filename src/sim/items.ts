@@ -66,6 +66,7 @@ export const ITEMS: Record<ItemKind, ItemSpec> = {
   },
 };
 
+export const isClub = (kind: ItemKind | null | undefined): boolean => kind === 'bat' || kind === 'extinguisher';
 export const isGun = (kind: ItemKind | null | undefined): boolean => !!kind && ITEMS[kind].fires !== undefined;
 
 const WRIST_TORQUE = 300;
@@ -90,6 +91,7 @@ export class Item {
   passes = false;
   // left in it
   rounds: number;
+  private weighs = 1;
   // who threw it, for as long as it flies
   thrower: Ragdoll | null = null;
   // on a wall or against it, until somebody takes it
@@ -234,9 +236,18 @@ export class Item {
   }
 
   private detach(): void {
+    this.weigh(1);
     if (this.grip) this.world.destroyJoint(this.grip);
     this.grip = null;
     this.orphaned = false;
+  }
+
+  // a share of its own weight, for when his arm has to stay where it is whatever his wrist does
+  weigh(share: number): void {
+    if (share === this.weighs) return;
+    this.weighs = share;
+    this.body.getFixtureList()!.setDensity(ITEMS[this.kind].density * share);
+    this.body.resetMassData();
   }
 
   // nobody trips over what lies on the floor

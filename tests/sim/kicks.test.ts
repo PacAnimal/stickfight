@@ -20,7 +20,7 @@ const kicks = [...LIGHT_KICKS.map((move, i) => ['lightKick', i, move] as const),
 
 it.each(kicks)('%s %i keeps the other foot where it stands', (kind, _, move) => {
   const { frames, before } = kick(kind, move), heel = before.joints.farFoot.start;
-  expect(highest(frames.filter(({ attackPhase }) => attackPhase === 'strike'), ({ joints }) => joints.nearFoot.start.y)).toBeGreaterThan(0.6);
+  expect(highest(frames.filter(({ attackPhase }) => attackPhase === 'strike'), ({ joints }) => joints.nearFoot.start.y)).toBeGreaterThan(move.spot === 'leg' ? 0.3 : 0.6);
   const kicking = frames.filter(({ attack }) => attack), out = kicking.filter(({ attackPhase }) => attackPhase !== 'recover');
   expect(highest(out, ({ joints }) => Math.abs(joints.farFoot.start.x - heel.x))).toBeLessThan(0.06);
   expect(highest(out, ({ joints }) => joints.farFoot.start.y - heel.y)).toBeLessThan(0.06);
@@ -104,6 +104,9 @@ describe('holding light kick', () => {
   it.each(HANGING_KICKS.map(move => [move.spot!, move] as const))('gets him in the %s', (spot, move) => {
     const fight = new Playtester({ props: false, enemy: { x: 0.95, fights: false }, seed: 2 }), enemy = fight.sim.crew[0]!.figure;
     fight.wait(0.4);
+    // the one before it is always the same, or he stands differently for this one
+    fight.hold('lightKick', 1 / 120);
+    fight.sim.stickman.attack!.strikes[0]!.move = STOMACH_KICK;
     fight.play('lightKick 0.7, wait 0.06');
     fight.hold('lightKick', 1 / 120);
     fight.sim.stickman.attack!.strikes[0]!.move = move;

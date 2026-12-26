@@ -130,3 +130,24 @@ it.each(GUNS)('is thrown up a little by every shot of a %s, and comes back down'
   // or further down, after somebody who fell
   expect(up() - level).toBeLessThan(4);
 });
+
+describe.each(['gun', 'rifle', 'shotgun'] as const)('with a %s and somebody far away', kind => {
+  it.each([
+    ['a crate', { things: [{ kind: 'crate', x: 0.75, y: 0, size: 0.5 }] }],
+    ['a big crate', { things: [{ kind: 'crate', x: 1.1, y: 0, size: 1 }] }],
+    ['a door', { things: [{ kind: 'door', x: 0.7, y: 0, loose: false }] }],
+    ['a printer', { fittings: [{ kind: 'printer', x: 0.6, y: 0 }] }],
+    ['a plant', { fittings: [{ kind: 'plant', x: 0.5, y: 0 }] }],
+    ['somebody one floor up', {}],
+  ] as const)('he fires with %s right in front of him, rather than hit it', (what, place) => {
+    const player = new Playtester({ props: false, enemy: { x: 6, fights: false } }), { sim } = player;
+    sim.build(what === 'somebody one floor up' ? { platforms: [{ from: -2, to: 4, y: 2.6, thickness: 0.2 }] } : place as unknown as Parameters<typeof sim.build>[0]);
+    if (what === 'somebody one floor up') sim.sendIn({ x: 0.6, y: 2.6 + 1.45, fights: false });
+    sim.build({ things: [{ kind, x: 0, y: 0 }] });
+    sim.stickman.take(sim.items.at(-1)!);
+    player.wait(0.5);
+    const events = player.play('lightPunch 0.05, wait 0.6').flatMap(frame => frame.events);
+    expect(events.some(event => event.kind === 'shot')).toBe(true);
+    expect(sim.stickman['sinceShove']).toBeGreaterThan(0.6);
+  });
+});

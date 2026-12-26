@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shards, SHATTER_SECONDS } from '../../src/render/shapes.ts';
 import { Level, LEVEL_START, type Ground, type Stretch } from '../../src/sim/level.ts';
+import { HEALTH_KIT } from '../../src/sim/healthKit.ts';
 import { ROOMS, type Theme } from '../../src/sim/rooms.ts';
 import { DECOR } from '../../src/sim/scenery.ts';
 import { Simulation, STEP } from '../../src/sim/simulation.ts';
@@ -55,7 +56,7 @@ describe('a level', () => {
   it.each(SEEDS)('can be crossed and explored without a single crate, seed %i', seed => {
     const level = grown(seed), { grounds, platforms, things, posts } = level, floors = [...grounds, ...platforms];
     // a walkway is reached from the houses at either end of it
-    const joined = (slab: { from: number; to: number; y: number }) => floors.filter(({ from, to, y }) => y === slab.y && from < slab.to + 0.4 && to > slab.from - 0.4);
+    const joined = (slab: { from: number; to: number; y: number }) => floors.filter(({ from, to, y }) => Math.abs(y - slab.y) < 1e-6 && from < slab.to + 0.4 && to > slab.from - 0.4);
     for (const slab of platforms) {
       // a roof is not on the way to anything
       const worthIt = [...things, ...posts].some(({ x, y }) => x > slab.from && x < slab.to && Math.abs(y - slab.y) < 0.01);
@@ -80,11 +81,29 @@ describe('a level', () => {
     }
   });
 
+  it('has nothing hanging at the height of his head', () => {
+    for (const seed of SEEDS) {
+      const { platforms, grounds } = grown(seed);
+      for (const { from, to, y, thickness } of platforms) for (const ground of grounds) if (ground.from < to - 0.1 && ground.to > from + 0.1 && ground.y < y) {
+        const room = y - thickness - ground.y;
+        expect(room < 0.1 || room > 1.85, `seed ${seed}, ${room.toFixed(2)} m under the slab at ${from.toFixed(1)}`).toBe(true);
+      }
+    }
+  });
+
+  it('has things to climb before it has houses', () => {
+    for (const seed of SEEDS) {
+      const { interiors, ledges } = grown(seed), house = Math.min(...interiors.map(({ from }) => from));
+      expect(house, `seed ${seed}`).toBeGreaterThan(50);
+      expect(ledges.filter(({ x }) => x < house).length, `seed ${seed}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   describe('and its rooms', () => {
     const levels = SEEDS.map(grown), rooms = (from: number, to: number) => levels.flatMap(({ interiors, fittings, ladders }) => interiors.filter(room => room.from > from && room.to < to).map(room => ({
       ...room, ladders: ladders.filter(({ x, from: foot }) => foot === room.y && x > room.from && x < room.to), things: fittings.filter(({ kind, x, y }) => kind !== 'lamp' && y === room.y && x > room.from && x < room.to),
     })));
-    const early = rooms(0, 28), late = rooms(180, 390);
+    const early = rooms(0, 90).filter(({ theme }) => theme !== 'tunnel' && theme !== 'walkway'), late = rooms(180, 390);
 
     it('start out simple, with white walls, one floor and the light on', () => {
       expect(early.length).toBeGreaterThan(3);
@@ -93,7 +112,7 @@ describe('a level', () => {
 
     it('get fuller, darker and more different', () => {
       const clutter = (some: typeof late): number => some.reduce((sum, { things }) => sum + things.length, 0) / some.reduce((sum, { from, to }) => sum + to - from, 0);
-      expect(clutter(late)).toBeGreaterThan(1.4 * clutter(rooms(0, 50)));
+      expect(clutter(late)).toBeGreaterThan(1.4 * clutter(rooms(0, 110)));
       expect(late.filter(({ dark }) => dark).length / late.length).toBeGreaterThan(0.25);
       expect(new Set(late.map(({ theme }) => theme).filter(theme => ROOMS[theme].after < Infinity))).toEqual(new Set((Object.keys(ROOMS) as Theme[]).filter(theme => theme !== 'bare' && ROOMS[theme].after < Infinity)));
     });
@@ -109,7 +128,7 @@ describe('a level', () => {
 
     it('have nothing inside anything else, in a wall or behind a ladder', () => {
       for (const { from, to, ladders, things } of [...early, ...late]) {
-        const boxes = things.map(({ kind, x }) => { const { width, height, hangs = 0 } = DECOR[kind as keyof typeof DECOR]; return { left: x - width / 2, right: x + width / 2, low: hangs, high: hangs + height }; });
+        const boxes = things.map(({ kind, x }) => { const { width, height, hangs = 0 } = kind === 'healthKit' ? { ...HEALTH_KIT, hangs: HEALTH_KIT.low } : DECOR[kind as keyof typeof DECOR]; return { left: x - width / 2, right: x + width / 2, low: hangs, high: hangs + height }; });
         for (const [i, a] of boxes.entries()) {
           expect(a.left > from && a.right < to).toBe(true);
           for (const b of boxes.slice(i + 1)) expect(a.left < b.right && b.left < a.right && a.low < b.high && b.low < a.high).toBe(false);

@@ -21,7 +21,7 @@ const lit = (x: number): Lamp => new Lamp(x, 3, 0, true);
 
 describe('what stands about', () => {
   it.each(KINDS)('a %s breaks after as many blows as it is strong, and only once', kind => {
-    const thing = new Decor(kind, 2, 0, 5), ends = Array.from({ length: 6 }, () => thing.take(1, 1, {}));
+    const thing = new Decor(kind, 2, 0, 5), ends = Array.from({ length: DECOR[kind].strength + 2 }, () => thing.take(1, 1, {}));
     expect(ends.filter(Boolean)).toHaveLength(1);
     expect(ends.indexOf(true)).toBe(DECOR[kind].strength - 1);
   });
@@ -62,7 +62,7 @@ describe('what comes out of things as they are hit', () => {
 
   it('sends paper flying out of a printer', () => {
     const player = new Playtester({ props: false });
-    player.sim.build({ things: [{ kind: 'printer', x: 1.1, y: 0 }] });
+    player.sim.build({ fittings: [{ kind: 'printer', x: 1.1, y: 0 }] });
     player.wait(0.3);
     player.play('heavyKick, wait 0.8');
     expect(eventsOf(player.frames, 'shed').map(({ what }) => what)).toContain('paper');

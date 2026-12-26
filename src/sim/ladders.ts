@@ -18,6 +18,17 @@ const HANDS = 0.78, FEET = -0.42;
 
 export const LADDER_POSE: Pose = pose(-3, 4, [60, -30, 70], [60, -30, 70], [70, 140], [70, 140]);
 
+// What he does from up there to whoever is in the way: down onto him with both boots, up through the floor with a fist, or out to one side
+export type LadderBlow = 'stamp' | 'burst' | 'kick';
+interface LadderAttack { drawings: Pose[]; seconds: number; hits: { damage: number; launch: [number, number]; spin: number; knockdown: true } }
+export const LADDER_BLOWS: Record<LadderBlow, LadderAttack> = {
+  stamp: { drawings: [pose(2, -22, [26, 14, 76], [12, 2, 70], [150, 166], [142, 160])], seconds: 0.12, hits: { damage: 22, launch: [3, 1], spin: 3, knockdown: true } },
+  burst: { drawings: [pose(-8, -16, [84, -50, 40], [60, -70, 30], [20, 150], [90, 160]), pose(6, 24, [20, -10, 40], [4, -30, 30], [174, 180], [70, 140])], seconds: 0.2, hits: { damage: 22, launch: [2.6, 4.6], spin: 5, knockdown: true } },
+  kick: { drawings: [pose(-6, -8, [118, -20, 60], [40, -50, 50], [110, 150], [-60, -20]), pose(36, -2, [108, 104, 170], [50, -40, 50], [130, 150], [-60, -30]), pose(36, -2, [108, 104, 170], [50, -40, 50], [130, 150], [-60, -30])], seconds: 0.34, hits: { damage: 18, launch: [6, 2], spin: 3, knockdown: true } },
+};
+// how far to the side of the ladder somebody is in the way, or within reach of a kick
+export const IN_THE_WAY = 0.75, KICKED_FROM = 1.15;
+
 export interface Hold { side: 'near' | 'far'; limb: 'arm' | 'leg'; at: Point }
 
 // near foot with the far hand, and then the other two

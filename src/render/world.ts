@@ -1,11 +1,12 @@
-import { BLACK, Brush, type Corner, GLOW, GREY, PALE, WATER, WHITE, type Paint } from './brush.ts';
+import { BLACK, Brush, type Corner, GLOW, GREY, PALE, WATER, WHITE, type Paint, shaded } from './brush.ts';
+import { blaze } from './fire.ts';
 import { doorShape } from './shapes.ts';
 import { Door } from '../sim/items.ts';
 import { RAILS, RUNG, type Ladder } from '../sim/ladders.ts';
 import type { Interior, Wall } from '../sim/level.ts';
 import type { Point } from '../sim/ragdoll.ts';
-import { LAMP, type Lamp } from '../sim/scenery.ts';
-import { PRINTER, type Prop } from '../sim/simulation.ts';
+import { FIRE, type Fire, LAMP, type Lamp } from '../sim/scenery.ts';
+import type { Prop } from '../sim/simulation.ts';
 
 // flat against the wall: two rails and the steps between them. he puts his feet on top of a step
 const LADDER = { half: 0.24, rail: 0.05, step: 0.045, colour: 0xd3d7db };
@@ -62,8 +63,6 @@ export function doorArt(door: Door): Paint[] {
   return brush.round(x, y, 0.035, HANDLE, BLACK).line([[x, y], [x - (free.x - hinge.x) * 0.13, y]], BLACK, 4).line([[x, y], [x - (free.x - hinge.x) * 0.13, y]], HANDLE, 2).paints;
 }
 
-const shaded = (colour: number, by: number): number => [16, 8, 0].reduce((sum, shift) => sum + (Math.round((colour >> shift & 255) * by) << shift), 0);
-
 export const wallShape = ({ x, y, top }: Wall, thickness: number): Paint[] => new Brush({ x, y }).box(-thickness / 2, 0, thickness / 2, top - y, WHITE).paints;
 
 export function lampShape(lamp: Lamp): Paint[] {
@@ -118,18 +117,20 @@ const SLICE = 0.1;
 
 const lampsIn = ({ from, to, y, top }: Interior, lamps: readonly Lamp[]): Lamp[] => lamps.filter(lamp => lamp.x > from && lamp.x < to && lamp.y > y && lamp.y < top + 0.01);
 
-export const inTheDark = (room: Interior, lamps: readonly Lamp[], { x, y }: Point): boolean => room.dark && x > room.from && x < room.to && y > room.y && y < room.top
+export const inTheDark = (room: Interior, lamps: readonly Lamp[], { x, y }: Point, fires: readonly Fire[] = []): boolean => room.dark && x > room.from && x < room.to && y > room.y && y < room.top
+  && !fires.some(fire => { const glow = glowAt(fire, y); return glow !== null && x > glow[0] && x < glow[1]; })
   && !lampsIn(room, lamps).some(lamp => { const beam = beamAt(lamp, y); return beam !== null && x > beam[0] && x < beam[1]; });
 
-// everything in a dark room that no lamp shines on, slice by slice
-export function darkness(room: Interior, lamps: readonly Lamp[]): Point[][] {
+// everything in a dark room that no lamp and no fire shines on, slice by slice
+export function darkness(room: Interior, lamps: readonly Lamp[], fires: readonly Fire[] = []): Point[][] {
   if (!room.dark) return [];
   const lit = lampsIn(room, lamps).filter(lamp => lamp.lit), slices: Point[][] = [], steps = Math.ceil((room.top - room.y) / SLICE), inside = (x: number): number => Math.max(room.from, Math.min(room.to, x));
-  if (lit.length === 0) return [[{ x: room.from, y: room.y }, { x: room.to, y: room.y }, { x: room.to, y: room.top }, { x: room.from, y: room.top }]];
+  const burning = fires.filter(({ x, y }) => x > room.from && x < room.to && y > room.y && y < room.top);
+  if (lit.length === 0 && burning.length === 0) return [[{ x: room.from, y: room.y }, { x: room.to, y: room.y }, { x: room.to, y: room.top }, { x: room.from, y: room.top }]];
   for (let i = 0; i < steps; i++) {
     const low = room.y + (room.top - room.y) * i / steps, high = room.y + (room.top - room.y) * (i + 1) / steps;
-    const beams = lit.flatMap(lamp => {
-      const under = beamAt(lamp, low), over = beamAt(lamp, high);
+    const beams = [...lit.map(lamp => (y: number) => beamAt(lamp, y)), ...burning.map(fire => (y: number) => glowAt(fire, y))].flatMap(shines => {
+      const under = shines(low), over = shines(high);
       return under && over ? [{ under: under.map(inside), over: over.map(inside) }] : [];
     }).sort((a, b) => a.under[0]! - b.under[0]!);
     let bottom = room.from, top = room.from;
@@ -149,25 +150,16 @@ function beamAt(lamp: Lamp, y: number): [number, number] | null {
   return [middle - half, middle + half];
 }
 
+// all round, and never still
+function glowAt(fire: Fire, y: number): [number, number] | null {
+  const reach = FIRE.shines * blaze(fire) * (0.95 + 0.05 * Math.sin(fire.age * 11)), half = Math.sqrt(Math.max(0, reach * reach - (y - fire.y) ** 2));
+  return half > 0 ? [fire.x - half, fire.x + half] : null;
+}
+
 // where it shines, down to the floor
 export function lightCone(lamp: Lamp): Point[] | null {
   const { y } = lamp.bulb, top = beamAt(lamp, y), low = beamAt(lamp, lamp.floor);
   return top && low && [{ x: top[0], y }, { x: top[1], y }, { x: low[1], y: lamp.floor }, { x: low[0], y: lamp.floor }];
-}
-
-// the share of a round it takes to print a sheet
-const SHEET = 0.55;
-
-// paper comes out of the side, sheet after sheet
-export function printerArt(prop: Prop, time: number): Paint[] | null {
-  if (prop.kind !== 'crate' || !prop.printer) return null;
-  const { x, y } = prop.body.getPosition(), half = prop.size / 2, round = (time + prop.serial * 0.31) / PRINTER.seconds % 1, busy = round < SHEET;
-  const shake = busy ? Math.sin(time * 90) * 0.004 : 0, brush = new Brush({ x: x + shake, y });
-  const out = busy ? 0.3 * round / SHEET : 0.3;
-  brush.shape([[half - 0.02, 0.1], [half - 0.02, 0.12], [half + out, 0.06], [half + out, 0.04]], WHITE, BLACK, 1);
-  brush.box(-half, -half, half, 0.36, 0xe9e9e6).box(-half + 0.04, 0.36, half - 0.04, half, 0xcfd2d4);
-  for (const low of [-0.42, -0.16]) brush.box(-half + 0.08, low, half - 0.08, low + 0.2, WHITE, BLACK, 1).line([[-0.09, low + 0.1], [0.09, low + 0.1]], BLACK, 3);
-  return brush.box(-half + 0.08, 0.16, -0.05, 0.3, 0x35506b, BLACK, 1).round(0.12, 0.23, 0.03, busy ? 0x40c060 : GREY, BLACK).paints;
 }
 
 export function paneArt(prop: Prop): Paint[] | null {

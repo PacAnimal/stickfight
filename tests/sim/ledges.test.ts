@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { climbingAt, CLIMBS, HANDSTAND, LEAPS, MANTLES, PULL_UP, type Climb } from '../../src/sim/climbs.ts';
+import { climbingAt, CLIMBS, HANDSTAND, LEAPS, PULL_UP, type Climb } from '../../src/sim/climbs.ts';
+import { RISES } from '../../src/sim/rises.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import type { Stretch } from '../../src/sim/level.ts';
 import { expectIntact, expectStanding, highest } from './helpers.ts';
@@ -9,19 +10,20 @@ const HIGH = 2.5;
 // for the muscles to catch up with the drawing
 const SETTLING_STEPS = 20;
 
-// a wall to the right of him, with room on top
-function facing(height: number): Playtester {
+// a wall to the right of him, or the edge of a platform, with room on top
+function facing(height: number, wall = true): Playtester {
   const player = new Playtester({ props: false }), stretch: Partial<Stretch> = {
-    grounds: [{ from: WALL, to: 7, y: height }], platforms: [], things: [], posts: [],
-    ledges: [{ x: WALL, y: height, side: 1, wall: true }, { x: 7, y: height, side: -1, wall: true }],
+    grounds: wall ? [{ from: WALL, to: 7, y: height }] : [], platforms: wall ? [] : [{ from: WALL, to: 7, y: height, thickness: 0.24 }], things: [], posts: [],
+    ledges: [{ x: WALL, y: height, side: 1, wall }, { x: 7, y: height, side: -1, wall }],
   };
   (player.sim as unknown as { build(stretch: Partial<Stretch>): void }).build(stretch);
   player.wait(0.2);
   return player;
 }
 
+// one of the climbs is for a platform. up a wall he finds his own way, see fullHeights.test.ts
 function hung(climb?: Climb): Playtester {
-  const player = facing(HIGH);
+  const player = facing(HIGH, !climb);
   if (climb) (player.sim.stickman as unknown as { pickClimb(): Climb }).pickClimb = () => climb;
   player.play('right 0.3, right+up 0.15, wait 0.8');
   expect(player.now.action).toBe('hang');
@@ -109,9 +111,9 @@ describe('a ledge', () => {
     expect(player.now.action).toBe('down');
   });
 
-  it.each(MANTLES.map((climb, i) => [i, climb] as const))('is no more than a hop when it is chest high, way %i', (_, climb) => {
+  it.each(RISES.filter(({ runs, rises: [least, most] }) => !runs && least < 1.1 && most > 1.1).map(rise => [rise.name, rise] as const))('is no more than a hop when it is chest high, %s', (_, rise) => {
     const player = facing(1.1);
-    (player.sim.stickman as unknown as { pickClimb(): Climb }).pickClimb = () => climb;
+    player.sim.stickman['pickRise'] = () => rise;
     player.play('right 0.3, right+up 0.15, wait 2');
     expect(player.frames.some(({ action }) => action === 'hang')).toBe(false);
     expect(player.now.centre.y).toBeGreaterThan(1.8);

@@ -3,10 +3,10 @@ import type { Gore } from './events.ts';
 import { BACK_ROLL, type GetUp } from './getUps.ts';
 import type { ItemKind } from './items.ts';
 import type { Limb } from './skeleton.ts';
-import { pose, turned, type Pose } from './poses.ts';
+import { swapSides, pose, turned, type Pose } from './poses.ts';
 
 // what happens as a beat begins
-export type Deed = 'through' | 'out' | 'punch' | 'crack' | 'knee' | 'boot' | 'slash' | 'slam' | 'fire' | 'rack' | 'whip' | 'crackle';
+export type Deed = 'through' | 'out' | 'punch' | 'crack' | 'knee' | 'boot' | 'slash' | 'slam' | 'fire' | 'rack' | 'whip' | 'crackle' | 'bonk';
 
 // one moment of two men busy with each other
 export interface Beat {
@@ -19,7 +19,7 @@ export interface Beat {
   // how far his fist is from the wound, with the blade level. a whole blade is out at 0.95
   blade?: number;
   // both hands go here
-  hands?: 'head' | 'collar' | 'wrist' | 'wrists' | 'crown' | 'ankle';
+  hands?: 'head' | 'collar' | 'wrist' | 'wrists' | 'ankle';
   // the gun, or whatever is in his hand, goes here
   points?: Spot;
   // stands on the far leg, with the other foot against his belly, or on somebody lying there, this far short of the wound
@@ -40,6 +40,8 @@ export interface Beat {
   crosses?: [from: number, to: number];
   // the blade pointing this way, degrees as in the poses, with the fist this far from the wound along it
   spike?: { depth: number; angle: number };
+  // where a bat points, degrees as in the poses
+  club?: number;
   // carries him, with his hips this far off the floor
   up?: number;
   // goes down on the floor himself, with his hips this far off it
@@ -59,8 +61,7 @@ export interface Beat {
   rips?: Limb;
   // what came off, held by the far end or the middle of it, degrees as in the poses, by him or by the man it belonged to
   limb?: { angle: number; by?: 'him'; grip?: 'middle' };
-  // how far the other man's head is down between his shoulders, up to 1, and how many times its size it is
-  sunk?: number;
+  // how many times its size the other man's head is
   swells?: number;
   // the far hand is at his face, or a finger at his forehead
   touches?: 'face' | 'brow';
@@ -81,8 +82,6 @@ export interface Duel {
   halves?: true;
   // nothing left of his head
   obliterates?: true;
-  // his head goes straight up
-  pops?: true;
   // in half without a blade, and each half its own way
   snaps?: true;
   severs?: (Limb | 'head')[];
@@ -244,6 +243,17 @@ export const RAISED_BLADE_KILLS: Duel[] = [
 ];
 
 export const SWORD_KILLS: Duel[] = [
+  // hay over the shoulder
+  {
+    name: 'Pitchfork',
+    beats: [
+      INTO, { ...STUCK, seconds: 0.2 },
+      { seconds: 0.26, his: pose(4, 8, [34, -14, 88], [-26, -38, 70], [110, 140], [100, 134]), theirs: { ...FACE_DOWN, torso: -60, head: -50 }, gap: 0.62, up: 1.6, spike: { depth: 0.4, angle: 130 } },
+      { seconds: 0.4, his: HELD_UP, theirs: FACE_DOWN_LIMP, gap: 0.3, up: 2.14, spike: { depth: 0.3, angle: 178 } },
+      { seconds: 0.16, his: pose(20, 30, [34, -20, 88], [-24, -46, 70], [196, 206], [186, 200]), theirs: turned(FACE_DOWN_LIMP, -50), gap: -0.6, up: 2.2, spike: { depth: OUT, angle: 215 }, does: 'out' },
+    ],
+    end: { damage: 0, launch: [-5, 2], spin: -4, knockdown: true },
+  },
   { ...SKEWER, name: 'Run through', skewers: false, beats: [INTO, { ...STUCK, seconds: 0.28 }, { ...TUG, theirs: DYING }, { ...PULL, theirs: DYING }], end: DROPS },
   // it will not come out, so he does
   {
@@ -447,10 +457,6 @@ const ELBOW_BACK = pose(4, -10, [30, -10, 88], [-28, -34, 74], [-70, 60], [70, 1
 const FIST_THROUGH = pose(-20, -10, [48, -8, 88], [-38, -44, 56], [88, 90], [-60, 20]);
 const KNEE_UP = pose(12, -8, [126, -8, 70], [-2, -12, 86], [74, 84], [66, 76]);
 const FOOT_THROUGH = pose(26, -8, [112, 106, 190], [-6, -14, 84], [70, 80], [62, 72]);
-const FISTS_UP = pose(6, 6, [22, -10, 88], [-16, -24, 80], [166, 176], [160, 170]);
-const FISTS_DOWN = pose(-16, -10, [36, -24, 88], [-22, -44, 70], [96, 110], [90, 104]);
-const AMUSED = pose(4, 20, [18, -4, 88], [-14, -18, 86], [10, 30], [-14, 4]);
-const PATTING = [pose(2, 6, [14, -6, 88], [-12, -20, 84], [140, 196], [110, 176]), pose(-2, -4, [16, -8, 88], [-10, -20, 84], [116, 180], [146, 200])] as const;
 const TWO_HANDED = pose(16, -6, [34, -8, 88], [-26, -30, 74], [84, 94], [76, 88]);
 const ARM_BACK = pose(12, -6, [28, -8, 88], [-26, -32, 74], [-50, -20], [60, 110]);
 const ARM_ROUND = pose(-20, -10, [50, -8, 88], [-38, -44, 56], [84, 88], [-50, 0]);
@@ -493,7 +499,7 @@ const OVER_THE_TOP: Duel[] = [
     beats: [
       { seconds: 0.2, his: pose(-10, -8, [32, -12, 88], [-24, -34, 76], [80, 90], [74, 84]), theirs: pose(-8, -6, [18, -8, 88], [-12, -24, 82], [80, 90], [20, 90]), gap: 0.95, hands: 'wrist' },
       { seconds: 0.34, his: pose(16, -6, [100, 40, 120], [2, -12, 86], [84, 94], [76, 88]), theirs: pose(-20, 10, [26, -10, 88], [-14, -32, 78], [92, 94], [-40, 20]), gap: 0.84, hands: 'wrist', foot: true },
-      { seconds: 0.3, his: TWO_HANDED, theirs: pose(16, 20, [22, -8, 88], [-20, -32, 76], [0, 0], [-60, 0]), gap: 1.2, rips: 'nearUpperArm', limb: { angle: 100 } },
+      { seconds: 0.3, his: TWO_HANDED, theirs: pose(30, 34, [30, -8, 88], [-20, -36, 72], [0, 0], [-60, 0]), gap: 1.42, rips: 'nearUpperArm', limb: { angle: 100 } },
       { seconds: 0.36, his: ARM_BACK, theirs: pose(-4, -34, [16, -8, 88], [-12, -22, 82], [0, 0], [50, 110]), gap: 1.14, limb: { angle: -80 } },
       { seconds: 0.13, his: ARM_ROUND, theirs: pose(0, 10, [16, -8, 88], [-12, -22, 82], [0, 0], [50, 130]), gap: 1.04, limb: { angle: 104 } },
       { seconds: 0.16, his: { ...ARM_ROUND, torso: -26 }, theirs: pose(18, 40, [24, -8, 88], [-20, -34, 74], [0, 0], [-20, 20]), gap: 1.04, limb: { angle: 120 }, gore: 'slap' },
@@ -502,21 +508,6 @@ const OVER_THE_TOP: Duel[] = [
     ],
     end: { damage: 0, launch: [4.4, 2.6], spin: 5, knockdown: true }, sounds: 'heavyPunch',
     after: [{ seconds: 0.26, his: { ...ARM_ROUND, torso: -26 }, theirs: DYING, gap: 1, limb: { angle: 80 }, gore: 'slap' }, { seconds: 0.45, his: pose(2, -20, [24, -8, 88], [-18, -26, 80], [40, 90], [-20, 0]), theirs: DYING, gap: 1, limb: { angle: 150 } }],
-  },
-  // down it goes, and it does not stay there
-  {
-    name: 'Jack in the box', gory: true,
-    beats: [
-      { seconds: 0.26, his: FISTS_UP, theirs: WARY, gap: 0.62 },
-      { seconds: 0.17, his: FISTS_DOWN, theirs: WARY, gap: 0.54, hands: 'crown' },
-      { seconds: 0.22, his: FISTS_UP, theirs: pose(-4, -6, [40, -40, 88], [16, -60, 70], [30, 60], [16, 50]), gap: 0.62, sunk: 0.5, gore: 'bonk' },
-      { seconds: 0.17, his: FISTS_DOWN, theirs: pose(-4, -6, [40, -40, 88], [16, -60, 70], [30, 60], [16, 50]), gap: 0.6, sunk: 0.5, hands: 'crown' },
-      { seconds: 0.3, his: FISTS_DOWN, theirs: pose(0, 0, [30, -28, 88], [6, -44, 76], [20, 40], [6, 30]), gap: 0.66, sunk: 1, hands: 'crown', gore: 'squash' },
-      ...[0, 1, 0].map((side): Beat => ({ seconds: 0.3, his: AMUSED, theirs: PATTING[side]!, gap: 1.05, sunk: 1 })),
-      { seconds: 0.24, his: pose(-6, -8, [30, -10, 88], [-22, -28, 78], [80, 88], [-20, 20]), theirs: PATTING[1], gap: 0.76, sunk: 1, fist: true },
-    ],
-    end: DROPS, beheads: true, pops: true,
-    after: [{ seconds: 0.6, his: pose(6, 28, [20, -6, 88], [-18, -22, 82], [20, 50], [-10, 20]), theirs: DYING, gap: 0.95, gore: 'pop' }],
   },
   // takes it, thinks better of it, and hands it back
   {
@@ -613,6 +604,19 @@ export const FIST_KILLS: Duel[] = [
     end: { damage: 0, launch: [8.4, 3.6], spin: 5, knockdown: true }, sounds: 'heavyKick',
     after: [{ seconds: 0.24, his: pose(26, 2, [104, 102, 156], [-10, -20, 84], [-50, -10], [60, 100]), theirs: DYING, gap: 0.84 }],
   },
+  // off his knee, off his instep, and then into the back row
+  {
+    name: 'Keepie-uppie',
+    beats: [
+      GRABBED, HOISTED,
+      { seconds: 0.2, his: pose(12, -14, [112, -10, 70], [-2, -12, 86], [40, 90], [-40, 20]), theirs: FACE_UP, gap: 0.25, up: 1.2, lifts: true },
+      { seconds: 0.26, his: pose(4, 30, [60, -30, 60], [-2, -12, 86], [60, 100], [-60, -10]), theirs: FACE_UP_LIMP, gap: 0.3, up: 1.75, lifts: true, does: 'punch' },
+      { seconds: 0.22, his: pose(16, -10, [84, 40, 130], [-4, -14, 86], [60, 110], [-60, -20]), theirs: FACE_UP, gap: 0.5, up: 0.98, lifts: true },
+      { seconds: 0.26, his: pose(4, 20, [104, -20, 60], [0, -12, 88], [70, 110], [-60, -30]), theirs: FACE_UP_LIMP, gap: 0.6, up: 1.75, lifts: true, does: 'punch' },
+      { seconds: 0.16, his: pose(24, -8, [98, 90, 146], [-10, -20, 84], [-50, -10], [60, 100]), theirs: FACE_UP, gap: 0.75, up: 0.95, lifts: true, foot: true },
+    ],
+    end: { damage: 0, launch: [9, 3.4], spin: 6, knockdown: true }, sounds: 'heavyKick',
+  },
   // up over his head, up after him, and back down with a heel on top
   {
     name: 'Return to sender',
@@ -707,6 +711,17 @@ const CLOSE_IN = pose(-8, -14, [30, -10, 88], [-26, -32, 74], [-10, 84], [70, 96
 const HELD_OUT = pose(2, -12, [26, -6, 88], [-24, -28, 78], [78, 82], [-14, 136]);
 const LOOKING_AWAY = { ...HELD_OUT, head: 24 };
 const BENT_OVER = pose(-44, -30, [70, -24, 88], [-26, -64, 50], [46, 54], [38, 46]);
+// one foot and then the other, to somebody else's tune
+const HOPS = pose(6, -20, [84, -24, 60], [-4, -14, 86], [110, 140], [-90, -120]);
+const HANDS_UP = pose(4, 16, [20, -14, 88], [-14, -28, 80], [120, 175], [-60, -120]);
+const dance = (his: Pose, last: Pose): Duel => ({
+  name: 'Dance lesson',
+  beats: [
+    { seconds: 0.3, his, theirs: WARY, gap: 1.2, points: 'leg' }, ...[HOPS, swapSides(HOPS), HANDS_UP].map((theirs, i): Beat => ({ seconds: i === 2 ? 0.3 : 0.26, his, theirs, gap: 1.2, points: 'leg', does: 'fire' })),
+    { seconds: 0.4, his: last, theirs: HANDS_UP, gap: 1.2, points: 'chest' },
+  ],
+  end: 'shoot',
+});
 export const PISTOL_KILLS: Duel[] = [{
   name: 'Execution',
   beats: [
@@ -761,7 +776,7 @@ export const PISTOL_KILLS: Duel[] = [{
     { seconds: 0.45, his: pose(-10, -24, [88, -8, 88], [-4, -92, -60], [70, 74], [-14, 136]), theirs: FACE_UP_LIMP, gap: 0.9, up: 0.16, points: 'head' },
   ],
   end: 'shoot',
-}];
+}, dance(HELD_OUT, LOOKING_AWAY)];
 // shoved off with the sole of his foot, and both barrels
 const AT_THE_HIP = pose(-8, -10, [36, -8, 88], [-30, -32, 70], [-10, 76], [40, 90]);
 const BUTT_RAISED = pose(6, -8, [24, -10, 88], [-24, -30, 76], [60, 150], [70, 130]);
@@ -786,6 +801,16 @@ export const LONG_GUN_KILLS: Duel[] = [{
 // from the hip, with all of him behind it
 const RAMMING = pose(-24, -14, [58, -8, 88], [-42, -52, 46], [-10, 84], [50, 90]);
 export const SHOTGUN_KILLS: Duel[] = [...LONG_GUN_KILLS, {
+  // pull!
+  name: 'Clay pigeon',
+  beats: [
+    { seconds: 0.16, his: pose(8, -8, [60, -60, 20], [2, -10, 86], [-20, 80], [30, 90]), theirs: WARY, gap: 0.8, lifts: true },
+    { seconds: 0.12, his: pose(18, -10, [104, 84, 140], [-6, -14, 84], [-20, 80], [30, 90]), theirs: pose(-30, -50, [40, 10, 60], [20, -10, 50], [20, 40], [10, 30]), gap: 0.78, up: 1.1, lifts: true },
+    { seconds: 0.26, his: { ...AT_THE_HIP, torso: 6, head: 20 }, theirs: HOISTED.theirs, gap: 1.2, up: 2, does: 'boot' },
+    { seconds: 0.3, his: { ...AT_THE_HIP, torso: 8, head: 20 }, theirs: TURNED_OVER.theirs, gap: 1.3, up: 1.7, points: 'chest' },
+  ],
+  end: 'shoot', after: [{ seconds: 0.4, his: AT_THE_HIP, theirs: DYING, gap: 1.4 }],
+}, {
   // the barrel goes in as far as it can, and off it goes
   name: 'Gut feeling',
   beats: [
@@ -803,7 +828,7 @@ export const SHOTGUN_KILLS: Duel[] = [...LONG_GUN_KILLS, {
   ],
   end: 'shoot', after: [{ seconds: 0.45, his: AT_THE_HIP, theirs: ON_HIS_KNEES, gap: 1.28 }],
 }];
-export const RIFLE_KILLS: Duel[] = [...LONG_GUN_KILLS, {
+export const RIFLE_KILLS: Duel[] = [...LONG_GUN_KILLS, dance(AT_THE_HIP, AT_THE_HIP), {
   // walked backwards by it, one round for every step
   name: 'Walking papers',
   beats: [
@@ -817,6 +842,17 @@ export const RIFLE_KILLS: Duel[] = [...LONG_GUN_KILLS, {
 const HOSED = pose(-6, -8, [30, -10, 88], [-24, -30, 78], [10, 70], [70, 90]);
 const FILLING = pose(6, 10, [14, 4, 50], [-6, -14, 50], [80, 96], [-80, -96]);
 export const EXTINGUISHER_KILLS: Duel[] = [{
+  // the strength tester at the fair
+  name: 'High striker',
+  beats: [
+    { seconds: 0.2, his: pose(6, -8, [28, -10, 88], [-26, -32, 74], [-50, -20], [20, 60]), theirs: WARY, gap: 1 },
+    { seconds: 0.11, his: pose(-20, -10, [48, -8, 88], [-34, -40, 60], [34, 60], [44, 70]), theirs: WARY, gap: 0.95 },
+    { seconds: 0.26, his: pose(-26, -20, [60, -30, 88], [-30, -64, 50], [-30, -10], [20, 50]), theirs: RUN_THROUGH, gap: 0.95, gore: 'clank' },
+    { seconds: 0.11, his: pose(4, 0, [40, -6, 88], [-32, -32, 64], [84, 100], [70, 96]), theirs: { ...ARCHED, head: 48 }, gap: 0.8 },
+  ],
+  end: { damage: 0, launch: [0.5, 5.4], spin: 2, knockdown: true }, sounds: 'heavyPunch',
+  after: [{ seconds: 0.5, his: pose(12, 6, [36, -6, 88], [-30, -28, 66], [112, 128], [84, 114]), theirs: DYING, gap: 1, gore: 'clank' }],
+}, {
   // the hose in his mouth, until there is no more room
   name: 'Under pressure', gory: true, obliterates: true,
   beats: [
@@ -831,9 +867,84 @@ export const EXTINGUISHER_KILLS: Duel[] = [{
   end: DROPS, after: [{ seconds: 0.5, his: pose(12, 6, [26, -8, 88], [-24, -28, 76], [10, 60], [96, 160]), theirs: DYING, gap: 1.1 }],
 }];
 
+const COCKED_BAT = pose(14, 0, [30, -30, 74], [-18, -24, 84], [40, 158], [54, 166]);
+const LOOKING_UP = { ...WARY, head: 38 };
+const [TAPPING, TAP] = [pose(2, -8, [22, -8, 88], [-20, -26, 80], [84, 128], [76, 124]), pose(-2, -10, [24, -8, 88], [-22, -28, 78], [80, 122], [72, 118])];
+export const BAT_KILLS: Duel[] = [
+  // shows them where it is going, and then sends it there
+  {
+    name: 'Called shot', beheads: true,
+    beats: [
+      { seconds: 0.55, his: pose(4, 6, [20, -4, 88], [-16, -20, 84], [112, 118], [-20, 20]), theirs: LOOKING_UP, gap: 1.35, club: 118 },
+      { seconds: 0.32, his: COCKED_BAT, theirs: LOOKING_UP, gap: 1.3, club: 232, crosses: [0, 86] },
+      { seconds: 0.2, his: pose(-10, -8, [52, -6, 88], [-40, -44, 54], [90, 98], [82, 104]), theirs: LOOKING_UP, gap: 1.1, club: 96, crosses: [86, 0], cuts: 'neck' },
+    ],
+    end: DROPS, sounds: 'heavyPunch', after: [{ seconds: 0.7, his: pose(6, 14, [30, -6, 88], [-26, -30, 74], [-10, 20], [70, 190]), theirs: DYING, gap: 1.2, club: 40 }],
+  },
+  // tosses him up, and bats him out of the air
+  {
+    name: 'Fungo',
+    beats: [
+      { seconds: 0.12, his: pose(-14, -8, [44, -8, 88], [-36, -38, 60], [76, 88], [64, 84]), theirs: RUN_THROUGH, gap: 1.3, club: 90 },
+      { seconds: 0.16, his: pose(-22, -18, [56, -30, 88], [-30, -60, 54], [44, 52], [48, 56]), theirs: RUN_THROUGH, gap: 1.2, club: 75, does: 'bonk' },
+      { seconds: 0.24, his: pose(6, 16, [30, -10, 88], [-26, -32, 74], [128, 150], [120, 146]), theirs: HOISTED.theirs, gap: 1.15, up: 2, club: 165 },
+      { seconds: 0.22, his: COCKED_BAT, theirs: TURNED_OVER.theirs, gap: 1.2, up: 1.85, club: 232, crosses: [0, 86] },
+      { seconds: 0.26, cuts: 'waist', his: pose(-12, -10, [52, -6, 88], [-40, -44, 54], [80, 88], [74, 94]), theirs: pose(-262, -250, [-190, -200, -120], [-180, -190, -110], [-120, -100], [-110, -90]), gap: 1.25, up: 1.15, club: 92, crosses: [86, 0] },
+    ],
+    end: { damage: 0, launch: [10, 4], spin: 8, knockdown: true }, sounds: 'heavyPunch',
+  },
+  // is anybody home? he looks up to see who it is, and then it is about his legs
+  {
+    name: 'Knock, knock',
+    beats: [
+      { seconds: 0.2, his: TAPPING, theirs: WARY, gap: 1.05, club: 150 }, { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 124 }, { seconds: 0.14, his: TAPPING, theirs: { ...WARY, head: -24 }, gap: 1.05, club: 150, does: 'bonk' },
+      { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 124 }, { seconds: 0.4, his: COCKED_BAT, theirs: LOOKING_UP, gap: 1.15, club: 232, does: 'bonk' },
+      { seconds: 0.18, his: pose(-24, -18, [58, -24, 88], [-34, -60, 50], [40, 54], [44, 58]), theirs: LOOKING_UP, gap: 1.05, club: 68, cuts: 'waist' },
+    ],
+    end: { damage: 0, launch: [0.4, 3.2], spin: -8, knockdown: true }, sounds: 'heavyPunch',
+  },
+];
+
+// What he may do with somebody he gets hold of instead of throwing him. They all live through it
+const FLATTENED = pose(-262, -244, [-226, -300, -212], [-240, -316, -226], [-250, -220], [-270, -250]);
+const DROPPED_WITH = pose(-30, -20, [56, -34, 88], [-30, -60, 54], [50, 60], [42, 52]);
+export const GRAPPLES: Duel[] = [
+  // both his wrists, down with his guard, and then as fast as it goes
+  {
+    name: 'Sticky hands', damage: 18,
+    beats: [
+      { seconds: 0.16, his: pose(-8, -10, [26, -12, 88], [-22, -28, 78], [70, 96], [62, 90]), theirs: pose(-4, -6, [18, -8, 88], [-12, -24, 82], [60, 120], [50, 110]), gap: 0.7, hands: 'wrists' },
+      { seconds: 0.14, his: pose(-4, -12, [30, -20, 88], [-22, -36, 76], [30, 60], [24, 54]), theirs: pose(-22, -30, [24, -16, 88], [-10, -32, 80], [20, 40], [14, 34]), gap: 0.68, hands: 'wrists' },
+      { seconds: 0.12, his: JAB, theirs: PUMMELLED[0]!, gap: 0.7, jabs: 'near' }, { seconds: 0.09, his: CROSS, theirs: PUMMELLED[1]!, gap: 0.7, jabs: 'far', does: 'punch' },
+      { seconds: 0.09, his: JAB, theirs: PUMMELLED[0]!, gap: 0.7, jabs: 'near', does: 'punch' }, { seconds: 0.09, his: CROSS, theirs: PUMMELLED[1]!, gap: 0.7, jabs: 'far', does: 'punch' },
+      { seconds: 0.14, his: pose(-18, -8, [54, -4, 88], [-40, -46, 50], [88, 94], [78, 86]), theirs: ARCHED, gap: 0.76, does: 'punch' },
+    ],
+    end: { damage: 0, launch: [4.2, 1.8], spin: 2, knockdown: true }, sounds: 'heavyPunch',
+  },
+  // up, over, boom
+  {
+    name: 'Body slam', damage: 24,
+    beats: [GRABBED, HOISTED, TURNED_OVER, { seconds: 0.16, his: DROPPED_WITH, theirs: FLATTENED, gap: 0.74, up: 0.2 }, { seconds: 0.12, his: DROPPED_WITH, theirs: FLATTENED, gap: 0.74, up: 0.16, does: 'slam' }],
+    end: { damage: 0, launch: [0, 0], spin: 0, knockdown: true },
+  },
+];
+// the same with a wall at his back: his head against it, twice, and down it he slides
+const [HAULED_IN, SHOVED_BACK] = [pose(8, -6, [26, -10, 88], [-24, -32, 76], [70, 110], [62, 104]), pose(-26, -14, [56, -10, 88], [-40, -48, 52], [92, 96], [84, 90])];
+const [PULLED, BANGED] = [pose(-24, -20, [26, -18, 88], [-8, -32, 80], [60, 100], [50, 90]), pose(14, 50, [14, -8, 88], [-10, -20, 82], [20, 50], [-10, 20])];
+export const WALL_GRAPPLES: Duel[] = [{
+  name: 'Mind the wall', damage: 22,
+  beats: [
+    { seconds: 0.16, his: pose(-18, -10, [44, -12, 88], [-32, -38, 64], [92, 102], [84, 96]), theirs: pose(-10, -8, [18, -12, 88], [-10, -24, 80], [40, 110], [30, 100]), gap: 0.7, hands: 'head' },
+    { seconds: 0.16, his: HAULED_IN, theirs: PULLED, gap: 0.62, hands: 'head' }, { seconds: 0.1, his: SHOVED_BACK, theirs: BANGED, gap: 0.74, moves: 0.3, hands: 'head' },
+    { seconds: 0.18, his: HAULED_IN, theirs: PULLED, gap: 0.62, hands: 'head', does: 'crack' }, { seconds: 0.1, his: SHOVED_BACK, theirs: BANGED, gap: 0.74, moves: 0.3, hands: 'head' },
+    { seconds: 0.3, his: WARY, theirs: pose(6, -20, [34, -30, 88], [6, -44, 76], [6, 20], [-4, 10]), gap: 0.9, does: 'crack' },
+  ],
+  end: { damage: 0, launch: [0.1, 0], spin: 0.4, knockdown: true },
+}];
+
 // how he can finish somebody off with what he has in his hand
-export const killsWith = (weapon: ItemKind | null): Duel[] =>
-  weapon === 'sword' ? SWORD_KILLS : weapon === 'gun' ? PISTOL_KILLS : weapon === 'shotgun' ? SHOTGUN_KILLS : weapon === 'rifle' ? RIFLE_KILLS : weapon === 'extinguisher' ? EXTINGUISHER_KILLS : FIST_KILLS;
+const KILLS: Record<ItemKind, Duel[]> = { sword: SWORD_KILLS, gun: PISTOL_KILLS, shotgun: SHOTGUN_KILLS, rifle: RIFLE_KILLS, extinguisher: EXTINGUISHER_KILLS, bat: BAT_KILLS };
+export const killsWith = (weapon: ItemKind | null): Duel[] => weapon ? KILLS[weapon] : FIST_KILLS;
 
 // how much room over the floor it takes to swing somebody about
 const OVERHEAD = 0.75;

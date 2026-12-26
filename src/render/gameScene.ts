@@ -9,10 +9,12 @@ import type { Point } from '../sim/ragdoll.ts';
 import { minimap, Seen, type MapLine } from './minimap.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
 import { cueFor, layersOf, SOUNDS } from './sounds.ts';
-import { canisterArt, decorShape } from './furniture.ts';
+import { runShape } from './piping.ts';
+import { ballArt, canisterArt, kitArt, decorShape } from './furniture.ts';
+import { flames } from './fire.ts';
 import { SHEDDING_SECONDS, shedding } from './shedding.ts';
 import { interiorShape, vista } from './walls.ts';
-import { DARK, doorArt, darkness, inTheDark, ladderShape, lampShape, lightCone, paneArt, printerArt, wallShape } from './world.ts';
+import { DARK, doorArt, darkness, inTheDark, ladderShape, lampShape, lightCone, paneArt, wallShape } from './world.ts';
 import type { Paint } from './brush.ts';
 import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, fallingHat, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, itemShapes, LABEL_OFFSET, muzzleFlash, propShape, shards, SHATTER_SECONDS, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
 
@@ -289,21 +291,14 @@ export class GameScene extends Phaser.Scene {
       this.pen.lineStyle(2, 0x000000);
     }
     for (const prop of props) {
-      const art = printerArt(prop, this.sim.time) ?? paneArt(prop);
+      const art = prop.kind === 'ball' ? ballArt(prop) : paneArt(prop);
       if (art) {
         this.paint(art);
         this.pen.lineStyle(2, 0x000000);
         continue;
       }
-      const { outline, centre, angle, radius } = propShape(prop);
-      if (outline) {
-        this.polygon(outline, 0xffffff);
-        this.drawCrate(prop);
-      } else {
-        this.pen.fillStyle(0xffffff).fillCircle(centre.x * PIXELS_PER_METRE, -centre.y * PIXELS_PER_METRE, radius * PIXELS_PER_METRE);
-        this.pen.strokeCircle(centre.x * PIXELS_PER_METRE, -centre.y * PIXELS_PER_METRE, radius * PIXELS_PER_METRE);
-        this.line(centre, { x: centre.x + Math.cos(angle) * radius, y: centre.y + Math.sin(angle) * radius });
-      }
+      this.polygon(propShape(prop).outline!, 0xffffff);
+      this.drawCrate(prop);
     }
     for (const slab of slabs) this.polygon(slab, EARTH);
     // blinks before it goes
@@ -336,7 +331,8 @@ export class GameScene extends Phaser.Scene {
     this.drawSkeletons();
     this.drawEffects();
     this.pen.lineStyle(2, 0x000000);
-    for (const { at, angle, opacity } of this.sim.signpost?.arrows ?? []) this.polygon(arrowShape(at, angle), 0x000000, opacity);
+    const arrow = this.sim.signpost?.arrow;
+    if (arrow) this.polygon(arrowShape(arrow.at, arrow.angle), 0x000000, arrow.opacity);
     if (this.show) this.letterbox();
     this.drawHud();
     this.drawMap();
@@ -362,13 +358,19 @@ export class GameScene extends Phaser.Scene {
     const { left, right } = this.across();
     if (this.sim.level) this.paint(vista(left, right, this.view.y, this.view.y - this.view.height));
     for (const room of this.roomsInView()) this.paint(interiorShape(room));
+    const low = this.view.y - this.view.height, high = this.view.y + this.view.height;
+    for (const run of this.sim.level?.runs ?? []) if (run.points.some(({ y }) => y > low && y < high) && run.points.some(({ x }) => x > left) && run.points.some(({ x }) => x < right)) this.paint(runShape(run, left, right));
   }
 
   // what is behind everybody, and the walls between the rooms
   private drawFurniture(): void {
     const { decor, lamps, level } = this.sim;
     const high = (y: number): boolean => Math.abs(y - this.view.y) < this.view.height;
-    for (const thing of decor) if (this.inView(thing.x, 2) && high(thing.floor)) this.paint(decorShape(thing, this.sim.time));
+    for (const thing of decor) if (this.inView(thing.x, 2) && high(thing.floor)) {
+      this.paint(decorShape(thing, this.sim.time));
+      if (thing.fire) this.paint(flames(thing.fire));
+    }
+    for (const kit of this.sim.kits) if (this.inView(kit.at.x) && high(kit.floor)) this.paint(kitArt(kit));
     for (const canister of this.sim.canisters) this.paint(canisterArt(canister));
     for (const ladder of level?.ladders ?? []) if (this.inView(ladder.x)) this.paint(ladderShape(ladder));
     for (const lamp of lamps) {
@@ -384,7 +386,7 @@ export class GameScene extends Phaser.Scene {
   private drawDarkness(): void {
     const { lamps, time } = this.sim, flash = this.effects.some(({ event, born }) => event.kind === 'shot' && time - born < EFFECT_SECONDS / 2);
     for (const room of this.roomsInView()) {
-      const shapes = darkness(room, lamps);
+      const shapes = darkness(room, lamps, this.sim.fires);
       this.pen.fillStyle(DARK.colour, flash ? DARK.flash : shapes.length > 1 ? DARK.lit : DARK.opacity);
       for (const shape of shapes) this.fill(shape);
     }
@@ -410,6 +412,7 @@ export class GameScene extends Phaser.Scene {
     this.pen.lineStyle(2, 0x000000);
     for (const [from, to] of art.frame) this.line(from, to);
     this.pen.lineStyle(1, 0x000000);
+    for (const hole of art.holes) this.polygon(hole, 0x2b2f33);
     for (const patch of art.solid) this.polygon(patch, 0x000000);
     if (art.paper) this.polygon(art.paper, 0xffffff);
     for (const [from, to] of art.ink) this.line(from, to);
@@ -457,7 +460,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawEffects(): void {
-    this.effects = this.effects.filter(({ event, born }) => this.sim.time - born < (['shatter', 'smash', 'wreck', 'hat', 'door'].includes(event.kind) ? SHATTER_SECONDS : event.kind === 'smoke' ? SMOKE_SECONDS : event.kind === 'foam' ? FOAM_SECONDS : event.kind === 'shed' ? SHEDDING_SECONDS[event.what] : BLOOD_SECONDS));
+    this.effects = this.effects.filter(({ event, born }) => this.sim.time - born < (['shatter', 'smash', 'wreck', 'chip', 'hat', 'door'].includes(event.kind) ? SHATTER_SECONDS : event.kind === 'smoke' ? SMOKE_SECONDS : event.kind === 'foam' ? FOAM_SECONDS : event.kind === 'shed' ? SHEDDING_SECONDS[event.what] : BLOOD_SECONDS));
     for (const { event, born, floor } of this.effects) {
       const time = this.sim.time - born, age = time / EFFECT_SECONDS;
       for (const speck of bloodSpecks(event, time, floor)) this.capsule(speck, 0xd00000);

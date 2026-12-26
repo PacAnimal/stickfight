@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { Simulation, STEP } from '../../src/sim/simulation.ts';
+import { Hero } from '../../tools/hero.ts';
+
+// Plays for that long with the real keys, against everybody, with only the health he has
+function played(seed: number, seconds: number, buildings?: number): { sim: Simulation; hero: Hero; gate: number; furthest: number; kills: number } {
+  const sim = new Simulation({ level: true, seed, ...(buildings !== undefined && { buildings }) }), hero = new Hero(), dead = new Set<object>();
+  let gate = Infinity, furthest = 0;
+  for (let i = 0; i < seconds / STEP; i++) {
+    sim.step(hero.press(sim));
+    const { x } = sim.stickman.ragdoll.centre();
+    furthest = Math.max(furthest, x);
+    if (gate === Infinity && sim.level!.complex && x > sim.level!.complex.from) gate = hero.deaths;
+    for (const { figure } of sim.crew) if (figure.dead) dead.add(figure);
+  }
+  return { sim, hero, gate, furthest, kills: dead.size };
+}
+
+describe('somebody who only knows the keys', () => {
+  it.each([2, 10])('fights his way through the gate and down into the complex: level %i', seed => {
+    const { sim, hero, gate, kills } = played(seed, 180, 0);
+    expect(gate).toBeLessThanOrEqual(1);
+    expect(hero.used.length).toBeGreaterThan(0);
+    expect(sim.stickman.ragdoll.centre().y).toBeLessThan(sim.level!.complex!.y);
+    // hard, but not hopeless
+    expect(hero.deaths).toBeGreaterThan(0);
+    expect(hero.deaths).toBeLessThan(5);
+    expect(kills / hero.deaths).toBeGreaterThan(5);
+  }, 60_000);
+
+  it.each([1, 4])('gets well into the first buildings without dying much: level %i', seed => {
+    const { hero, furthest } = played(seed, 120);
+    expect(furthest).toBeGreaterThan(55);
+    expect(hero.deaths).toBeLessThan(3);
+  }, 60_000);
+
+  it('walks over to a health kit when he is hurt and nobody is about, and uses it', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero();
+    sim.build({ fittings: [{ kind: 'healthKit', x: 2.5, y: 0 }] });
+    sim.stickman.health = 30;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    for (let i = 0; i < 8 / STEP; i++) sim.step(hero.press(sim));
+    expect(hero.kits).toBeGreaterThan(0);
+    expect(sim.stickman.health).toBeGreaterThan(60);
+  });
+
+  it('plays the same level the same way every time', () => {
+    const end = (): unknown => played(3, 15, 0).sim.stickman.ragdoll.centre();
+    expect(end()).toEqual(end());
+  }, 60_000);
+});
+
+it('blows and bullets do less to him in a level, but not in the arena', () => {
+  expect(new Simulation({ level: true, seed: 1 }).stickman.feels).toBeLessThan(1);
+  expect(new Simulation({}).stickman.feels).toBe(1);
+});

@@ -73,6 +73,10 @@ const DEATH_FROM_ABOVE = 3;
 // no wall higher than this can be jumped at
 const HIGHEST_JUMP = 3.1;
 const AT_LADDER = 0.18;
+// a hole in the floor that he can get across
+const HOLE_ACROSS = 1.8;
+// how far back he goes to get up speed for it, how fast that has to be, and the most steps he spends on it
+const TAKE_OFF = { from: 1.5, speed: 1.9, steps: 240 };
 // steps low enough to walk up, and how closely he looks
 const WALKABLE = { step: 0.5, every: 0.28, farthest: 9 };
 // some do not bother with the handle
@@ -82,7 +86,7 @@ const DIVING_DISTANCE = 1.9;
 // Plays an enemy by pressing the same keys a person has.
 export class Fighter {
   // the first one waits to be found, later ones come looking
-  private alert: boolean;
+  alert: boolean;
   private rest: number;
   private blows = 0;
   private falls = 0;
@@ -95,6 +99,7 @@ export class Fighter {
   private sights: Point | null = null;
   // up was held a step ago, and only a new press is a jump
   private jumped = false;
+  private backing = 0;
   private pressed = false;
   private descents = 0;
   private heldUp = 0;
@@ -238,8 +243,8 @@ export class Fighter {
 
   // up and down to whatever floor he is on. null once they are on the same one
   private travel(self: Stickman, foe: Stickman, terrain: Terrain): Input | null {
-    if (self.clinging) return { ...NO_INPUT, up: true };
     const { x, y } = self.ragdoll.end('torso', 'end'), at = foe.ragdoll.end('torso', 'end'), mine = terrain.floorAt(x, y), his = terrain.floorAt(at.x, at.y), side = at.x > x ? 1 : -1;
+    if (self.clinging && !self.rung) return his < y - OTHER_FLOOR ? { ...NO_INPUT, down: true } : { ...NO_INPUT, up: true };
     const towards = (goal: number): Input => ({ ...NO_INPUT, [goal > x ? 'right' : 'left']: true });
     if (self.rung) return Math.abs(self.rung.ladder.to - his) < Math.abs(self.rung.ladder.from - his) ? { ...NO_INPUT, up: true } : { ...NO_INPUT, down: true };
     if (self.action === 'air') return this.dive(self, foe);
@@ -248,8 +253,11 @@ export class Fighter {
     // straight into a wall
     const wall = near.find(({ x: edge, y: height, side: faces, wall: solid }) => solid && faces === side && side * (edge - x) > 0 && side * (at.x - edge) > 0 && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP);
     const above = his - mine > OTHER_FLOOR, below = mine - his > OTHER_FLOOR;
-    if ((above || below) && !this.walks(x, at.x, y, terrain)) {
+    const hole = (ledge: Ledge): boolean => Math.abs(ledge.y - mine) < 0.2 && Math.abs(terrain.floorAt(ledge.x - ledge.side * HOLE_ACROSS, y) - ledge.y) < 0.2;
+    if ((above || below) && !this.walks(x, at.x, y, his, terrain)) {
       const ladder = terrain.ladders.filter(({ x: stands, from, to }) => Math.abs(stands - x) < LOOKING_ROUND && Math.abs((above ? from : to) - mine) < 0.2 && (above ? to - his < OTHER_FLOOR : his - from < OTHER_FLOOR)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+      // waits for him at the end of it
+      if (ladder && foe.rung?.ladder === ladder) return null;
       const jump = near.some(({ x: edge, y: height }) => Math.abs(edge - x) < Math.abs((ladder?.x ?? Infinity) - x) && (above ? height - his < OTHER_FLOOR && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP : Math.abs(height - mine) < 0.2));
       if (ladder && !jump) return Math.abs(ladder.x - x) > AT_LADDER ? towards(ladder.x) : { ...NO_INPUT, interact: !this.pressed };
     }
@@ -260,23 +268,42 @@ export class Fighter {
       if (self.ragdoll.facing !== up.side) return towards(up.x);
       return { ...NO_INPUT, up: !this.jumped };
     }
-    if (!below) return null;
+    if (!below) {
+      const gap = near.find(ledge => ledge.side === -side && side * (ledge.x - x) > -0.1 && side * (ledge.x - x) < TAKE_OFF.from && side * (at.x - ledge.x) > 0 && hole(ledge));
+      return gap ? this.leap(self, side, side * (gap.x - x)) : null;
+    }
     const edge = near.filter(ledge => Math.abs(ledge.y - mine) < 0.2 && ledge.side * (x - ledge.x) > -0.1).sort((a, b) => Math.abs(a.x - x) + Math.abs(a.x - at.x) - Math.abs(b.x - x) - Math.abs(b.x - at.x))[0];
     if (!edge) return null;
     const out = -edge.side;
-    return { ...towards(edge.x + out), up: out * (edge.x - x) < AT_THE_EDGE && self.ragdoll.facing === out && !this.jumped };
+    return { ...towards(edge.x + out), up: !hole(edge) && out * (edge.x - x) < AT_THE_EDGE && self.ragdoll.facing === out && !this.jumped };
+  }
+
+  // across a hole that far ahead, at a run. from standing he would only drop into it
+  private leap(self: Stickman, side: number, off: number): Input {
+    const ahead = { ...NO_INPUT, [side > 0 ? 'right' : 'left']: true, run: !self.running };
+    if (this.backing > 0 && off < TAKE_OFF.from - 0.1) {
+      this.backing--;
+      return { ...NO_INPUT, [side > 0 ? 'left' : 'right']: true };
+    }
+    this.backing = 0;
+    if (off > AT_THE_EDGE || self.ragdoll.facing !== side) return ahead;
+    if (side * self.ragdoll.velocity().x > TAKE_OFF.speed) return { ...ahead, up: !this.jumped };
+    this.backing = TAKE_OFF.steps;
+    return NO_INPUT;
   }
 
   // stairs, or a floor that only looks like another one
-  private walks(from: number, to: number, y: number, terrain: Terrain): boolean {
+  private walks(from: number, to: number, y: number, his: number, terrain: Terrain): boolean {
     const steps = Math.ceil(Math.abs(to - from) / WALKABLE.every);
     if (Math.abs(to - from) > WALKABLE.farthest) return false;
-    for (let i = 1, last = terrain.floorAt(from, y), above = y - last; i <= steps; i++) {
+    let last = terrain.floorAt(from, y);
+    for (let i = 1, above = y - last; i <= steps; i++) {
       const next = terrain.floorAt(from + (to - from) * i / steps, last + above);
       if (Math.abs(next - last) > WALKABLE.step) return false;
       last = next;
     }
-    return true;
+    // straight over him or under him is not there
+    return Math.abs(last - his) < WALKABLE.step;
   }
 
   // feet first now and then, if there is somebody to land on

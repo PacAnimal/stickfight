@@ -1,7 +1,7 @@
 import { Box, Vec2 } from 'planck';
 import { describe, expect, it } from 'vitest';
 import { ATTACKS } from '../../src/sim/attacks.ts';
-import { EXTINGUISHER_KILLS, FIST_KILLS, headroomFor, PISTOL_KILLS, RIFLE_KILLS, roundsFor, SHOTGUN_KILLS, SKEWER, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
+import { BAT_KILLS, EXTINGUISHER_KILLS, FIST_KILLS, headroomFor, PISTOL_KILLS, RIFLE_KILLS, roundsFor, SHOTGUN_KILLS, SKEWER, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
 import { isGun, type ItemKind } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { BONE_NAMES } from '../../src/sim/skeleton.ts';
@@ -158,7 +158,7 @@ it('an enemy with a sword runs him through as well', () => {
   expectIntact(player.frames);
 });
 
-describe.each<[ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]]>([['sword', 'lightPunch', SWORD_KILLS], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['extinguisher', 'lightPunch', EXTINGUISHER_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]])('finishing somebody off with %s', (weapon, key, kills) => {
+describe.each<[ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]]>([['sword', 'lightPunch', SWORD_KILLS], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['extinguisher', 'lightPunch', EXTINGUISHER_KILLS], ['bat', 'lightPunch', BAT_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]])('finishing somebody off with %s', (weapon, key, kills) => {
   it.each(kills.flatMap(kill => [1, 2, 3].map(seed => [kill.name, seed, kill] as const)))('%s, seed %i', (_, seed, kill) => {
     const { player, foe } = facing(weapon, { health: 5, seed }), { stickman } = player.sim;
     stickman.duelWith = () => kill;

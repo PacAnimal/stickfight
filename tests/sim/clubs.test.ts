@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BAT_MOVES, EXTINGUISHER_MOVES, KNEES } from '../../src/sim/attacks.ts';
+import { BAT_MOVES, EXTINGUISHER_MOVES, HEADBUTTS, KNEES } from '../../src/sim/attacks.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { Level, type Thing } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
+import { expectIntact } from './helpers.ts';
 
 const SEEDS = Array.from({ length: 10 }, (_, i) => (i + 1) * 7919);
 
@@ -37,6 +38,33 @@ describe('a kick at somebody right in front of him', () => {
   });
 });
 
+describe('a quick punch nose to nose', () => {
+  const many = Array.from({ length: 16 }, (_, i) => i + 1);
+  const butts = (player: Playtester): boolean => HEADBUTTS.includes(player.sim.stickman.attack!.strikes[0]!.move);
+
+  it.each([0.2, 0.3, 0.42])('is often a headbutt, which lands on his head, %s m off', x => {
+    let butted = 0;
+    for (const seed of many) {
+      const player = facing(x, seed), landed = hits(player, 'lightPunch 0.05');
+      if (!butts(player)) continue;
+      butted++;
+      expect([...landed, ...hits(player, 'wait 0.6')], `seed ${seed}`).toMatchObject([{ attack: 'lightPunch', weapon: null }]);
+      expectIntact(player.frames);
+    }
+    expect(butted).toBeGreaterThan(3);
+    expect(butted).toBeLessThan(many.length);
+  });
+
+  it.each([['with room for an arm', 0.9, null, undefined], ['with somebody else about', 0.3, 1.5, undefined], ['with something in his hand', 0.3, null, 'bat']] as const)('is never one %s', (_, x, other, holding) => {
+    for (const seed of many) {
+      const player = facing(x, seed, holding);
+      if (other) player.sim.sendIn({ x: other, fights: false });
+      player.play('wait 0.1, lightPunch 0.05');
+      expect(butts(player)).toBe(false);
+    }
+  });
+});
+
 describe('a baseball bat', () => {
   it.each(['lightPunch', 'heavyPunch'] as const)('hits with %s, whatever the distance', key => {
     for (const seed of SEEDS) for (const x of [0.6, 1, 1.25]) {
@@ -55,7 +83,7 @@ describe('a baseball bat', () => {
   });
 
   it('now and then comes up between his legs, and that hurts', () => {
-    const groins = SEEDS.flatMap(seed => {
+    const groins = [...SEEDS, ...SEEDS.map(seed => seed + 1), ...SEEDS.map(seed => seed + 2)].flatMap(seed => {
       const player = facing(1, seed, 'bat', 1000);
       return player.play('heavyPunch 0.05, wait 1.2').flatMap(({ events }) => events).filter(event => (event.kind === 'hit' && event.spot === 'groin') || event.kind === 'cry').map(({ kind }) => kind);
     });

@@ -5,6 +5,8 @@ import { SKELETON, type BoneName } from './skeleton.ts';
 const DEGREES = 180 / Math.PI;
 // a little too far away he still points at it
 const STRETCH = 1.25;
+// degrees past the end of the shoulder that are not worth swinging all the way round for
+const NEARLY = 40;
 
 // Bends an arm or leg so that it ends at a point, as straight as the distance allows. Far out of reach it is left alone.
 export function reachFor(pose: Pose, ragdoll: Ragdoll, side: 'near' | 'far', limb: 'arm' | 'leg', at: Point): Pose {
@@ -36,6 +38,7 @@ function beyond(pose: Pose, upper: 'nearUpperArm' | 'farUpperArm'): boolean {
 function shouldered(angle: number, ragdoll: Ragdoll, upper: 'nearUpperArm' | 'farUpperArm'): number {
   const { torso, [upper]: arm } = ragdoll.pose(), [least, most] = SKELETON[upper].limits, short = nearest(angle, arm - torso);
   const beyond = (way: number): number => Math.max(least - way, way - most, 0);
+  if (beyond(short) < NEARLY) return Math.max(least, Math.min(most, short));
   return [short, short + 360, short - 360].reduce((a, b) => beyond(b) < beyond(a) ? b : a);
 }
 

@@ -41,6 +41,14 @@ const papered = (wall: Wall): void => {
   brush.box(from, 0, to, 0.1, 0xd8d2c6, null);
 };
 
+// small ones all the way up, and a row of darker ones at the height of his chest
+function tiled(wall: Wall, colour: number, border: number): void {
+  const { brush, from, to, high } = wall;
+  brush.box(from, 0, to, high, colour, null);
+  grid(wall, 0, high, 0.3, 0.3, 0xcfdde0);
+  brush.box(from, 1.2, to, 1.35, border, null).box(from, 0, to, 0.1, border, null);
+}
+
 const WALLS: Record<Theme, (wall: Wall) => void> = {
   bare: ({ brush, from, to, high }) => void brush.box(from, 0, to, high, WHITE, null).box(from, 0, to, 0.1, 0xe4e4e4, null),
   office: papered,
@@ -77,6 +85,8 @@ const WALLS: Record<Theme, (wall: Wall) => void> = {
     brush.box(from, 0, to, 0.12, 0xf0cf50, null);
     every(from, to, 0.24, x => brush.shape([[x - 0.12, 0], [x - 0.02, 0], [Math.min(to, x + 0.08), 0.12], [x - 0.02, 0.12]], 0x555555, null));
   },
+  washroom: wall => tiled(wall, 0xe9f1f2, 0x7fb0b8),
+  showers: wall => tiled(wall, 0xe6eef4, 0x7a9cc0),
   laboratory: wall => {
     const { brush, from, to, high } = wall;
     brush.box(from, 0, to, high, 0xf4faf9, null);
@@ -85,7 +95,6 @@ const WALLS: Record<Theme, (wall: Wall) => void> = {
   },
   tunnel: wall => {
     concrete(wall, 0xe3e3df, 0xcfcfca);
-    conduits(wall, [0xc9d3d8, 0xd8b48c]);
   },
   // glass all along, with the street below
   walkway: ({ brush, from, to, high }) => {
@@ -110,8 +119,12 @@ const WALLS: Record<Theme, (wall: Wall) => void> = {
   },
   works: wall => {
     concrete(wall, 0xdfe0dc, 0xcdcec9);
-    conduits(wall, [0xd8a27a, 0xb9c8cf, 0xd9cf8c, 0xb9c8cf]);
     stripes(wall, 0, 0.1, 0.24);
+  },
+  // rock, where somebody has been in a hurry
+  shaft: ({ brush, from, to, high, style }) => {
+    brush.box(from, 0, to, high, 0xcfcfca, null);
+    every(0, high, 0.55, (y, i) => brush.line([[from, y - 0.1], [from + (to - from) * (0.3 + (i * 7 + style) % 5 * 0.1), y - 0.22], [to, y - 0.05]], 0xb5b5ae, 1.5));
   },
   // no windows, no names
   vault: wall => {
@@ -133,12 +146,6 @@ const stripes = ({ brush, from, to }: Wall, low: number, high: number, apart: nu
   brush.box(from, low, to, high, 0xf0cf50, null);
   every(from, to, apart, x => brush.shape([[x - apart / 2, low], [x - apart / 12, low], [Math.min(to, x + apart / 3), high], [x - apart / 12, high]], 0x555555, null));
 };
-// along the ceiling
-const conduits = ({ brush, from, to, high }: Wall, colours: number[]): void => colours.forEach((colour, i) => {
-  const y = high - 0.16 - i * 0.17;
-  brush.box(from, y - 0.05, to, y + 0.05, colour, 0x8d9aa4, 1);
-  every(from, to, 1.7 + i * 0.4, x => brush.box(x - 0.04, y - 0.07, Math.min(to, x + 0.04), y + 0.07, 0xb9bec2, 0x8d9aa4, 1));
-});
 
 export function interiorShape({ from, to, y, top, style, theme }: Interior): Paint[] {
   const brush = new Brush({ x: 0, y });

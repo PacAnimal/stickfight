@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COUPS_DE_GRACE, EXTINGUISHER_KILLS, FIST_KILLS, FLOOR_STABS, PISTOL_KILLS, RIFLE_KILLS, SHOTGUN_KILLS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
+import { BAT_KILLS, COUPS_DE_GRACE, EXTINGUISHER_KILLS, FIST_KILLS, FLOOR_STABS, PISTOL_KILLS, RIFLE_KILLS, SHOTGUN_KILLS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import { Showdown } from '../../src/sim/showdown.ts';
@@ -40,7 +40,7 @@ describe('nothing looks broken', () => {
     for (const { body } of [...player.sim.props, ...player.sim.items]) expect(body.getPosition().y).toBeGreaterThan(-20);
   }, 120_000);
 
-  const kills: [ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]][] = [['sword', 'lightPunch', [...SKEWERS, ...SWORD_KILLS]], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['extinguisher', 'lightPunch', EXTINGUISHER_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]];
+  const kills: [ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]][] = [['sword', 'lightPunch', [...SKEWERS, ...SWORD_KILLS]], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['extinguisher', 'lightPunch', EXTINGUISHER_KILLS], ['bat', 'lightPunch', BAT_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]];
   it.each(kills.flatMap(([weapon, key, duels]) => duels.map(duel => [duel.name, weapon, key, duel] as const)))('in %s', (_, weapon, key, duel) => {
     for (const side of [1, -1]) {
       const player = new Playtester({ props: false, seed: 2 }), { sim } = player, watch = new JankWatch();

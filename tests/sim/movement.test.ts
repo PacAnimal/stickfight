@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Frame } from '../../src/sim/playtester.ts';
+import { Playtester, type Frame } from '../../src/sim/playtester.ts';
 import { RUN_SPEED, WALK_SPEED } from '../../src/sim/stickman.ts';
 import { alone, eventsOf, expectIntact, expectStanding, highest, lowest, poseError, withProps } from './helpers.ts';
 
@@ -223,4 +223,22 @@ it('stops dead when he ducks out of a walk', () => {
     player.hold('down', 0.8);
     expect(player.now.centre.x - x).toBeLessThan(0.3);
   }
+});
+
+it.each(['rifle', 'shotgun'] as const)('lifts his knees when he runs with a %s, and the gun goes up and down with him', kind => {
+  const player = new Playtester({ props: false }), { stickman } = player.sim;
+  stickman.take(player.sim['lay'](kind, 0));
+  player.wait(0.3);
+  player.tap('run');
+  player.hold('right', 1);
+  const thighs: number[] = [], barrel: number[] = [];
+  for (let i = 0; i < 120; i++) {
+    player.hold('right', 1 / 120);
+    thighs.push(stickman.ragdoll.pose().nearThigh);
+    barrel.push(stickman.holding!.direction().y);
+  }
+  expect(Math.max(...thighs)).toBeGreaterThan(62);
+  expect(Math.max(...barrel) - Math.min(...barrel)).toBeGreaterThan(0.15);
+  // never at his own feet
+  expect(Math.min(...barrel)).toBeGreaterThan(-0.6);
 });

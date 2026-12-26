@@ -1,14 +1,22 @@
-import { BLACK, Brush, GLOW, GREY, LEAF, PALE, WATER, WHITE, type Paint } from './brush.ts';
+import { BLACK, Brush, GLOW, GREY, LEAF, PALE, WATER, WHITE, type Corner, type Paint } from './brush.ts';
+import { scorched } from './fire.ts';
+import { moved, takenApart } from './pieces.ts';
 import { PICTURES } from './pictures.ts';
 import { CANISTER, type Canister } from '../sim/canister.ts';
 import type { SimEvent } from '../sim/events.ts';
-import { DECOR, type Decor, type DecorKind } from '../sim/scenery.ts';
+import { HEALTH_KIT, type HealthKit } from '../sim/healthKit.ts';
+import { BALL, RING } from '../sim/basketball.ts';
+import type { Prop } from '../sim/simulation.ts';
+import { DECOR, LEAKING_SECONDS, LEAKS, PRINTER, type Decor, type DecorKind, type PartKind, type PartName } from '../sim/scenery.ts';
 
 // What stands about, whole and broken, and the pieces that fly.
 
 // how it still shakes from the last blow
 const WOBBLE = { most: 0.13, speed: 17, fading: 3.5 };
 const wobble = ({ sinceHit, direction }: Decor): number => sinceHit > 2 ? 0 : -direction * WOBBLE.most * Math.exp(-WOBBLE.fading * sinceHit) * Math.cos(WOBBLE.speed * sinceHit);
+
+// the share of a round it takes to print a sheet
+const SHEET = 0.55;
 
 const FRAMES = [0x8a6a3a, 0x3a3a3a, 0xb8923f, 0x5d4030, 0xd9d4c8];
 // rows of them side by side, the more gaps the more often they have been hit
@@ -20,6 +28,11 @@ function books(brush: Brush, left: number, right: number, low: number, seed: num
     x += wide;
   }
 }
+
+// a pipe, its joints, and the one under it
+const VALVES = [[0xb87a4a, 0x8a5a36, 0xb9c3c9], [0x5b9bd0, 0x41779f, 0xb9c3c9], [0x7f9a72, 0x5f7755, 0xb87a4a], [0xd2453a, 0xa8342b, 0x8d989f], [0xf0cf50, 0xc9a93a, 0x7d7468], [0x9aa4aa, 0x6f7a80, 0x5b9bd0]] as const;
+
+const CARS = [0xb84040, 0x3f6fa0, 0x4d5358, 0xd9d4c8, 0x5f7a5a, 0xc9963a];
 
 // little lights that go on and off, each at its own pace
 const blinks = (i: number, time: number): boolean => Math.sin(time * (3 + i * 7 % 5) + i * 2.4) > -0.2;
@@ -45,7 +58,58 @@ const flask = (brush: Brush, x: number, y: number, colour: number): void => void
 const OAK = 0x9c7448, BIRCH = 0xe3cfae, STEEL = 0xc3ccd2, MARBLE = 0xe9e7e1;
 
 // hits is how often it has been hit, for what can lose something and still stand
-const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time: number) => void> = {
+const toilet = (brush: Brush): void => {
+  brush.box(-0.19, 0.52, 0.19, 0.86, WHITE).shape([[-0.12, 0], [0.12, 0], [0.1, 0.18], [0.2, 0.4], [-0.2, 0.4], [-0.1, 0.18]], WHITE).box(-0.22, 0.4, 0.22, 0.46, WHITE).round(0.11, 0.8, 0.02, 0x8d989f);
+};
+
+// what is behind a door that may come off
+const BEHIND_DOORS: Partial<Record<DecorKind, (brush: Brush, serial: number, hits: number, time: number) => void>> = {
+  cubicle: (brush, _, hits) => {
+    brush.box(-0.54, 0.16, 0.54, 1.86, 0xe4ebed).box(-0.4, 1.05, -0.3, 1.15, WHITE, BLACK, 1).line([[-0.34, 1.06], [-0.34, 0.9 - hits * 0.06]], WHITE, 5);
+    toilet(brush);
+    if (hits > 2) brush.line([[-0.12, 0.86], [-0.04, 0.7], [-0.09, 0.6]], BLACK, 1.5).line([[0.1, 0.4], [0.04, 0.28], [0.08, 0.2]], BLACK, 1.5);
+  },
+  shower: (brush, serial, _, time) => {
+    brush.box(-0.5, 0, 0.5, 2.12, 0xdcebee).box(-0.5, 0, 0.5, 0.07, WHITE);
+    for (let y = 0.4; y < 2.1; y += 0.34) brush.line([[-0.5, y], [0.5, y]], 0xb8cdd2, 1);
+    for (const x of [-0.25, 0, 0.25]) brush.line([[x, 0.07], [x, 2.1]], 0xb8cdd2, 1);
+    brush.line([[-0.32, 0.95], [-0.32, 1.98], [-0.14, 1.98]], 0x8d989f, 4).shape([[-0.24, 1.94], [-0.04, 1.94], [-0.08, 2.02], [-0.2, 2.02]], 0x8d989f).round(-0.32, 1.05, 0.05, 0xd05040);
+    if (serial % 2) for (let i = 0; i < 9; i++) {
+      const x = -0.22 + i % 5 * 0.04, y = 1.9 - (time * 2.6 + i * 0.37) % 1.8;
+      brush.line([[x, y], [x + (i % 5 - 2) * 0.012, Math.max(0.08, y - 0.16)]], 0x7db7dc, 1.5);
+    }
+  },
+};
+
+const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time: number, gone: ReadonlySet<PartName>, way: 1 | -1) => void> = {
+  // the door stands ajar, and what is in there shows
+  cubicle: (brush, serial) => {
+    const panel = [0x8fb0b8, 0xb9a88c, 0x9aa7c0][serial % 3]!;
+    brush.box(-0.58, 0.12, -0.5, 1.96, panel).box(0.5, 0.12, 0.58, 1.96, panel).box(-0.58, 1.88, 0.58, 1.98, panel).line([[-0.54, 0], [-0.54, 0.12]], BLACK, 3).line([[0.54, 0], [0.54, 0.12]], BLACK, 3);
+    brush.shape([[0.5, 0.22], [0.5, 1.84], [0, 1.78], [0, 0.16]], panel).round(0.06, 1, 0.025, 0xd0d6da);
+  },
+  sink: (brush, serial, _, time) => {
+    brush.box(-0.08, 0, 0.08, 0.62, WHITE).shape([[-0.31, 0.86], [-0.24, 0.62], [0.24, 0.62], [0.31, 0.86]], WHITE).line([[-0.02, 0.86], [-0.02, 0.98], [0.1, 0.98], [0.1, 0.94]], 0x8d989f, 4);
+    // a tap nobody turned off properly
+    const drop = (time * 0.7 + serial * 0.37) % 1;
+    if (serial % 3 === 0 && drop < 0.25) brush.round(0.1, 0.93 - drop * 0.25, 0.012, 0x7db7dc, null);
+  },
+  mirror: brush => brush.box(-0.3, 0, 0.3, 0.72, 0xb9c3c9).box(-0.26, 0.04, 0.26, 0.68, 0xdcecf2, null).line([[-0.18, 0.2], [0.05, 0.6]], WHITE, 5).line([[-0.06, 0.14], [0.14, 0.48]], WHITE, 3),
+  urinal: brush => brush.shape([[-0.2, 0.74], [0.2, 0.74], [0.2, 0.2], [0.12, 0.02], [-0.12, 0.02], [-0.2, 0.2]], WHITE).shape([[-0.13, 0.62], [0.13, 0.62], [0.13, 0.28], [0, 0.18], [-0.13, 0.28]], 0xe4ebed, BLACK, 1).line([[0, 0.74], [0, 0.9]], 0x8d989f, 4),
+  // some of them somebody left running
+  shower: brush => {
+    // the glass door is half open
+    brush.shape([[0.5, 0.07], [0.5, 1.95], [0, 1.9], [0, 0.03]], 0xc9e2ea).line([[0.12, 0.5], [0.34, 1.2]], WHITE, 4).line([[0.05, 0.9], [0.05, 1.15]], 0x8d989f, 4);
+    brush.line([[-0.52, 0], [-0.52, 2.2], [0.52, 2.2], [0.52, 0]], 0x8d989f, 5);
+  },
+  // paper comes out of the side, sheet after sheet
+  printer: (brush, serial, _, time) => {
+    const round = (time + serial * 0.31) / PRINTER.seconds % 1, busy = round < SHEET, shake = busy ? Math.sin(time * 90) * 0.004 : 0, out = busy ? 0.3 * round / SHEET : 0.3;
+    brush.shape([[0.48, 0.6], [0.48, 0.62], [0.5 + out, 0.56], [0.5 + out, 0.54]], WHITE, BLACK, 1).box(-0.5 + shake, 0, 0.5 + shake, 0.86, 0xe9e9e6).box(-0.46 + shake, 0.86, 0.46 + shake, 1, 0xcfd2d4);
+    for (const low of [0.08, 0.34]) brush.box(-0.42, low, 0.42, low + 0.2, WHITE, BLACK, 1).line([[-0.09, low + 0.1], [0.09, low + 0.1]], BLACK, 3);
+    brush.box(-0.42, 0.66, -0.05, 0.8, 0x35506b, BLACK, 1).round(0.12, 0.73, 0.03, busy ? 0x40c060 : GREY, BLACK);
+  },
+  hoop: brush => brush.box(-0.52, 0, 0.52, 0.78, WHITE).box(-0.2, 0.18, 0.2, 0.5, WHITE, 0xe0662a, 3),
   stand: (brush, serial) => {
     brush.box(-0.2, 0, 0.2, 0.85, WHITE).box(-0.22, 0.85, 0.22, 0.92, WHITE);
     const colour = [0x7c9fc4, 0xc98a5a, 0x9a7fb8][serial % 3]!;
@@ -200,15 +264,42 @@ const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time
   sandbags: (brush, serial, hits) => {
     for (const [row, count] of [4, 3, 2].entries()) for (let i = 0; i < count; i++) if (row < 2 || i >= hits) brush.round((i - (count - 1) / 2) * 0.32 + (serial + row) % 2 * 0.02, 0.14 + row * 0.25, 0.18, (i + row) % 2 ? 0xc9b483 : 0xbda874, BLACK, 0.14);
   },
-  car: (brush, serial, hits) => {
-    const colour = [0xb84040, 0x3f6fa0, 0x4d5358, 0xd9d4c8, 0x5f7a5a, 0xc9963a][serial % 6]!, way = serial % 2 ? 1 : -1, at = (corners: readonly (readonly [number, number])[]) => corners.map(([x, y]) => [x * way, y] as const);
-    brush.shape(at([[-1.68, 0.3], [1.66, 0.3], [1.68, 0.62], [1.5, 0.76], [0.85, 0.84], [0.4, 1.32], [-0.75, 1.34], [-1.25, 0.88], [-1.62, 0.82]]), colour);
-    const glass = hits > 1 ? 0x3c464c : WATER;
-    brush.shape(at([[0.72, 0.85], [0.34, 1.24], [-0.12, 1.25], [-0.12, 0.85]]), glass).shape(at([[-0.22, 0.85], [-0.22, 1.25], [-0.7, 1.25], [-1.05, 0.88]]), glass);
-    brush.line(at([[-0.17, 0.36], [-0.17, 0.84]]), BLACK, 1).line(at([[-0.42, 0.72], [-0.28, 0.72]]), BLACK, 2.5);
-    brush.shape(at([[1.55, 0.6], [1.67, 0.58], [1.67, 0.68], [1.55, 0.72]]), hits > 0 ? 0x3c464c : GLOW).shape(at([[-1.66, 0.64], [-1.56, 0.64], [-1.56, 0.76], [-1.64, 0.76]]), 0xd05040);
-    for (const x of [-1.05, 1.05]) brush.round(x, 0.29, 0.29, 0x333333).round(x, 0.29, 0.15, 0xc3ccd2);
-    if (hits > 2) brush.line(at([[0.95, 0.8], [1.1, 0.62], [1.25, 0.74]]), BLACK, 2);
+  // hinged at the front, both doors, with the handle at the back. it sinks where a tyre is flat
+  car: (brush, serial, hits, _, gone, way) => {
+    const flat = { front: gone.has('frontTyre') ? 0.09 : 0, rear: gone.has('rearTyre') ? 0.09 : 0 }, sinks = (x: number): number => flat.rear + (flat.front - flat.rear) * (x + 1.05) / 2.1;
+    const at = (...corners: Corner[]): Corner[] => corners.map(([x, y]) => [x * way, y - sinks(x)]), colour = CARS[serial % CARS.length]!, seam = 1.2;
+    brush.shape(at([-1.68, 0.3], [1.66, 0.3], [1.7, 0.5], [1.68, 0.64], [1.5, 0.76], [0.85, 0.85], [0.42, 1.31], [0.3, 1.34], [-0.7, 1.34], [-0.82, 1.31], [-1.25, 0.88], [-1.64, 0.84], [-1.7, 0.6]), colour);
+    // windscreen and rear window, seen from the side
+    brush.line(at([0.76, 0.87], [0.4, 1.27]), PALE, 3).line(at([-1.17, 0.9], [-0.84, 1.26]), PALE, 3);
+    const pane = (name: PartName, ...corners: Corner[]): void => {
+      const broken = gone.has(name), [a, b, c, d] = corners as [Corner, Corner, Corner, Corner], mix = (from: Corner, to: Corner, share: number): Corner => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
+      brush.shape(at(...corners), broken ? 0x2f363b : WATER, BLACK, 1.5);
+      if (!broken) return void brush.line(at(mix(mix(a, b, 0.25), mix(d, c, 0.25), 0.3), mix(mix(a, b, 0.8), mix(d, c, 0.8), 0.45)), WHITE, 2);
+      // what is left along the edge
+      brush.shape(at(a, mix(a, b, 0.3), mix(a, d, 0.12), mix(mix(a, d, 0.25), mix(b, c, 0.25), 0.22), mix(a, d, 0.4), mix(mix(a, d, 0.6), mix(b, c, 0.6), 0.16), mix(a, d, 0.75), mix(d, c, 0.25), d), WATER, BLACK, 0.75);
+    };
+    // each from its lower front corner, up, back and down
+    pane('frontWindow', [0.62, 0.88], [0.32, 1.25], [-0.12, 1.26], [-0.12, 0.88]);
+    pane('rearWindow', [-0.22, 0.88], [-0.22, 1.26], [-0.7, 1.26], [-0.7, 0.88]);
+    pane('quarterWindow', [-0.76, 0.88], [-0.76, 1.25], [-0.8, 1.24], [-1.08, 0.9]);
+    brush.line(at([0.68, 0.85], [0.7, 0.62], [0.66, 0.38], [-0.17, 0.38], [-0.17, 1.28]), BLACK, seam).line(at([-0.17, 0.38], [-0.66, 0.38], [-0.72, 0.56], [-0.83, 0.66], [-0.83, 0.88], [-0.73, 0.88], [-0.73, 1.28]), BLACK, seam);
+    for (const x of [-0.09, -0.76]) brush.box(Math.min(x * way, (x + 0.13) * way), 0.735 - sinks(x), Math.max(x * way, (x + 0.13) * way), 0.77 - sinks(x), 0xe3e6e8, BLACK, 1);
+    brush.shape(at([0.56, 0.88], [0.66, 0.88], [0.66, 0.97], [0.58, 0.97]), colour, BLACK, 1);
+    brush.line(at([0.95, 0.6], [0.6, 0.6]), BLACK, 0.75).line(at([-1.62, 0.44], [-1.36, 0.44]), BLACK, 1).line(at([1.38, 0.44], [1.67, 0.44]), BLACK, 1);
+    brush.shape(at([1.53, 0.6], [1.68, 0.57], [1.67, 0.68], [1.54, 0.73]), gone.has('headlight') ? 0x3c464c : GLOW).shape(at([-1.68, 0.64], [-1.55, 0.64], [-1.55, 0.78], [-1.65, 0.78]), gone.has('tailLight') ? 0x3c464c : 0xd05040);
+    if (hits > 4) brush.line(at([0.95, 0.82], [1.08, 0.66], [1.2, 0.78], [1.32, 0.68]), BLACK, 2);
+    if (hits > 2) brush.line(at([-1.3, 0.62], [-1.42, 0.7], [-1.36, 0.8]), BLACK, 1.5);
+    for (const [x, blown] of [[-1.05, flat.rear], [1.05, flat.front]] as const) {
+      const y = 0.29 - blown, wide = blown ? 0.32 : 0.29;
+      brush.round(x * way, 0.32 - sinks(x), 0.33, 0x24282b, null);
+      if (blown) brush.shape([[-wide - 0.04, 0], [wide + 0.04, 0], [wide, 0.09], [0.25, 0.28], [0.1, 0.42], [-0.1, 0.42], [-0.25, 0.28], [-wide, 0.09]].map(([dx = 0, dy = 0]) => [x * way + dx, dy] as const), 0x333333);
+      else brush.round(x * way, y, 0.29, 0x333333);
+      brush.round(x * way, y, 0.17, 0xc3ccd2).round(x * way, y, 0.05, 0x8d989f, BLACK);
+      for (let spoke = 0; spoke < 5; spoke++) {
+        const angle = spoke * Math.PI * 0.4 + serial;
+        brush.line([[x * way + Math.cos(angle) * 0.06, y + Math.sin(angle) * 0.06], [x * way + Math.cos(angle) * 0.15, y + Math.sin(angle) * 0.15]], 0x5b6469, 2);
+      }
+    }
   },
   // somebody in there, and now and then he moves
   tank: (brush, serial, hits, time) => {
@@ -263,15 +354,46 @@ const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time
     else if (serial % 3 === 1) brush.line([[-0.15, 1.45], [0, 1.5], [0.15, 1.45]], 0x8fa05a, 4);
   },
   pipes: (brush, serial, _, time) => {
-    brush.box(-0.6, 0.36, 0.6, 0.5, 0xb87a4a).box(-0.6, 0.12, 0.1, 0.22, STEEL).box(0.1, 0, 0.2, 0.22, STEEL);
-    for (const x of [-0.5, 0.5]) brush.box(x - 0.04, 0.33, x + 0.04, 0.53, 0x8a5a36);
+    const [main, joint, low] = VALVES[serial % VALVES.length]!;
+    brush.box(-0.6, 0.36, 0.6, 0.5, main).box(-0.6, 0.12, 0.1, 0.22, low).box(0.1, 0, 0.2, 0.22, low);
+    for (const x of [-0.5, 0.5]) brush.box(x - 0.04, 0.33, x + 0.04, 0.53, joint);
     brush.box(-0.17, 0.22, -0.13, 0.31, 0x555b60).round(-0.15, 0.31, 0.075, 0xc23b3b, BLACK, 0.03);
     dial(brush, 0.25, 0.43, 0.09, time, serial);
   },
+  // the door open or shut, switches, a meter, or a big handle
   fusebox: (brush, serial, hits, time) => {
-    brush.box(-0.25, 0, 0.25, 0.5, 0x8d989f).box(-0.2, 0.05, 0.2, 0.45, 0xb8c2c8, BLACK, 1).line([[-0.12, 0.5], [-0.12, 0.65]], 0x555b60, 4).line([[0.1, 0.5], [0.1, 0.65]], 0x555b60, 4);
-    brush.shape([[0, 0.4], [-0.09, 0.22], [-0.01, 0.22], [-0.03, 0.09], [0.09, 0.28], [0.01, 0.28]], 0xf0cf50);
-    if (hits === 0) lights(brush, -0.16, 0.38, 2, serial, time, 0.27);
+    const design = serial % 5, colour = [0x8d989f, 0x6f8f7a, 0xc9c4b4, 0x7f8a96, 0xb0583f][design]!, bolt = (x: number, y: number, size: number): void => void brush.shape([[0, 0.17], [-0.09, -0.01], [-0.01, -0.01], [-0.03, -0.14], [0.09, 0.05], [0.01, 0.05]].map(([dx = 0, dy = 0]) => [x + dx * size, y + dy * size] as const), 0xf0cf50);
+    brush.box(-0.25, 0, 0.25, 0.65, colour).box(-0.2, 0.05, 0.2, 0.6, design === 2 ? 0x3b4147 : 0xb8c2c8, BLACK, 1);
+    if (design === 0) bolt(0, 0.28, 1);
+    if (design === 1) {
+      for (const y of [0.12, 0.27]) for (const x of [-0.12, -0.04, 0.04, 0.12]) brush.box(x - 0.025, y, x + 0.025, y + 0.1, 0x33383c, null).box(x - 0.015, y + 0.05, x + 0.015, y + 0.09, WHITE, null);
+      bolt(0, 0.45, 0.5);
+    }
+    // somebody never shut it
+    if (design === 2) {
+      brush.shape([[-0.25, 0], [-0.42, 0.06], [-0.42, 0.7], [-0.25, 0.65]], colour);
+      for (const [n, y] of [0.12, 0.26, 0.4].entries()) brush.box(-0.15, y, 0.15, y + 0.08, 0xe8e4d8, BLACK, 1).line([[-0.1, y + 0.08], [-0.05 + n * 0.05, y + 0.14]], [0xd05040, 0x4aa0e0, 0xe0b840][n]!, 2);
+    }
+    if (design === 3) {
+      dial(brush, 0, 0.42, 0.11, time, serial);
+      bolt(0, 0.17, 0.6);
+    }
+    if (design === 4) {
+      brush.box(-0.04, 0.12, 0.04, 0.42, 0x33383c).line([[0, 0.27], [0.12, 0.44]], BLACK, 5).round(0.13, 0.46, 0.035, 0xd05040);
+      bolt(-0.11, 0.2, 0.5);
+    }
+    if (hits === 0) lights(brush, -0.16, 0.54, 2, serial, time, 0.29);
+  },
+  // where the cables meet, with the lid on, or without
+  junction: (brush, serial) => {
+    const lid = [0xcfd5d8, 0xa9b3b9, 0xe0dccf][serial % 3]!;
+    for (const y of [0.1, 0.26]) for (const side of [-1, 1]) brush.box(side * 0.18 - 0.03, y - 0.03, side * 0.18 + 0.03, y + 0.03, 0x7c868c, BLACK, 1);
+    brush.box(-0.16, 0, 0.16, 0.36, lid);
+    if (serial % 2) {
+      brush.box(-0.12, 0.05, 0.12, 0.31, 0x3b4147, BLACK, 1);
+      for (const [n, colour] of [0xd05040, 0x4aa0e0, 0xe0b840].entries()) brush.line([[-0.08 + n * 0.08, 0.31], [0.06 - n * 0.05, 0.19], [-0.07 + n * 0.07, 0.05]], colour, 2.5);
+    }
+    else for (const x of [-0.12, 0.12]) for (const y of [0.05, 0.31]) brush.round(x, y, 0.015, 0x555b60, null);
   },
   cupboard: (brush, serial) => {
     const colour = [0xdfe8ea, 0xe8d2b8, 0xc9dcc0][serial % 3]!;
@@ -315,29 +437,86 @@ const REMAINS: Partial<Record<DecorKind, (brush: Brush) => void>> = {
   tallClock: brush => brush.box(-0.23, 0, 0.23, 0.4, 0x7c5233).shape([[-0.18, 0.4], [0.18, 0.4], [0.16, 0.62], [0.05, 0.52], [-0.06, 0.8], [-0.18, 0.66]], 0x7c5233),
   statue: brush => brush.box(-0.25, 0, 0.25, 0.1, MARBLE).box(-0.19, 0.1, 0.19, 0.72, MARBLE).shape([[-0.12, 0.72], [0.12, 0.72], [0.1, 0.84], [0.02, 0.8], [-0.06, 0.9]], MARBLE),
   pipes: brush => brush.shape([[-0.6, 0.36], [-0.3, 0.36], [-0.22, 0.32], [-0.26, 0.5], [-0.6, 0.5]], 0xb87a4a).shape([[0.6, 0.36], [0.34, 0.36], [0.28, 0.42], [0.36, 0.5], [0.6, 0.5]], 0xb87a4a),
-  fusebox: brush => brush.box(-0.25, 0, 0.25, 0.5, 0x33383c).line([[-0.12, 0.5], [-0.06, 0.3], [-0.16, 0.12]], 0xd05040, 2.5).line([[0.1, 0.5], [0.02, 0.28], [0.1, 0.05]], 0x4aa0e0, 2.5),
+  junction: brush => brush.box(-0.16, 0, 0.16, 0.36, 0x33383c).line([[-0.08, 0.36], [-0.02, 0.2], [-0.12, 0.06]], 0xd05040, 2.5).line([[0.06, 0.36], [0.02, 0.22], [0.12, 0.12], [0.07, -0.06]], 0xe0b840, 2.5),
+  fusebox: brush => brush.box(-0.25, 0, 0.25, 0.65, 0x33383c).line([[-0.12, 0.5], [-0.06, 0.3], [-0.16, 0.12]], 0xd05040, 2.5).line([[0.1, 0.5], [0.02, 0.28], [0.1, 0.05]], 0x4aa0e0, 2.5),
+  cubicle: brush => brush.box(-0.58, 0.12, -0.5, 1.2, 0xb9c3c9).shape([[0.5, 0.12], [0.58, 0.12], [0.58, 0.8], [0.5, 0.66]], 0xb9c3c9).shape([[-0.14, 0], [0.14, 0], [0.12, 0.16], [0.2, 0.3], [0.05, 0.22], [-0.05, 0.34], [-0.16, 0.26]], WHITE).line([[0, 0.2], [0, 0.36]], 0x8d989f, 4),
+  sink: brush => brush.shape([[-0.08, 0], [0.08, 0], [0.08, 0.4], [0, 0.34], [-0.08, 0.5]], WHITE).line([[0, 0.38], [0, 0.6]], 0x8d989f, 4),
+  mirror: brush => brush.box(-0.3, 0, 0.3, 0.72, 0xa9b3b9).shape([[-0.26, 0.04], [0.1, 0.04], [-0.05, 0.2], [-0.26, 0.3]], 0xdcecf2, BLACK, 1),
+  urinal: brush => brush.shape([[-0.2, 0.74], [0.2, 0.74], [0.14, 0.56], [0.02, 0.64], [-0.1, 0.5]], WHITE).line([[0, 0.74], [0, 0.9]], 0x8d989f, 4),
+  shower: brush => brush.box(-0.5, 0, 0.5, 0.07, WHITE).shape([[-0.5, 0.07], [0.5, 0.07], [0.5, 0.9], [0.24, 1.2], [0, 0.8], [-0.2, 1.7], [-0.5, 2]], 0xdcebee).line([[-0.32, 0.95], [-0.32, 1.98]], 0x8d989f, 4).line([[-0.52, 0], [-0.52, 2.2], [0.1, 2.2]], 0x8d989f, 5),
+  printer: brush => brush.shape([[-0.5, 0], [0.5, 0], [0.5, 0.5], [0.3, 0.42], [0.12, 0.62], [-0.15, 0.48], [-0.32, 0.72], [-0.5, 0.6]], 0xcfd2d4).box(-0.42, 0.08, 0.42, 0.28, WHITE, BLACK, 1).line([[-0.1, 0.5], [0.02, 0.78]], 0x35506b, 3),
+  hoop: brush => brush.shape([[-0.5, 0.5], [-0.3, 0.42], [-0.22, 0.6], [0, 0.5], [0.1, 0.62], [0.26, 0.55], [0.26, 0.78], [-0.5, 0.78]], WHITE).line([[-0.05, 0.5], [0.05, 0.2], [0.3, 0.02]], 0xe0662a, 4),
   cupboard: brush => brush.shape([[-0.45, 0.12], [-0.2, 0.2], [0.05, 0.1], [0.45, 0.22], [0.45, 0.6], [-0.45, 0.6]], 0xcfc4b2),
 };
+
+// the ring faces us, and the net kicks out when a ball drops through
+function ring(brush: Brush, swish: number): void {
+  const { half, y } = RING, kick = swish > 1.5 ? 0 : Math.exp(-4 * swish) * Math.sin(swish * 22), low = y - 0.36 + kick * 0.12, narrow = half * (0.55 + 0.3 * Math.abs(kick)), mid = (y + low) / 2;
+  for (let i = 0; i < 5; i++) {
+    const at = (i / 2 - 1), next = (Math.min(4, i + 1) / 2 - 1), last = (Math.max(0, i - 1) / 2 - 1);
+    for (const to of [next, last]) brush.line([[at * half, y], [to * (half + narrow) / 2, mid], [at * narrow, low]], GREY, 1.5);
+  }
+  brush.line([[-half, y], [half, y]], 0xe0662a, 5);
+}
+
+// it turns, so its seams do
+export function ballArt({ body }: Prop): Paint[] {
+  const { x, y } = body.getPosition(), brush = new Brush({ x, y }, body.getAngle()), { radius } = BALL, seam = (side: number): Corner[] => [-1, -0.5, 0, 0.5, 1].map(up => [side * radius * (0.45 + 0.25 * up * up), up * radius * 0.86 ] as const);
+  return brush.round(0, 0, radius, 0xe58a2f).line([[-radius, 0], [radius, 0]], BLACK, 1).line([[0, -radius], [0, radius]], BLACK, 1).line(seam(1), BLACK, 1).line(seam(-1), BLACK, 1).paints;
+}
+
+// out of the pipe, less and less of it, and what has run out onto the floor
+function leak(brush: Brush, pipe: number, high: number, since: number, time: number): void {
+  const wet = Math.min(1, since / 3) * 0.9, left = Math.max(0, 1 - since / LEAKING_SECONDS);
+  brush.shape([[-wet, -high], [-wet * 0.6, 0.025 - high], [wet * 0.7, 0.025 - high], [wet, -high]], 0xb5d8ea, null);
+  for (let i = 0; i < 44 && left > 0; i++) {
+    const t = (time * 1.2 + i * 0.618) % 1 * 1.1, way = ((i * 7) % 44 - 21.5) / 21.5, vx = way * 0.9, vy = (4.4 - 1.2 * Math.abs(way)) * (0.3 + 0.7 * left), at = (s: number): Corner => [vx * s, Math.max(-high, pipe + vy * s - 5 * s * s)];
+    if (at(t)[1] > -high) brush.line([at(Math.max(0, t - 0.045)), at(t)], i % 3 ? 0x7db7dc : 0xb5d8ea, 2.5);
+  }
+}
 
 export function decorShape(decor: Decor, time = 0): Paint[] {
   const { kind, x, y, serial, broken } = decor, hangs = DECOR[kind].hangs !== undefined;
   // what stands shakes about its foot, what hangs about its nail
   const angle = broken ? 0 : hangs && decor.sinceHit < Infinity ? wobble(decor) - decor.direction * 0.12 : wobble(decor), nail = hangs ? DECOR[kind].height : 0;
-  const brush = new Brush({ x: x + Math.sin(angle) * nail, y: y + nail - Math.cos(angle) * nail }, angle);
-  if (broken) REMAINS[kind]?.(brush);
-  else WHOLE[kind](brush, serial, decor.hits, time);
+  const brush = new Brush({ x: 0, y: 0 }), remains = new Brush({ x: 0, y: 0 });
+  WHOLE[kind](brush, serial, decor.hits, time, decor.gone, decor.facing);
+  if (kind === 'hoop' && !broken) ring(brush, decor.swish);
+  if (broken) REMAINS[kind]?.(remains);
+  if (broken && LEAKS[kind] !== undefined) leak(remains, LEAKS[kind]! - (y - decor.floor), y - decor.floor, decor.sinceHit, time);
+  const behind = new Brush({ x: 0, y: 0 });
+  if (!broken) BEHIND_DOORS[kind]?.(behind, serial, decor.hits, time);
+  const { rest, pieces } = takenApart(brush.paints, decor.fallen, y - decor.floor, serial);
+  return [...moved(scorched(broken ? remains.paints : [...behind.paints, ...rest], decor.charred), { x: x + Math.sin(angle) * nail, y: y + nail - Math.cos(angle) * nail }, angle), ...moved(pieces, { x, y: decor.floor }, 0)];
+}
+
+// on the wall, on the floor, or open with the lid up. empty, there is nothing in it to see
+export function kitArt({ at, open, left }: HealthKit): Paint[] {
+  const half = HEALTH_KIT.width / 2, { height } = HEALTH_KIT, brush = new Brush(at), GREEN = 0x2f9e5a;
+  const cross = (y: number, size: number): Brush => brush.box(-size / 3, y - size, size / 3, y + size, WHITE, null).box(-size, y - size / 3, size, y + size / 3, WHITE, null);
+  if (!open) {
+    brush.box(-half, 0, half, height, GREEN).box(-0.06, height, 0.06, height + 0.03, 0x444444, null);
+    cross(height / 2, 0.09);
+    return brush.paints;
+  }
+  brush.box(-half, height * 0.6, half, height * 1.45, 0x25804a);
+  cross(height * 1.05, 0.07);
+  if (left > 0) brush.round(-0.1, height * 0.62, 0.06, WHITE, BLACK).round(0.02, height * 0.6, 0.05, 0xf3e3c8, BLACK).box(0.09, height * 0.5, 0.15, height * 0.85, 0x7fb2d6, BLACK, 1);
+  brush.box(-half, 0, half, height * 0.6, GREEN);
   return brush.paints;
 }
+
+const NOTHING_GONE: ReadonlySet<PartName> = new Set();
 
 // off the wall and on its way
 export function canisterArt({ body }: Canister): Paint[] {
   const { x, y } = body.getPosition(), angle = body.getAngle(), low = CANISTER.height / 2, brush = new Brush({ x: x + Math.sin(angle) * low, y: y - Math.cos(angle) * low }, angle);
-  WHOLE.extinguisher(brush, 0, 0, 0);
+  WHOLE.extinguisher(brush, 0, 0, 0, NOTHING_GONE, 1);
   return brush.paints;
 }
 
 // what flies when something breaks: how many pieces, how big, and in which colours
-const DEBRIS: Record<DecorKind | 'pane' | 'lamp', { pieces: number; size: number; colours: number[] }> = {
+const DEBRIS: Record<DecorKind | PartKind | 'pane' | 'crate', { pieces: number; size: number; colours: number[] }> = {
   stand: { pieces: 12, size: 0.09, colours: [WHITE, 0x7c9fc4, WHITE] },
   plant: { pieces: 16, size: 0.1, colours: [LEAF, 0xc4714a, 0x5b4030] },
   cooler: { pieces: 18, size: 0.07, colours: [WATER, WATER, WHITE] },
@@ -370,9 +549,20 @@ const DEBRIS: Record<DecorKind | 'pane' | 'lamp', { pieces: number; size: number
   tallClock: { pieces: 24, size: 0.12, colours: [0x7c5233, WHITE, 0xe0b840] },
   statue: { pieces: 22, size: 0.13, colours: [MARBLE, MARBLE, 0xcfccc3] },
   pipes: { pieces: 12, size: 0.1, colours: [0xb87a4a, STEEL] },
+  junction: { pieces: 7, size: 0.07, colours: [0xcfd5d8, 0x7c868c, 0x333333] },
   fusebox: { pieces: 10, size: 0.08, colours: [0x8d989f, 0xf0cf50, 0x333333] },
   cupboard: { pieces: 26, size: 0.09, colours: [WHITE, 0xe8d2b8, WHITE, 0x9cc3cf] },
+  carWindow: { pieces: 20, size: 0.07, colours: [WATER, WHITE] },
+  tyre: { pieces: 6, size: 0.06, colours: [0x333333] },
   pane: { pieces: 34, size: 0.13, colours: [WATER, WHITE] },
+  crate: { pieces: 30, size: 0.09, colours: [WHITE, 0xe3cfae] },
+  printer: { pieces: 24, size: 0.12, colours: [WHITE, 0xe9e9e6, 0xcfd2d4, 0x35506b] },
+  cubicle: { pieces: 34, size: 0.13, colours: [WHITE, 0x8fb0b8, WHITE, 0xe4ebed] },
+  sink: { pieces: 22, size: 0.1, colours: [WHITE, WHITE, 0xe4ebed, 0x8d989f] },
+  mirror: { pieces: 22, size: 0.09, colours: [0xdcecf2, WHITE] },
+  urinal: { pieces: 18, size: 0.1, colours: [WHITE, 0xe4ebed] },
+  shower: { pieces: 38, size: 0.11, colours: [0xc9e2ea, WHITE, 0xdcebee] },
+  hoop: { pieces: 16, size: 0.12, colours: [WHITE, WHITE, 0xe0662a] },
   lamp: { pieces: 8, size: 0.05, colours: [GLOW, WHITE] },
 };
 
@@ -380,8 +570,12 @@ export interface Debris { corners: number[][]; colour: number }
 
 // jagged bits from all over it, the same ones every time it is drawn
 export function debris(event: SimEvent): Debris[] {
-  if (event.kind === 'smash' && event.printer) return bits(24, 0.15, [WHITE, WHITE, 0xe9e9e6, 0xcfd2d4, 0x35506b], event.size, event.size, 3);
   if (event.kind === 'door' && event.blasted) return bits(34, 0.1, [0xd9b98c, 0x9b7444, 0xe3cfae], 0.1, 0.8, 5);
+  // a few of the same ones on the way there
+  if (event.kind === 'chip') {
+    const { pieces, size, colours } = DEBRIS[event.what];
+    return bits(Math.max(3, Math.round(pieces * (event.off ? 0.35 : 0.18))), size * 0.8, colours, event.width * 0.7, event.height * 0.6, event.serial);
+  }
   if (event.kind !== 'wreck') return [];
   const { pieces, size, colours } = DEBRIS[event.what];
   return bits(pieces, size, colours, event.width, event.height, event.serial);

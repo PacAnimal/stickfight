@@ -40,6 +40,16 @@ const [POISED, FORWARD, BACK, WHEELING, SAVED, PHEW] = [
 const seated = (torso: number, head: number): Pose => pose(torso, head, [132, 45, 100], [124, 52, 104], [60, 84], [54, 80]);
 const SQUATTING = pose(-30, -16, [92, -40, 70], [70, -56, 60], [40, 60], [30, 50]);
 
+// what is in the box, some of it round his arm, and the rest on his head
+const kneeling = (torso: number, head: number, ...[near, far]: Arms): Pose => pose(torso, head, [92, -40, 70], [70, -56, 60], near, far);
+export const PATCHING = {
+  drawings: [
+    kneeling(-34, -36, [44, 62], [36, 58]), kneeling(-36, -38, [30, 76], [44, 54]), kneeling(-34, -36, [48, 56], [34, 70]), kneeling(-22, -30, [40, 128], [58, 96]), kneeling(-22, -30, [58, 112], [60, 98]),
+    kneeling(-22, -30, [40, 128], [58, 96]), kneeling(-34, -36, [44, 62], [36, 58]), kneeling(-16, -8, [98, 186], [36, 64]), kneeling(-16, -14, [92, 178], [36, 64]), kneeling(-34, -36, [44, 62], [36, 58]),
+  ],
+  seconds: 3.4,
+};
+
 const yoyo = (torso: number, fore: number): Pose => upright(torso, -26, [28, fore], [-24, 40]);
 const juggling = (near: number, far: number): Pose => upright(4, 18, [10, near], [34, far]);
 const [CHORD, STRUMMED, BENT_BACK] = [pose(8, -10, [34, -12, 88], [-22, -40, 74], [-6, 70], [64, 124]), pose(8, 26, [34, -12, 88], [-22, -40, 74], [6, 34], [64, 124]), pose(24, 40, [44, -40, 80], [-10, -70, 50], [10, 40], [96, 140])];

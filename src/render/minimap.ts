@@ -1,4 +1,4 @@
-import type { Level } from '../sim/level.ts';
+import { treads, type Level } from '../sim/level.ts';
 import type { Point } from '../sim/ragdoll.ts';
 
 // metres. as fine as it needs to be, since a whole room is only a few pixels
@@ -49,7 +49,7 @@ export interface MapLine { from: Point; to: Point; kind: Kind }
 interface Upright { x: number; y: number; high: number }
 
 // floors, walls, ladders and doors within the window, as far as they have been seen. no people and no furniture
-export function minimap({ grounds, platforms, interiors, solids, ladders }: Level, doors: readonly Upright[], windows: readonly Upright[], seen: Seen, { left, right, low, high }: Rect): MapLine[] {
+export function minimap({ grounds, platforms, interiors, solids, ladders, flights }: Level, doors: readonly Upright[], windows: readonly Upright[], seen: Seen, { left, right, low, high }: Rect): MapLine[] {
   const lines: MapLine[] = [];
   const add = (kind: Kind, from: Point, to: Point): void => {
     if (Math.max(from.x, to.x) < left || Math.min(from.x, to.x) > right || Math.max(from.y, to.y) < low || Math.min(from.y, to.y) > high) return;
@@ -63,8 +63,12 @@ export function minimap({ grounds, platforms, interiors, solids, ladders }: Leve
     if (before && before.y !== y) upright('wall', from, Math.min(before.y, y), Math.max(before.y, y));
   }
   for (const { from, to, y } of platforms) add('floor', { x: from, y }, { x: to, y });
-  for (const { from, to, y, top } of interiors) for (const x of [from, to]) upright('wall', x, y, top);
+  for (const { from, to, y, top, theme } of interiors) if (theme !== 'shaft' || top - y > 1) for (const x of [from, to]) upright('wall', x, y, top);
   for (const { edge, low: foot, high: top } of solids) if (edge !== undefined) upright('wall', edge, foot, top);
+  for (const flight of flights) if (flight.inside) for (const { left: near, right: far, high: top } of treads(flight)) {
+    add('floor', { x: near, y: top }, { x: far, y: top });
+    upright('wall', flight.up > 0 ? near : far, top - (flight.high - flight.low) / flight.steps, top);
+  }
   for (const { x, from, to } of ladders) upright('ladder', x, from, to);
   for (const { x, y, high: tall } of windows) upright('window', x, y, y + tall);
   for (const { x, y, high: tall } of doors) upright('door', x, y, y + tall);

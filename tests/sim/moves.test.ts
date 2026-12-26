@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLIP_KICK, GUN_KATA, GUN_KATA_LOW, PISTOL_WHIPS, SLIDE_KICK, SWORD_DROPS, SWORD_SPINS, BLIND_THRUST, CROUCHED_SPIN, type Move, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, CRESCENT_KICK, SWORD_MOVES } from '../../src/sim/attacks.ts';
+import { FLIP_KICK, GUN_KATAS, PISTOL_WHIPS, SLIDE_KICK, SWORD_DROPS, SWORD_SPINS, BLIND_THRUST, CROUCHED_SPIN, type Move, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, CRESCENT_KICK, SWORD_MOVES } from '../../src/sim/attacks.ts';
 import { Item, ITEMS, type ItemKind } from '../../src/sim/items.ts';
 import { Playtester, type Frame } from '../../src/sim/playtester.ts';
 import type { Entrance } from '../../src/sim/simulation.ts';
@@ -138,7 +138,7 @@ describe('the sword up close', () => {
       const been = met.map(hand), off = free.map(hand).map(({ x, y }) => Math.min(...been.map(at => Math.hypot(at.x - x, at.y - y))));
       // a stab is meant to stick in him
       if (kind === 'heavyPunch') expect(Math.max(...off), `${away} m`).toBeLessThan(0.3);
-      expect(eventsOf(met, 'hit'), `${away} m`).toMatchObject([{ weapon: 'sword', material: 'flesh' }]);
+      expect(eventsOf(met, 'hit'), `${away} m`).toMatchObject(Array.from({ length: ITEMS.sword.moves[kind]![which]!.twice ? 2 : 1 }, () => ({ weapon: 'sword', material: 'flesh' })));
     }
   });
 });
@@ -250,7 +250,7 @@ describe('between two of them', () => {
 
   it('shoots both ways', () => {
     const player = meeting('gun', 2, -2), frames = player.play('heavyPunch 0.05');
-    expect([GUN_KATA, GUN_KATA_LOW]).toContain(move(player));
+    expect(GUN_KATAS).toContain(move(player));
     frames.push(...player.wait(1.3));
     expect(eventsOf(frames, 'shot').map(({ x, to }) => Math.sign(to.x - x))).toEqual([1, -1, 1, -1]);
     expect(sides(player)).toEqual([true, true]);

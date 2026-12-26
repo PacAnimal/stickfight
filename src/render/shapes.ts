@@ -3,9 +3,10 @@ import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName } from '.
 import { Door, type Item, type ItemKind } from '../sim/items.ts';
 import { GRAVITY, type Point } from '../sim/ragdoll.ts';
 import type { SimEvent } from '../sim/events.ts';
+import { piecesOff } from '../sim/scenery.ts';
 import { ARROW } from '../sim/signpost.ts';
 import { cigaretteLength, type Stickman } from '../sim/stickman.ts';
-import type { Level, Platform } from '../sim/level.ts';
+import { treads, type Level, type Platform } from '../sim/level.ts';
 import { CASING, type Prop, type Simulation } from '../sim/simulation.ts';
 import { debris } from './furniture.ts';
 
@@ -60,10 +61,9 @@ export function figureShape(figure: Stickman, shown: (name: BoneName) => boolean
     const start = eye(from, a), end = eye(to, b);
     return { from: start, to: end, radius: radius * (start.scale + end.scale) / 2 };
   };
-  const { sunk, swells } = figure.headache, top = ragdoll.end('head', 'end'), chest = ragdoll.spine(0.2);
-  const head = { x: top.x + (chest.x - top.x) * sunk, y: top.y + (chest.y - top.y) * sunk + HEAD_RADIUS * 0.8 * (swells - 1) };
+  const swells = figure.headache, { x, y } = ragdoll.end('head', 'end'), head = { x, y: y + HEAD_RADIUS * 0.8 * (swells - 1) };
   return [...BONE_NAMES.filter(name => shown(name) && (name !== 'head' || !ragdoll.headless)).map(name => name === 'head'
-    ? capsule(head, head, HEAD_RADIUS * swells * (1 - 0.72 * sunk))
+    ? capsule(head, head, HEAD_RADIUS * swells)
     : capsule(ragdoll.end(name, 'start'), name === 'torso' ? ragdoll.waist() : ragdoll.end(name, 'end'), LIMB_RADIUS, depthOf(figure, name), LEG.test(name) ? lower : upper)), ...(shown('torso') ? [capsule(waist, hips, LIMB_RADIUS)] : [])];
 }
 
@@ -353,11 +353,11 @@ export const CRATE_DESIGNS: CrateDesign[] = [
   { boards: 0.4, frame: 'full', mark: 'up' },
 ];
 // solid is black all over
-export interface CrateArt { boards: Line[]; frame: Line[]; solid: Point[][]; paper: Point[] | null; ink: Line[] }
+export interface CrateArt { boards: Line[]; holes: Point[][]; frame: Line[]; solid: Point[][]; paper: Point[] | null; ink: Line[] }
 const BARCODE = [0, 0.02, 0.05, 0.06, 0.09, 0.12, 0.13, 0.16];
 
 export function crateArt(prop: Prop): CrateArt | null {
-  if (prop.kind !== 'crate' || prop.printer) return null;
+  if (prop.kind !== 'crate') return null;
   const { size, serial, body } = prop, { boards: width, upright, frame, brace, mark } = CRATE_DESIGNS[serial % CRATE_DESIGNS.length]!;
   // everything on a small one is smaller, but not by as much
   const half = size / 2, scale = Math.min(1, 0.35 + size * 0.65), rim = 0.09 * scale, side = frame === 'full' ? half - rim : half, inner = frame === 'corners' ? half : half - rim, mirror = serial % 2 === 0 ? 1 : -1;
@@ -383,6 +383,12 @@ export function crateArt(prop: Prop): CrateArt | null {
     else for (const off of [0.3, 0.7]) solid.push(box(x * (half - off * rim), y * (half - rim / 2), 0.012, 0.012));
   }
 
+  // boards kicked in, with splintered ends
+  const holes = Array.from({ length: piecesOff(1 - prop.strength / prop.full, 2) }, (_, i) => {
+    const middle = (i === 0 ? mirror : -mirror) * size * 0.2, wide = size * (0.62 - i * 0.12), half = Math.min(width * scale, size * 0.3) / 2, shift = (i === 0 ? -1 : 1) * size * 0.06;
+    const edge = [[-wide / 2, -half], [wide / 2 - 0.05 * size, -half], [wide / 2 + 0.04 * size, -half * 0.2], [wide / 2 - 0.08 * size, half * 0.3], [wide / 2, half], [-wide / 2 + 0.06 * size, half], [-wide / 2 - 0.05 * size, half * 0.4], [-wide / 2 + 0.05 * size, -half * 0.3]] as const;
+    return edge.map(([along, across]) => upright ? at(middle + across, shift + along) : at(shift + along, middle + across));
+  });
   let paper: Point[] | null = null;
   const ink: Line[] = [];
   if (mark === 'label') {
@@ -402,7 +408,7 @@ export function crateArt(prop: Prop): CrateArt | null {
   } else if (mark === 'stripes') {
     for (const i of [-2, -1, 0, 1, 2]) solid.push(shape([(i * 0.17 - 0.08) * size, -0.07 * size], [i * 0.17 * size, -0.07 * size], [(i * 0.17 + 0.08) * size, 0.07 * size], [i * 0.17 * size, 0.07 * size]));
   }
-  return { boards, frame: edges, solid, paper, ink };
+  return { boards, holes, frame: edges, solid, paper, ink };
 }
 
 export const casingShapes = ({ casings }: Simulation): Point[][] => casings.map(body => boxShape(body, CASING.length / 2, CASING.height / 2));
@@ -414,9 +420,14 @@ export const slabShape = ({ from, to, y, thickness }: Platform): Point[] => box(
 // round a ladder
 const HOLE = 0.36;
 
-export function terrainShapes({ grounds, platforms, ladders, solids }: Level, from: number, to: number, bottom: number): { earth: Point[][]; edges: Line[]; slabs: Point[][]; holes: Point[][] } {
+export function terrainShapes({ grounds, platforms, ladders, solids, flights }: Level, from: number, to: number, bottom: number): { earth: Point[][]; edges: Line[]; slabs: Point[][]; holes: Point[][] } {
   const near = platforms.filter(slab => slab.to > from && slab.from < to).map(slab => ({ slab, through: ladders.filter(({ x, from: foot, to: top }) => x > slab.from && x < slab.to && slab.y > foot && slab.y < top + 0.01).map(({ x }) => ({ left: Math.max(slab.from, x - HOLE), right: Math.min(slab.to, x + HOLE) })).sort((a, b) => a.left - b.left) }));
   const rock = solids.filter(solid => solid.to > from && solid.from < to && solid.high > bottom);
+  // up one side, down the other
+  const steps = flights.filter(flight => flight.inside && flight.to > from && flight.from < to).map(flight => {
+    const parts = treads(flight).sort((a, b) => a.left - b.left);
+    return [{ x: flight.from, y: flight.low }, ...parts.flatMap(({ left, right, high }) => [{ x: left, y: high }, { x: right, y: high }]), { x: flight.to, y: flight.low }];
+  });
   const seen = grounds.filter(ground => ground.to > from && ground.from < to);
   return {
     earth: [...seen.map(({ from: left, to: right, y }) => box(left, right, y, Math.min(y, bottom))), ...rock.map(({ from: left, to: right, low, high }) => box(left, right, high, low))],
@@ -425,7 +436,7 @@ export function terrainShapes({ grounds, platforms, ladders, solids }: Level, fr
       return [[{ x: left, y }, { x: right, y }], ...(next ? [[{ x: right, y }, { x: right, y: next.y }] satisfies Line] : [])];
     })],
     // what is left of them between the ladders
-    slabs: near.flatMap(({ slab, through }) => [...through, { left: slab.to, right: slab.to }].map(({ left }, i) => ({ ...slab, from: through[i - 1]?.right ?? slab.from, to: left })).filter(part => part.to - part.from > 0.01).map(slabShape)),
+    slabs: [...steps, ...near.flatMap(({ slab, through }) => [...through, { left: slab.to, right: slab.to }].map(({ left }, i) => ({ ...slab, from: through[i - 1]?.right ?? slab.from, to: left })).filter(part => part.to - part.from > 0.01).map(slabShape))],
     holes: near.flatMap(({ slab, through }) => through.map(({ left, right }) => slabShape({ ...slab, from: left, to: right }))),
   };
 }

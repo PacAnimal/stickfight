@@ -1,6 +1,6 @@
 import { Vec2 } from 'planck';
 import { KATA_SHOTS } from '../src/sim/attacks.ts';
-import type { Item } from '../src/sim/items.ts';
+import { ITEMS, type Item } from '../src/sim/items.ts';
 import type { Point } from '../src/sim/ragdoll.ts';
 import { STEP, type Simulation } from '../src/sim/simulation.ts';
 import { BONE_NAMES, SKELETON, type BoneName } from '../src/sim/skeleton.ts';
@@ -26,6 +26,9 @@ const IN_FLOOR = { depth: 0.12, seconds: 0.04 };
 const WRENCHED = { degrees: 12, near: 0.08 };
 // off the floor fast enough to see, without having jumped or run off something
 const SPRUNG = { speed: 1.6, running: 3, seconds: 0.3 };
+// this much of somebody in the ground for this long, unless he is on his way through it
+const BURIED = { limbs: 2, seconds: 0.7 };
+const GOING_THROUGH = ['ladder', 'climb', 'hang'];
 const LETS_GO = { seconds: 0.22, distance: 0.3 };
 const HANGING = 35;
 // the dead lie flat, unless there is a wall to lean on
@@ -38,7 +41,7 @@ const attached = ({ ragdoll: { lost } }: Stickman): BoneName[] => BONE_NAMES.fil
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Watches a fight step by step for what looks broken to somebody watching it: necks that go round, blows that land before they get there, shots that miss
-// somebody he cannot miss, swords in the floor, dead men on their heads. Reports each once per second at most.
+// somebody he cannot miss, people in the floor, swords in the floor, dead men on their heads. Reports each once per second at most.
 export class JankWatch {
   readonly found: Jank[] = [];
   private readonly since = new Map<string, number>();
@@ -84,6 +87,7 @@ export class JankWatch {
       if (this.lasts(sim, `${who} ${figure.number} dead`, high > PROPPED.height && !sim.wallBehind(figure, 1) && !sim.wallBehind(figure, -1) && !this.draped(sim, figure) && Math.hypot(x, y) < PROPPED.speed) > PROPPED.seconds) this.report(sim, who, `is dead with some of him ${high.toFixed(2)} m up in the air`);
     }
     this.stuck(sim, figure, who);
+    if (this.lasts(sim, `${who} ${figure.number} buried`, !GOING_THROUGH.includes(figure.action) && ragdoll.deep().length >= BURIED.limbs) > BURIED.seconds) this.report(sim, who, `is stuck in the ground, ${figure.action}`);
     if (jumps(sim, figure)) this.jumped.set(figure, sim.time);
     if (figure.action === 'air' && !(sim.time - (this.jumped.get(figure) ?? -Infinity) < SPRUNG.seconds) && !['air', 'hang', 'climb', 'ladder'].includes(before?.action ?? 'air') && ragdoll.velocity().y > SPRUNG.speed && Math.abs(ragdoll.velocity().x) < SPRUNG.running) this.report(sim, who, 'springs off the floor without jumping');
     const { attack } = figure, is = ragdoll.pose(), off = Math.abs(is.nearForearm - is.torso - target.nearForearm + target.torso);
@@ -112,6 +116,12 @@ export class JankWatch {
     return before && figure.health < before.health ? sim.time : before?.struck ?? -Infinity;
   }
 
+  // how far that is from the nearest part of what he holds
+  private off(club: Item, at: Point): number {
+    const { x, y } = club.body.getLocalPoint(at), beyond = Math.max(0, Math.abs(x) - ITEMS[club.kind].length / 2);
+    return Math.hypot(beyond, y);
+  }
+
   private meets(blade: Item | null, at: Point | undefined): boolean {
     const local = at && blade ? blade.body.getLocalPoint(at) : null;
     return local !== null && Math.abs(local.x) <= 0.55 && Math.abs(local.y) <= NECK;
@@ -138,8 +148,9 @@ export class JankWatch {
     // somebody else may be kicking a crate at the same time
     const others = sim.crew.map(({ figure }) => figure).filter(figure => figure.attack?.phase === 'strike');
     for (const event of events) {
-      if (event.kind === 'hit' && duel && event.weapon === null && hero.action !== 'hurt') {
-        const near = reach(hero, event);
+      const club = event.kind === 'hit' && (event.weapon === 'bat' || event.weapon === 'extinguisher') ? hero.holding : null;
+      if (event.kind === 'hit' && duel && (event.weapon === null || club) && hero.action !== 'hurt') {
+        const near = club ? this.off(club, event) : reach(hero, event);
         if (near > REACH && !others.some(other => other.attack!.kind === event.attack && reach(other, event) < REACH)) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
       }
       if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel && !duel.plan.gory) {

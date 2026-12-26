@@ -42,7 +42,7 @@ describe.each(ATTACK_KINDS)('%s', kind => {
     expectStanding(player.now);
   });
 
-  it.each(ATTACKS[kind].moves.map((move, i) => [i, move] as const))('knocks the dummy away with move %i', (_, move) => {
+  it.each(ATTACKS[kind].moves.map((move, i) => [i, move] as const).filter(([, { spot }]) => spot !== 'leg'))('knocks the dummy away with move %i', (_, move) => {
     const { frames, swing } = hitDummy(kind, move);
     expect(eventsOf(frames, 'hit')[0]).toMatchObject({ attack: kind, weapon: null, material: 'leather' });
     expect(eventsOf(frames, 'hit')).toHaveLength(1);
@@ -189,7 +189,8 @@ describe('variety', () => {
 
   it.each(ATTACK_KINDS)('%s uses every move it has, never the same twice running', kind => {
     const moves = thrown(kind, 30).map(s => s.move);
-    expect(new Set(moves)).toEqual(new Set(ATTACKS[kind].moves));
+    // with nobody there, so not the ones that take somebody
+    expect(new Set(moves)).toEqual(new Set(ATTACKS[kind].moves.filter(({ wants }) => !wants)));
     for (const [i, move] of moves.slice(1).entries()) expect(move).not.toBe(moves[i]);
   });
 

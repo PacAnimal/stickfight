@@ -89,11 +89,19 @@ const RUN_STEP: { drawing: Pose; hips: number }[] = [
 ];
 const RUN = [...RUN_STEP.map(s => s.drawing), ...RUN_STEP.map(s => swapSides(s.drawing))];
 
+// Ours: with both hands on a gun his arms can't do any of it, so the leg that swings folds up under him and the knee goes high
+const HIGH_KNEES: { near: Leg; far: Leg }[] = [
+  { near: [30, 14, 84], far: [-24, -96, -60] }, { near: [15, 0, 84], far: [14, -104, -40] }, { near: [0, -10, 80], far: [48, -72, 14] },
+  { near: [-18, -35, 20], far: [74, -18, 58] }, { near: [-26, -66, -56], far: [58, 30, 76] },
+];
+const ARMED_STEP = RUN_STEP.map(({ drawing }, i) => pose(drawing.torso - 4, drawing.head, HIGH_KNEES[i]!.near, HIGH_KNEES[i]!.far, [drawing.nearUpperArm, drawing.nearForearm], [drawing.farUpperArm, drawing.farForearm]));
+const ARMED_RUN = [...ARMED_STEP, ...ARMED_STEP.map(swapSides)];
+
 export const RUN_CYCLE_SECONDS = 0.56;
 
 export const walkPose = (phase: number): Pose => cyclePose(WALK, phase);
 export const crouchWalkPose = (phase: number): Pose => cyclePose(CROUCH_WALK, phase);
-export const runPose = (phase: number): Pose => cyclePose(RUN, phase);
+export const runPose = (phase: number, armed = false): Pose => cyclePose(armed ? ARMED_RUN : RUN, phase);
 
 // how high the hips are above the floor, metres. in flight that is higher than the legs reach
 export function runHipHeight(phase: number): number {

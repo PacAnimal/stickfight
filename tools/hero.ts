@@ -1,0 +1,114 @@
+import { isGun } from '../src/sim/items.ts';
+import type { Way } from '../src/sim/level.ts';
+import type { Simulation } from '../src/sim/simulation.ts';
+import { NO_INPUT, type Input, type Stickman } from '../src/sim/stickman.ts';
+
+// how near somebody has to be to be hit, to be shot, and to be worth stopping for
+const REACH = 0.95, RANGE = 7, NEAR = 5;
+// how hurt he is before he looks for a health kit, and how far he goes for it
+const HURT = 60, WORTH_IT = 9;
+const TEMPTING = 3;
+const BLOWS = ['lightPunch', 'lightPunch', 'heavyPunch', 'lightKick', 'heavyKick', 'heavyPunch'] as const;
+// steps between presses. a person is not faster than this either
+const PRESSING = 22;
+const NOWHERE = 90;
+// steps he spends on fetching something before he forgets about it
+const PATIENCE = 500;
+// steps without getting any further before he tries a ladder
+const LOST = 1500;
+
+// Plays the player as somebody would who knows the keys but not much more: goes where the level leads, hits what is in the way, and patches himself up.
+export class Hero {
+  readonly used: Way[] = [];
+  deaths = 0;
+  kits = 0;
+  private steps = 0;
+  private blows = 0;
+  private way: Way | null = null;
+  private dead = false;
+  private mending = false;
+  private last = 0;
+  private rises = false;
+  private stuck = 0;
+  private furthest = -Infinity;
+  private lingers = 0;
+  private readonly errands = new Map<object, number>();
+
+  press(sim: Simulation): Input {
+    const { stickman } = sim, tap = this.steps++ % PRESSING === 0;
+    if (stickman.dead && !this.dead) this.deaths++;
+    if (stickman.mending && !this.mending) this.kits++;
+    this.dead = stickman.dead;
+    this.mending = stickman.mending;
+    const { x, y } = stickman.ragdoll.centre(), towards = (at: number): Input => ({ ...NO_INPUT, [at > x ? 'right' : 'left']: true });
+    this.arrive(sim, y);
+    if (stickman.rung) return { ...NO_INPUT, [this.rises ? 'up' : 'down']: true };
+    this.rises = false;
+    // down through a hole, up over anything else
+    if (stickman.action === 'hang') return { ...NO_INPUT, [this.way?.kind === 'hole' ? 'down' : 'up']: tap };
+    const foes = sim.crew.filter(({ figure, asleep }) => !asleep && !figure.dead && Math.abs(figure.ragdoll.centre().y - y) < 1.4).map(({ figure }) => figure).sort((a, b) => this.off(a, x) - this.off(b, x));
+    const standing = foes.filter(({ action }) => action !== 'down'), foe = standing.find(one => sim.sees(stickman, one)), gap = foe ? this.off(foe, x) : Infinity;
+    if (stickman.action === 'down') return foe && gap < 1.5 ? { ...towards(foe.ragdoll.centre().x), heavyKick: tap } : { ...NO_INPUT, up: tap };
+    if (foe && gap < (isGun(stickman.holding?.kind) ? RANGE : NEAR)) return this.fight(stickman, foe, gap, tap, towards);
+    const fallen = foes.find(({ action }) => action === 'down');
+    if (fallen && this.off(fallen, x) < 2) return this.off(fallen, x) > 0.5 ? towards(fallen.ragdoll.centre().x) : { ...NO_INPUT, heavyKick: tap };
+    if (stickman.mending) return NO_INPUT;
+    const floor = stickman.ragdoll.floor().height;
+    const kit = stickman.health < HURT && sim.kits.filter(one => this.fancies(one)).filter(({ left, at, floor: under }) => left > 0 && Math.abs(under - floor) < 0.3 && Math.abs(at.x - x) < WORTH_IT).sort((a, b) => Math.abs(a.at.x - x) - Math.abs(b.at.x - x))[0];
+    if (kit) this.errands.set(kit, (this.errands.get(kit) ?? 0) + 1);
+    if (kit) return Math.abs(kit.at.x - x) > 0.4 ? this.go(sim, kit.at.x, x, floor, tap) : { ...NO_INPUT, interact: tap };
+    if (stickman.stooping) return { ...NO_INPUT, down: true };
+    const weapon = !stickman.holding && sim.loot.filter(item => this.fancies(item) && !item.held && !item.spent && Math.abs(item.position().x - x) < TEMPTING && Math.abs(item.position().y - floor) < 0.4)[0];
+    if (weapon) this.errands.set(weapon, (this.errands.get(weapon) ?? 0) + 1);
+    if (weapon) return Math.abs(weapon.position().x - x) > 0.35 ? this.go(sim, weapon.position().x, x, floor, tap) : { ...NO_INPUT, down: true, interact: tap };
+    return this.onwards(sim, x, floor, tap);
+  }
+
+  private fancies(thing: object): boolean {
+    return (this.errands.get(thing) ?? 0) < PATIENCE;
+  }
+
+  private off({ ragdoll }: Stickman, x: number): number {
+    return Math.abs(ragdoll.centre().x - x);
+  }
+
+  private fight({ ragdoll, holding, attack }: Stickman, foe: Stickman, gap: number, tap: boolean, towards: (at: number) => Input): Input {
+    const at = foe.ragdoll.centre().x, faces = Math.sign(at - ragdoll.centre().x) === ragdoll.facing, armed = isGun(holding?.kind) && !holding!.spent;
+    if (!faces) return attack ? NO_INPUT : towards(at);
+    if (armed) return { ...NO_INPUT, lightPunch: tap };
+    if (gap > REACH) return towards(at);
+    return { ...NO_INPUT, ...(tap && { [BLOWS[this.blows++ % BLOWS.length]!]: true }) };
+  }
+
+  private arrive({ stickman }: Simulation, y: number): void {
+    if (!this.way || y > this.way.low + 1.3 || !stickman.grounded || stickman.rung) return;
+    this.used.push(this.way);
+    this.way = null;
+  }
+
+  // to the next way down, or to the right as long as there is none
+  private onwards(sim: Simulation, x: number, floor: number, tap: boolean): Input {
+    const level = sim.level!, inside = level.complex && x > level.complex.from;
+    if (this.way && Math.abs(this.way.y - floor) > 1.2 && this.way.kind !== 'stairs') this.way = null;
+    if (!this.way && inside) this.way = level.ways.filter(({ y }) => Math.abs(y - floor) < 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null;
+    // out of a cellar, or up to where the way goes on
+    this.lingers = x > this.furthest + 0.5 ? 0 : this.lingers + 1;
+    this.furthest = Math.max(this.furthest, this.lingers === 0 ? x : -Infinity);
+    const path = level.pathAt(x), lost = this.lingers > LOST, up = !inside && (lost || path - floor > 1.5) && level.ladders.filter(({ from, to }) => Math.abs(from - floor) < 0.3 && (lost || to <= path + 0.3)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    if (up) {
+      this.rises = Math.abs(up.x - x) < 0.15;
+      return this.rises ? { ...NO_INPUT, interact: tap } : this.go(sim, up.x, x, floor, tap);
+    }
+    const climbs = this.way?.kind === 'ladder' || this.way?.kind === 'shaft';
+    if (climbs && Math.abs(this.way!.x - x) < 0.15) return { ...NO_INPUT, interact: tap };
+    return this.go(sim, !this.way ? x + 5 : climbs || this.way.kind === 'hole' ? this.way.x : this.way.foot, x, floor, tap);
+  }
+
+  // through doors, and over whatever is in the way
+  private go(sim: Simulation, to: number, x: number, floor: number, tap: boolean): Input {
+    const side = to > x ? 1 : -1, door = sim.doors.some(({ open, x: at, y }) => !open && Math.abs(y - floor) < 1 && (at - x) * side > 0 && (at - x) * side < 0.9);
+    this.stuck = Math.abs(x - this.last) > 0.3 ? 0 : this.stuck + 1;
+    if (this.stuck === 0) this.last = x;
+    return { ...NO_INPUT, [side > 0 ? 'right' : 'left']: true, heavyKick: door && tap, up: this.stuck > NOWHERE && this.stuck % 90 < 10 };
+  }
+}

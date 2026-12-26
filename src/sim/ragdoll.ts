@@ -17,6 +17,8 @@ export const FIGURE_GROUP = -1;
 export const GROUND_CATEGORY = 2;
 // lies on the floor without getting in anybody's way
 export const LITTER_CATEGORY = 4;
+// somebody this much higher or lower is out of reach, and in nobody's way
+export const OTHER_FLOOR = 1.2;
 export const FIGURE_CATEGORY = 8;
 // marks the fixtures of arms and legs
 export const LIMB = 'limb';
@@ -37,6 +39,7 @@ const SKIP_HEIGHT = 0.05;
 // faster than this a stretched joint is an impact, not a tangle
 const FLYING_SPEED = 5.5;
 const NUDGE = 0.05;
+const SKIMMING = 2 * NUDGE;
 // how far down he looks for a floor
 const FLOOR_BELOW = 12;
 const LIFELESS = 0.004;
@@ -65,6 +68,8 @@ const SNAPPED = { away: 1.6, up: 0.8 };
 // how far a loose arm sags at the elbow, degrees
 const LIMP_ELBOW = 18;
 const MAX_NUDGES = 8;
+// a limb right through one of these is still in it
+const THINNEST_FLOOR = 0.07;
 const DEEPEST_NUDGES = 20;
 // per step
 const SLIP = 0.02;
@@ -440,6 +445,13 @@ export class Ragdoll {
     body.applyForce(new Vec2(pull(x - heel.x, v.x), down), body.getWorldCenter(), true);
   }
 
+  // the same for a heel that belongs somewhere off the floor under him, share is how firmly. without x it is only lifted
+  pinHeel(foot: BoneName, at: { x?: number; y: number }, share: number): void {
+    const heel = this.end(foot, 'start'), body = this.bodies[foot], v = body.getLinearVelocity();
+    const pull = (off: number, speed: number): number => this.mass * share * Math.max(-PLANT_MOST, Math.min(PLANT_MOST, off * PLANT_STIFFNESS - speed * PLANT_DAMPING));
+    body.applyForce(new Vec2(at.x === undefined ? 0 : pull(at.x - heel.x, v.x), pull(at.y - heel.y, v.y)), body.getWorldCenter(), true);
+  }
+
   private collide(name: BoneName, maskBits: number): void {
     const categoryBits = this.lying ? LITTER_CATEGORY : FIGURE_CATEGORY;
     if (name === 'torso' && this.waistJoint) this.sift(this.belly, maskBits, categoryBits);
@@ -474,15 +486,18 @@ export class Ragdoll {
       for (const name of this.own) if (this.mask(name) === 0) this.collide(name, GROUND_CATEGORY);
       return false;
     }
-    for (const name of this.own) this.collide(name, deep.includes(name) ? 0 : GROUND_CATEGORY);
+    // not even his feet, which may stick out on the other side of a floor and hold him back
+    for (const name of this.own) this.collide(name, 0);
     const ways = [[-this.facing, 0], [0, 1], [this.facing, 0], [0, -1]] as const;
     const depths = Array.from({ length: DEEPEST_NUDGES }, (_, i) => (i + 1) * NUDGE);
-    const out = depths.flatMap(depth => ways.map(way => ({ way, depth }))).filter(({ way, depth }) => !deep.some(name => this.sunk(name, way[0] * depth, way[1] * depth)));
-    const [x, y] = (out.find(({ way, depth }) => this.fits(way[0] * depth, way[1] * depth)) ?? out[0])?.way ?? [0, 1];
+    const clear = (names: BoneName[]): { way: readonly [number, number]; depth: number }[] => depths.flatMap(depth => ways.map(way => ({ way, depth }))).filter(({ way, depth }) => !names.some(name => this.sunk(name, way[0] * depth, way[1] * depth)));
+    // with all of him, or he turns back halfway as the next limb goes in
+    const whole = clear(this.own), out = whole.length > 0 ? whole : clear(deep);
+    const { way: [x, y], depth } = out.find(({ way, depth }) => this.fits(way[0] * depth, way[1] * depth)) ?? out[0] ?? { way: [0, 1], depth: Infinity };
     this.shift(x * SLIP, y * SLIP);
-    // nor does he fall any further in
-    const v = this.velocity(), inwards = Math.min(0, v.x * x + v.y * y);
-    this.addVelocity(-inwards * x, -inwards * y);
+    // nor does he fall any further in, or along inside it, but a foot that only just dips into the floor does not stop him
+    const v = this.velocity(), outwards = Math.max(0, v.x * x + v.y * y), along = y > 0 && depth <= SKIMMING ? v.x : 0;
+    this.addVelocity(outwards * x + along - v.x, outwards * y - v.y);
     return true;
   }
 
@@ -491,14 +506,15 @@ export class Ragdoll {
     return this.own.some(name => this.sunk(name, 0, 0) || this.sunk(name, 0, LIMB_RADIUS));
   }
 
-  private deep(): BoneName[] {
+  // what of him is further into the ground than its skin
+  deep(): BoneName[] {
     return this.own.filter(name => this.sunk(name, 0, 0));
   }
 
   // more of a limb than its skin is in the ground when he is moved this far
   private sunk(name: BoneName, x: number, y: number): boolean {
-    const start = this.end(name, 'start'), end = this.end(name, 'end');
-    return [0, 0.5, 1].some(t => inGround(this.world, { x: start.x + (end.x - start.x) * t + x, y: start.y + (end.y - start.y) * t + y }));
+    const start = this.end(name, 'start'), end = this.end(name, 'end'), looks = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / THINNEST_FLOOR);
+    return Array.from({ length: looks + 1 }, (_, i) => i / looks).some(t => inGround(this.world, { x: start.x + (end.x - start.x) * t + x, y: start.y + (end.y - start.y) * t + y }));
   }
 
   // moves on towards the clear spot, quickly but not all at once
@@ -579,6 +595,10 @@ export class Ragdoll {
 
   velocity(): Point {
     return { x: this.sum(b => b.getMass() * b.getLinearVelocity().x) / this.mass, y: this.sum(b => b.getMass() * b.getLinearVelocity().y) / this.mass };
+  }
+
+  hipSpeed(): Point {
+    return this.belly.getLinearVelocityFromWorldPoint(this.belly.getWorldPoint(new Vec2(0, -SKELETON.torso.length / 2)));
   }
 
   addVelocity(x: number, y: number): void {

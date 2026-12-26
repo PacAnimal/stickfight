@@ -85,12 +85,10 @@ describe.each([['right', 1], ['left', -1]] as const)('over the top, to the %s', 
     expect(apart).toBeLessThan(0.1);
   });
 
-  it('sinks one head and blows up another', () => {
+  it('blows up a head', () => {
     const radius = (figure: Stickman): number => Math.max(...figureShape(figure).map(shape => shape.radius));
-    let least = Infinity, most = 0;
-    perform('Jack in the box', side, (beat, _him, foe) => { if (beat === 6) least = Math.min(least, radius(foe)); });
+    let most = 0;
     perform('Under pressure', side, (_beat, _him, foe) => { most = Math.max(most, radius(foe)); }, 'extinguisher');
-    expect(least).toBeLessThan(HEAD_RADIUS * 0.5);
     expect(most).toBeGreaterThan(HEAD_RADIUS * 2);
   });
 });

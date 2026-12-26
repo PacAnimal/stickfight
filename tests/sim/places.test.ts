@@ -191,11 +191,11 @@ describe('a door', () => {
 
 it('a printer works away until it is kicked to pieces', () => {
   const player = alone();
-  player.sim.build({ things: [{ kind: 'printer', x: 1.6, y: 0 }] });
+  player.sim.build({ fittings: [{ kind: 'printer', x: 1.6, y: 0 }] });
   expect(eventsOf(player.play('wait 4'), 'print').length).toBeGreaterThan(0);
   player.play('right 0.4, wait 0.2');
   const frames = player.play(Array(6).fill('heavyKick, wait 0.8').join(', '));
-  expect(eventsOf(frames, 'smash').filter(({ printer }) => printer)).toHaveLength(1);
+  expect(eventsOf(frames, 'wreck').map(({ what }) => what)).toEqual(['printer']);
   expect(eventsOf(player.play('wait 4'), 'print')).toHaveLength(0);
 });
 
@@ -222,7 +222,7 @@ describe('in a level', () => {
       level.grow(80);
       for (const { x, go } of level.turns) {
         standAt(sim, x - 0.5, level.pathAt(x - 0.5));
-        const [arrow] = new Signpost(sim).arrows.filter(({ angle }) => angle !== 0);
+        const { arrow } = new Signpost(sim);
         expect(Math.sign(arrow?.angle ?? 0), `${go} at ${x}, seed ${seed}`).toBe(go === 'up' ? 1 : -1);
         ways.add(go);
       }

@@ -16,7 +16,8 @@ function tapAll(keys: AttackKind[], seed = 1): { player: Playtester; blows: Blow
     if (hero.attack && hero.attack !== last) blows.push({ move: hero.attack.strikes[0]!.move, hand: hero.attack.mirrored ? 'far' : 'near' });
     last = hero.attack;
   }
-  player.wait(0.5);
+  // the last kick of some takes most of that
+  player.wait(1);
   return { player, blows };
 }
 

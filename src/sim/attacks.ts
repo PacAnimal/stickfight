@@ -1,4 +1,6 @@
-import { playDrawings, pose, POSES, swapSides, withNearArm, type Arm, type Leg, type Pose } from './poses.ts';
+import type { BoneName } from './skeleton.ts';
+import type { ItemKind } from './items.ts';
+import { playDrawings, pose, POSES, swapSides, withNearArm, type Arm, type Leg, type Pose, turned } from './poses.ts';
 
 export type AttackKind = 'lightPunch' | 'heavyPunch' | 'lightKick' | 'heavyKick';
 export type AttackPhase = 'windUp' | 'strike' | 'recover';
@@ -17,9 +19,15 @@ export interface Blow {
   pins?: boolean; doubles?: boolean; topples?: boolean; rocks?: boolean;
   // a bullet in the chest, which may keep him on his feet for a moment even if it kills him
   shot?: boolean;
+  // two heads against each other
+  clonks?: true;
   // bends him in the middle, if that is where it lands
   buckles?: boolean;
 }
+
+// Somebody close, in front or behind, hit this far into the strike, with the end of a bone or of what he holds.
+// holds keeps hold of him, hops throws the one who kicks off again: back from him and up, m/s
+export interface Touch { at: number; side: 'front' | 'back'; with: BoneName | 'tip' | 'butt' | 'shot'; spot?: Spot; blow?: Blow; holds?: true; hops?: [back: number, up: number] }
 
 // one way of doing an attack
 export interface Move {
@@ -31,7 +39,7 @@ export interface Move {
   // only for the air, where he goes forwards at least this fast
   aloft?: number;
   // hits with his elbow or knee instead of the end of the limb
-  joint?: 'nearUpperArm' | 'nearThigh';
+  joint?: 'nearUpperArm' | 'nearThigh' | 'head';
   // how much nearer than usual he gets for it, metres
   close?: number;
   // takes him off the ground, m/s
@@ -40,6 +48,14 @@ export interface Move {
   wrist?: number;
   // goes all the way round him, and hits everybody it meets, in front and behind
   round?: true;
+  // whom of the two beside him it hits, in turn or at once
+  touches?: Touch[];
+  // how far round he is at each drawing of the strike, degrees
+  yaws?: number[];
+  // where the heads he has hold of are at each drawing of the strike, metres: how far each is from the middle, and how high
+  heads?: { apart: number[]; up: number[] };
+  // how far into the strike he really turns round, for bullets
+  halfTurns?: number[];
   // round about his own axis, toward the viewer first, between these seconds from the start of the move. drawn as seen from the side, and seen in the round
   spins?: [from: number, to: number];
   // how many times, if not once
@@ -83,6 +99,8 @@ export interface Move {
   floored?: number;
   // the second half may hit him again
   twice?: true;
+  // never at thin air, or at a thing
+  wants?: true;
   // hurts nobody until this far into the strike, seconds
   late?: number;
   // head over heels
@@ -116,6 +134,19 @@ interface Attack {
 
 // The classics of the kung fu films, our own drawings of moves everybody knows
 
+// the fist goes up for everybody to see, and arrives from the floor
+export const BAIT_AND_SWITCH: Move = {
+  drawings: {
+    windUp: [pose(12, 4, [16, -12, 88], [-20, -26, 84], [164, 206], [30, 146]), pose(12, 4, [16, -12, 88], [-20, -26, 84], [170, 214], [30, 146]), pose(-34, -22, [58, -38, 88], [-10, -68, 58], [-30, 30], [24, 150])],
+    strike: [pose(-14, 2, [38, -14, 88], [-28, -40, 66], [70, 128], [-6, 120]), pose(6, 22, [22, -2, 86], [-24, -28, 62], [142, 172], [-36, 20])], recover: [],
+  },
+  seconds: { windUp: 0.26, strike: 0.2, recover: 0.16 }, lunge: 2.2,
+};
+// both ears at once
+export const THUNDERCLAP: Move = {
+  drawings: { windUp: [pose(8, -4, [20, -12, 88], [-20, -26, 82], [126, 190], [114, 178])], strike: [pose(-14, -6, [42, -10, 88], [-34, -36, 60], [100, 108], [94, 102])], recover: [] },
+  seconds: { windUp: 0.16, strike: 0.15, recover: 0.16 }, lunge: 1.8, close: 0.1, blow: { damage: 13, launch: [0.2, 0], spin: 0, knockdown: false, rocks: true },
+};
 // hardly moves, and yet
 export const ONE_INCH_PUNCH: Move = {
   drawings: { windUp: [pose(2, -8, [16, -6, 88], [-18, -14, 84], [52, 112], [-20, 100])], strike: [pose(-16, -10, [30, -8, 88], [-34, -24, 64], [87, 89], [-48, 70])], recover: [] },
@@ -265,6 +296,13 @@ const fromHanging = (spot: Spot, knee: number, leg: number, back: number, windUp
   seconds: { windUp, strike, recover: 0.1 }, spot,
 });
 export const HANGING_KICKS: Move[] = [fromHanging('groin', 112, 88, 8, 0.03), fromHanging('chest', 124, 114, 18, 0.03), fromHanging('head', 146, 142, 28, 0.07, 0.18)];
+export const STOP_KICK: Move = {
+  drawings: {
+    windUp: [pose(4, -8, [74, -34, 70], [2, -10, 86], [-24, 70], [46, 136])], strike: [pose(18, -8, [56, 46, 150], [-8, -18, 84], [-44, 0], [56, 130])],
+    recover: [pose(4, -8, [52, -24, 70], [-2, -12, 86], [-20, 60], [48, 134])],
+  },
+  seconds: QUICK_SECONDS, spot: 'leg', wants: true,
+};
 export const LIGHT_KICKS: Move[] = [
   // thrust
   {
@@ -293,6 +331,8 @@ export const LIGHT_KICKS: Move[] = [
     seconds: QUICK_SECONDS,
   },
   STOMACH_KICK, CHEST_KICK,
+  // the sole down on his knee, leaning away from it
+  STOP_KICK,
 ];
 
 const KICK_SECONDS = { windUp: 0.12, strike: 0.18, recover: 0.16 };
@@ -489,6 +529,24 @@ export const SIDE_KICK: Move = {
 };
 // past his ear, and back into it with the heel
 // a run-up and straight up between the legs
+// all of a straight leg into his thigh
+export const LOW_ROUND: Move = {
+  drawings: {
+    windUp: [pose(-6, -6, [-4, -70, 20], [8, -8, 88], [60, 130], [30, 120]), pose(4, -8, [72, -40, 50], [0, -12, 88], [20, 80], [50, 130])],
+    strike: [pose(16, -6, [66, 60, 114], [-8, -16, 86], [-50, -20], [70, 130]), pose(18, -4, [64, 62, 118], [-10, -18, 84], [-60, -30], [64, 126])],
+    recover: [pose(4, -8, [50, -20, 60], [-6, -14, 86], [-10, 60], [50, 130])],
+  },
+  seconds: { windUp: 0.2, strike: 0.2, recover: 0.14 }, spot: 'leg', wants: true,
+};
+// goes for the stomach, and turns up over his guard at the knee
+export const QUESTION_MARK: Move = {
+  drawings: {
+    windUp: [pose(4, -8, [92, -10, 50], [0, -10, 86], [-20, 70], [50, 136])],
+    strike: [pose(12, -6, [104, 30, 90], [-4, -12, 86], [-34, 40], [54, 130]), pose(26, 2, [136, 60, 120], [-8, -16, 85], [-50, 0], [60, 126]), pose(32, 6, [138, 130, 176], [-10, -18, 84], [-60, -20], [64, 120])],
+    recover: [pose(12, -4, [96, -10, 60], [-4, -12, 86], [-20, 60], [50, 130])],
+  },
+  seconds: { windUp: 0.16, strike: 0.26, recover: 0.16 }, late: 0.13,
+};
 export const GROIN_KICK: Move = {
   drawings: {
     windUp: [pose(-8, -8, [-12, -104, -14], [8, -10, 88], [54, 96], [-50, -10]), pose(-2, -10, [44, -60, 30], [2, -10, 87], [10, 60], [0, 50])],
@@ -689,7 +747,16 @@ export const CLIMBING_KICKS: Move = {
 const FLY_SECONDS = { windUp: 0.1, strike: 0.6, recover: 0.12 };
 // feet together and all of him behind them
 const BOTH_FEET = pose(58, 14, [97, 95, 160], [89, 87, 152], [-30, 10], [30, 80]);
+// all of him one straight line, down through somebody
+const DIVE = pose(16, -6, [62, 58, 112], [74, -66, 0], [-60, -20], [70, 120]);
+const DIVE_KICK: Move = { drawings: { windUp: [pose(-12, -10, [96, -30, 40], [70, -60, 10], [-40, 40], [40, 110])], strike: [DIVE, DIVE, DIVE, LANDING], recover: [] }, seconds: FLY_SECONDS, aloft: 3.4 };
+// head over heels, with a heel at the end of it
+const ROLLING_THUNDER: Move = {
+  drawings: { windUp: [pose(-24, -20, [70, -50, 30], [50, -70, 10], [60, 100], [40, 90])], strike: [overhead(-90, 70, -60, 70), overhead(-190, 90, -40, 90), overhead(-280, 86, 60, 60), overhead(-330, 104, 102, 40), overhead(-352, 64, 58, 30), turned(LANDING, -360)], recover: [] },
+  seconds: { windUp: 0.06, strike: 0.6, recover: 0.16 }, aloft: 3, flips: true, late: 0.3,
+};
 export const FLYING_KICKS: Move[] = [
+  DIVE_KICK, ROLLING_THUNDER,
   HURRICANE_KICK, whirling(0.66, 3, 3.2), BUTTERFLY, FLYING_HEEL,
   {
     drawings: { windUp: [TUCKED], strike: [...SHADOW, ...SHADOW, ...SHADOW, SHADOW[0], LANDING], recover: [] },
@@ -753,6 +820,11 @@ export const AIR_PUNCHES: Record<'lightPunch' | 'heavyPunch', Move[]> = {
     },
   ],
   heavyPunch: [
+    // off the top rope, elbow first
+    {
+      drawings: { windUp: [pose(20, 6, [60, -40, 30], [34, -60, 20], [176, 300], [60, 110])], strike: [pose(-10, -10, [70, -30, 40], [20, -70, 10], [120, 262], [-40, 20]), pose(-48, -34, [30, -50, 20], [-20, -70, 0], [72, 206], [-90, -50])], recover: [] },
+      seconds: { windUp: 0.14, strike: 0.36, recover: 0.18 }, aloft: 1.2, whole: true,
+    },
     // both fists together, down like a hammer
     {
       drawings: {
@@ -781,6 +853,16 @@ export const THROW: Move = {
 
 export const THROWS: Move[] = [
   THROW,
+  // over backwards with him, until they both see the wall behind upside down
+  {
+    ...THROW,
+    drawings: {
+      windUp: [pose(-22, -12, [44, -34, 88], [-20, -42, 74], [82, 96], [74, 92])],
+      strike: [pose(-4, 8, [46, -44, 88], [4, -56, 80], [116, 140], [108, 134]), pose(34, 52, [56, -36, 88], [14, -50, 82], [160, 176], [152, 170]), pose(62, 90, [70, -40, 88], [24, -58, 80], [204, 214], [196, 208])],
+      recover: [pose(20, 20, [50, -34, 88], [-4, -46, 78], [80, 110], [60, 100])],
+    },
+    seconds: { windUp: 0.2, strike: 0.38, recover: 0.26 }, blow: { damage: 22, launch: [2.4, 4.6], spin: 6, knockdown: true },
+  },
   // drops in under him, and he goes over low
   {
     ...THROW,
@@ -813,19 +895,13 @@ export const RISING_UPPERCUT: Move = {
   seconds: { windUp: 0.03, strike: 0.5, recover: 0.14 }, spins: [0.2, 0.5], aloft: 1.2, whole: true, spot: 'head', blow: { damage: 30, launch: [2, 6.2], spin: 6, knockdown: true },
 };
 
-// with somebody on either side, one fist each
-export const BOTH_SIDES: Move = {
-  drawings: { windUp: [pose(0, -10, [24, -14, 88], [-22, -20, 82], [30, 150], [20, 140])], strike: [pose(0, 0, [38, -4, 88], [-38, -30, 66], [90, 92], [-88, -84])], recover: [] },
-  seconds: { windUp: 0.12, strike: 0.2, recover: 0.14 }, round: true,
-};
-
 export const ATTACKS: Record<AttackKind, Attack> = {
   lightPunch: {
     limb: 'arm', power: [14, 0], moves: [...LIGHT_PUNCHES, BACKFIST],
     blow: { damage: 6, launch: [0.7, 0], spin: 0, knockdown: false }, finish: { damage: 14, launch: [4, 2.6], spin: 3, knockdown: true },
   },
   heavyPunch: {
-    limb: 'arm', power: [22, 18], moves: [...HEAVY_PUNCHES, ONE_INCH_PUNCH, SPINNING_BACKFIST, DOUBLE_PALM, TIGER_CLAW],
+    limb: 'arm', power: [22, 18], moves: [...HEAVY_PUNCHES, ONE_INCH_PUNCH, SPINNING_BACKFIST, DOUBLE_PALM, TIGER_CLAW, BAIT_AND_SWITCH, THUNDERCLAP],
     blow: { damage: 12, launch: [1.3, 0.4], spin: 0, knockdown: false, buckles: true }, finish: { damage: 24, launch: [4, 4.8], spin: 5, knockdown: true },
   },
   lightKick: {
@@ -833,7 +909,7 @@ export const ATTACKS: Record<AttackKind, Attack> = {
     blow: { damage: 8, launch: [1, 0], spin: 0, knockdown: false }, finish: { damage: 18, launch: [5, 2.8], spin: 3, knockdown: true },
   },
   heavyKick: {
-    limb: 'leg', power: [88, 12], moves: [...STANDING_KICKS, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, WHEEL_KICK, CORKSCREW_KICK, AXE_KICK, PUSH_KICK, SIDE_KICK, HOOK_KICK, GROIN_KICK, SIDE_THRUST, HIGH_ROUND],
+    limb: 'leg', power: [88, 12], moves: [...STANDING_KICKS, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, WHEEL_KICK, CORKSCREW_KICK, AXE_KICK, PUSH_KICK, SIDE_KICK, HOOK_KICK, GROIN_KICK, SIDE_THRUST, HIGH_ROUND, LOW_ROUND, QUESTION_MARK],
     blow: { damage: 15, launch: [1.7, 0.6], spin: 0, knockdown: false, buckles: true }, finish: { damage: 28, launch: [7, 3.6], spin: 5, knockdown: true },
   },
 };
@@ -891,6 +967,14 @@ export const SWORD_DROPS: Move[] = [{
   },
   seconds: { windUp: 0.18, strike: 0.42, recover: 0.2 }, aloft: 1.4, whole: true,
 },
+// level, one hand on it, and past him before he knows
+{
+  drawings: {
+    windUp: [pose(14, 6, [84, -40, 30], [30, -84, 0], [40, 150], [-40, 20])],
+    strike: [pose(2, -4, [92, 10, 70], [-20, -90, -20], [92, 112], [-80, -60]), pose(-14, -10, [90, 20, 80], [-44, -80, -10], [86, 84], [-110, -96]), pose(-18, -10, [70, 0, 80], [-30, -70, 10], [70, 64], [-110, -96])], recover: [],
+  },
+  seconds: { windUp: 0.14, strike: 0.4, recover: 0.2 }, aloft: 2.4, whole: true, wrist: IN_LINE, crosses: [70, -40],
+},
 // the point first, and all of him behind it
 {
   drawings: {
@@ -924,6 +1008,8 @@ export const SWORD_MOVES: Partial<Record<AttackKind, Move[]>> = {
     thrust(pose(-18, -16, [46, -8, 88], [-36, -40, 58], [118, 100], [-40, 40]), 1.8, 0.17, OVERHAND),
     // the back foot passes the front one
     thrust(pose(-16, -10, [-32, -36, 64], [48, -4, 88], [92, 88], [-80, -40]), 2.2, 0.17, COCKED),
+    // right down under his guard, the free hand by the floor
+    { ...thrust(pose(-52, -22, [90, -22, 88], [-14, -98, 0], [94, 90], [-6, 2]), 2.2, 0.19), whole: true },
   ],
   heavyPunch: [
     // from right behind his back, over his head and down to the floor
@@ -984,6 +1070,26 @@ export const SWORD_MOVES: Partial<Record<AttackKind, Move[]>> = {
       },
       seconds: { windUp: 0.16, strike: 0.24, recover: 0.18 }, lunge: 2, wrist: IN_LINE, crosses: [75, -45],
     },
+    // down past him, and back again at his neck before he has stopped looking at the first one
+    {
+      drawings: {
+        windUp: [pose(10, -2, [22, -12, 88], [-24, -30, 78], [150, 206], [140, 196])],
+        strike: [
+          pose(-14, -14, [48, -10, 88], [-38, -42, 58], [104, 96], [96, 90]), pose(-28, -20, [58, -14, 88], [-42, -52, 50], [56, 48], [48, 42]), pose(-10, -8, [50, -14, 88], [-34, -44, 60], [50, 150], [44, 146]),
+          pose(-12, -10, [54, -10, 88], [-40, -46, 54], [80, 92], [-40, 0]), pose(-6, -8, [52, -10, 88], [-38, -44, 56], [98, 100], [-80, -50]),
+        ],
+        recover: [],
+      },
+      seconds: { windUp: 0.16, strike: 0.5, recover: 0.18 }, lunge: 1.8, wrist: IN_LINE, twice: true, round: true,
+    },
+    // a cut on his way out
+    {
+      drawings: {
+        windUp: [pose(6, -6, [24, -12, 88], [-24, -30, 78], [140, 190], [130, 180])],
+        strike: [pose(-4, -10, [60, -30, 50], [-6, -50, 50], [112, 120], [104, 112]), pose(-18, -16, [56, -10, 70], [-16, -60, 40], [80, 74], [72, 68])], recover: [],
+      },
+      seconds: { windUp: 0.12, strike: 0.3, recover: 0.18 }, lunge: -2.2, leaps: 1.6, wrist: IN_LINE, whole: true, wants: true,
+    },
   ],
 };
 
@@ -1015,6 +1121,14 @@ export const DOWNHILL: Record<'lightPunch' | 'heavyPunch', Move[]> = {
     thrust(pose(-30, -30, [54, -20, 88], [-34, -56, 48], [54, 50], [-80, -40]), 1.4, 0.18, OVERHAND),
   ],
   heavyPunch: [
+    // level from way down in his knees, at the neck of somebody further down
+    {
+      drawings: {
+        windUp: [pose(-6, -14, [60, -30, 88], [-4, -66, 50], [30, 130], [20, 120])],
+        strike: [pose(-30, -26, [86, -22, 88], [-10, -86, 10], [70, 84], [62, 80]), pose(-40, -30, [92, -22, 88], [-18, -96, 0], [72, 70], [64, 66]), pose(-38, -28, [92, -22, 88], [-18, -96, 0], [62, 56], [-60, -30])], recover: [],
+      },
+      seconds: { windUp: 0.17, strike: 0.24, recover: 0.2 }, lunge: 1.2, wrist: IN_LINE, crosses: [75, -45], whole: true,
+    },
     // over his head and on past his own feet
     {
       drawings: { windUp: [pose(14, 4, [22, -12, 88], [-22, -30, 78], [176, 232], [164, 216])], strike: [pose(-4, -14, [36, -12, 88], [-28, -34, 68], [134, 140], [122, 130]), pose(-32, -28, [56, -24, 88], [-34, -58, 46], [74, 54], [66, 50]), pose(-42, -32, [62, -30, 88], [-36, -64, 40], [44, 26], [38, 24])], recover: [] },
@@ -1032,6 +1146,18 @@ const FENDED: [near: Leg, far: Leg] = [[30, -14, 88], [-30, -36, 70]];
 export const GUARDS: Taunt[] = ([[[50, 150], [40, 120]], [[120, 190], [104, 160]], [[70, 40], [50, 100]]] as [Arm, Arm][])
   .map(([near, far]) => ({ drawings: [pose(10, -4, ...FENDED, near, far), pose(6, -6, ...FENDED, near, far)], seconds: 0.32, whole: true }));
 
+// the biggest thing he has
+export const HEADBUTT: Move = {
+  drawings: { windUp: [pose(14, 34, [26, -8, 88], [-22, -28, 78], [74, 104], [66, 98])], strike: [pose(-20, -46, [34, -8, 88], [-32, -34, 64], [50, 116], [42, 110])], recover: [] },
+  seconds: { windUp: 0.16, strike: 0.2, recover: 0.16 }, lunge: 2.8, joint: 'head', spot: 'head', close: 0.3,
+};
+// nose to nose, where there is no room for an arm
+export const HEADBUTTS: Move[] = [
+  // a peck, over before he has seen it
+  { ...HEADBUTT, drawings: { windUp: [pose(6, 20, [24, -8, 88], [-20, -26, 80], [60, 128], [50, 120])], strike: [pose(-18, -42, [32, -8, 88], [-30, -32, 66], [36, 120], [30, 112])], recover: [] }, seconds: { windUp: 0.08, strike: 0.14, recover: 0.12 } },
+  // holds him by the collar, and leans well back first
+  { ...HEADBUTT, drawings: { windUp: [pose(18, 38, [28, -10, 88], [-20, -30, 76], [84, 96], [76, 90])], strike: [pose(-22, -48, [36, -8, 88], [-32, -36, 62], [40, 118], [34, 110])], recover: [] }, seconds: { windUp: 0.13, strike: 0.16, recover: 0.14 }, pulls: 1.2 },
+];
 // with somebody so close that a foot would come out behind him
 const knee = (windUp: Pose, strike: Pose, seconds: [windUp: number, strike: number], more: Partial<Move> = {}): Move =>
   ({ drawings: { windUp: [windUp], strike: [strike], recover: [] }, seconds: { windUp: seconds[0], strike: seconds[1], recover: 0.13 }, joint: 'nearThigh', close: 0.35, ...more });
@@ -1061,6 +1187,11 @@ const whip = (windUp: Pose, strike: Pose[], from: number, to: number): Move => (
   drawings: { windUp: [windUp], strike, recover: [] }, seconds: { windUp: 0.13, strike: 0.22, recover: 0.12 }, lunge: 1.8, melee: true, late: 0.07, crosses: [from, to],
 });
 export const PISTOL_WHIPS: Move[] = [
+  // the grip straight down on his head, order in the court
+  {
+    drawings: { windUp: [pose(8, 2, [22, -12, 88], [-22, -28, 78], [150, 204], [-14, 136])], strike: [pose(-8, -8, [38, -8, 88], [-32, -32, 66], [120, 134], [-14, 136]), pose(-22, -14, [50, -10, 88], [-38, -44, 58], [92, 86], [-20, 120])], recover: [] },
+    seconds: { windUp: 0.13, strike: 0.2, recover: 0.13 }, blade: [214, 160], wrist: -24, melee: true, lunge: 1.8, late: 0.05,
+  },
   // steel to the temple
   whip(pose(4, -4, [22, -10, 88], [-22, -22, 82], [84, 112], [-14, 136]), [pose(-6, -6, [34, -8, 88], [-30, -28, 70], [106, 104], [-14, 136]), pose(-14, -8, [42, -8, 88], [-34, -34, 62], [112, 100], [-14, 136])], 86, -34),
   // and the back of his hand across the jaw
@@ -1079,28 +1210,70 @@ export const GUN_MOVES: Partial<Record<AttackKind, Move[]>> = {
   heavyPunch: PISTOL_WHIPS,
 };
 
+// his legs go, and the rest of him stays where it was for a moment
+const MOWN: Blow = { damage: 12, launch: [-0.4, 2.2], spin: 6, knockdown: true };
+
 // a baseball bat, both hands on it. nobody it catches properly stays where he was
 const BATTED: { blow: Blow; finish: Blow } = { blow: { damage: 19, launch: [2, 0.5], spin: 0, knockdown: false, buckles: true }, finish: { damage: 28, launch: [6, 3], spin: 4, knockdown: true } };
 const OUT_OF_THE_PARK: { blow: Blow; finish: Blow } = { blow: { damage: 36, launch: [8.5, 4.6], spin: 7, knockdown: true }, finish: { damage: 40, launch: [9.5, 5], spin: 8, knockdown: true } };
 const NUTCRACKER: { blow: Blow; finish: Blow } = { blow: { damage: 38, launch: [0.6, 3.2], spin: 0, knockdown: false, topples: true }, finish: { damage: 42, launch: [1.6, 4.4], spin: -2, knockdown: true } };
 const bat = (windUp: Pose, strike: Pose[], blade: number[], cocked: number, seconds: [windUp: number, strike: number, recover: number], more: Partial<Move>): Move =>
   ({ drawings: { windUp: [windUp], strike, recover: [] }, seconds: { windUp: seconds[0], strike: seconds[1], recover: seconds[2] }, blade, wrist: cocked + IN_LINE - windUp.nearForearm, melee: true, ...more });
+// the bat stays level from his hip to the other man
+const ram = (windUp: Pose, strike: Pose, level: number, seconds: number, blow: { blow: Blow; finish: Blow }, more: Partial<Move> = {}): Move =>
+  bat(windUp, [strike], [level], level, [0.08, seconds, 0.11], { ...blow, lunge: 2.3, ...more });
 export const BAT_MOVES: Partial<Record<AttackKind, Move[]>> = {
+  // the end of it, with both hands, like a battering ram
   lightPunch: [
-    // short and level, into the ribs
-    bat(pose(6, -6, [22, -12, 88], [-22, -26, 78], [44, 150], [56, 160]), [pose(-6, -6, [36, -8, 88], [-32, -30, 66], [66, 96], [60, 104]), pose(-14, -8, [44, -8, 88], [-36, -36, 60], [72, 80], [66, 88])], [170, 92, 78], 215, [0.1, 0.18, 0.13], { ...BATTED, lunge: 2, late: 0.06, crosses: [60, -24] }),
-    // back the other way with it
-    bat(pose(-8, -8, [28, -12, 88], [-24, -28, 76], [70, 140], [60, 130]), [pose(-6, -6, [36, -8, 88], [-32, -30, 66], [84, 100], [76, 106]), pose(-2, -6, [42, -8, 88], [-34, -34, 62], [88, 90], [80, 96])], [165, 100, 88], 205, [0.1, 0.18, 0.13], { ...BATTED, lunge: 2, late: 0.06, crosses: [-56, 30] }),
-    // chopped down on his collarbone
-    bat(pose(6, -4, [22, -12, 88], [-24, -28, 78], [120, 186], [112, 178]), [pose(-8, -8, [36, -8, 88], [-32, -30, 66], [104, 130], [98, 124]), pose(-20, -14, [48, -10, 88], [-38, -42, 58], [76, 74], [70, 70])], [170, 112, 74], 225, [0.11, 0.18, 0.14], { ...BATTED, lunge: 2 }),
+    // into the ribs
+    ram(pose(2, -8, [26, -14, 88], [-22, -30, 76], [-30, 74], [18, 84]), pose(-14, -8, [44, -8, 88], [-36, -38, 60], [76, 88], [64, 84]), 90, 0.15, BATTED),
+    // up into his face, over in no time
+    ram(pose(4, -6, [22, -10, 88], [-22, -26, 78], [-12, 104], [30, 110]), pose(-10, -4, [38, -6, 88], [-32, -34, 66], [92, 108], [84, 104]), 106, 0.12, BATTED),
+    // low in the gut, with a long step
+    ram(pose(-6, -14, [34, -24, 88], [-24, -42, 70], [-36, 60], [10, 70]), pose(-24, -16, [58, -10, 88], [-42, -50, 50], [70, 76], [58, 72]), 80, 0.17, BATTED),
+    // tok, tok: the gut, and then the nose that comes down to meet it
+    bat(pose(0, -10, [28, -18, 88], [-22, -34, 74], [-34, 64], [14, 76]), [pose(-20, -14, [52, -10, 88], [-38, -46, 54], [70, 80], [60, 78]), pose(-6, -8, [40, -14, 88], [-32, -36, 64], [0, 96], [30, 100]), pose(-12, -4, [48, -8, 88], [-36, -42, 58], [90, 106], [82, 102])],
+      [82, 96, 106], 90, [0.08, 0.3, 0.12], { twice: true, round: true, lunge: 1.8, blow: { damage: 10, launch: [0.6, 0.1], spin: 0, knockdown: false }, finish: BATTED.finish }),
   ],
   heavyPunch: [
+    // all the way round at his knees
+    bat(pose(4, -6, [32, -26, 88], [-22, -42, 72], [20, 120], [30, 126]), [pose(-22, -12, [56, -26, 88], [-34, -60, 52], [40, 76], [46, 82]), pose(-34, -16, [68, -24, 88], [-38, -66, 46], [54, 62], [50, 58]), pose(-30, -14, [68, -24, 88], [-38, -66, 46], [70, 96], [64, 90])],
+      [130, 62, 52, 66], 196, [0.18, 0.26, 0.2], { blow: MOWN, finish: MOWN, throws: true, mows: true, late: 0.06, crosses: [80, -50], lunge: 2 }),
     // a home run, all of him behind it and the follow-through over the other shoulder
     bat(pose(14, 0, [30, -30, 74], [-18, -24, 84], [40, 158], [54, 166]), [pose(2, -6, [40, -6, 88], [-30, -30, 66], [62, 110], [58, 118]), pose(-12, -10, [52, -6, 88], [-40, -44, 54], [80, 88], [74, 94]), pose(-6, -8, [54, -8, 88], [-42, -48, 50], [96, 128], [90, 132])], [190, 110, 86, 100, 130], 232, [0.2, 0.26, 0.22], { ...OUT_OF_THE_PARK, lunge: 2.6, late: 0.07, crosses: [86, -58], throws: true, homers: true }),
     // from as far back as it goes, straight down on his head
     bat(pose(16, 2, [24, -14, 88], [-28, -34, 74], [156, 214], [148, 206]), [pose(-2, -8, [36, -10, 88], [-30, -32, 66], [128, 160], [120, 152]), pose(-24, -16, [56, -16, 88], [-40, -50, 52], [84, 82], [78, 78]), pose(-32, -20, [62, -20, 88], [-42, -56, 48], [62, 54], [58, 50])], [200, 120, 72, 50], 262, [0.2, 0.22, 0.2], { ...OUT_OF_THE_PARK, blow: { damage: 40, launch: [1.6, 1.2], spin: 1, knockdown: true }, finish: { damage: 40, launch: [2.4, 1.4], spin: -3, knockdown: true }, throws: true, lunge: 2.2 }),
     // off the tee: all the way down past his own feet and up between somebody's legs
     ...Array<Move>(2).fill(bat(pose(-4, -14, [20, -16, 88], [-20, -28, 80], [70, 172], [84, 178]), [pose(-14, -20, [28, -20, 88], [-24, -36, 74], [36, 60], [40, 64]), pose(-18, -22, [34, -22, 88], [-28, -40, 70], [22, 30], [26, 34]), pose(-10, -12, [40, -14, 88], [-32, -38, 64], [40, 56], [44, 60]), pose(4, -6, [42, -10, 88], [-34, -36, 62], [70, 104], [74, 108])], [265, 310, 360, 420, 480], 245, [0.2, 0.3, 0.24], { ...NUTCRACKER, lunge: 2.2, late: 0.17, crosses: [70, -40], scoops: true })),
+  ],
+};
+
+// from up there, down through the hoop
+export const CLUB_DROPS: Move[] = [bat(
+  pose(18, 10, [94, -50, 30], [60, -80, 10], [170, 226], [160, 216]),
+  [pose(2, -2, [90, -44, 30], [56, -76, 10], [140, 160], [132, 152]), pose(-26, -20, [70, -26, 66], [24, -66, 30], [84, 78], [76, 72]), pose(-34, -24, [58, -20, 86], [0, -64, 40], [50, 44], [44, 40])],
+  [170, 75, 36], 260, [0.18, 0.42, 0.2], { aloft: 1.4, whole: true, throws: true, blow: { damage: 40, launch: [2, 3.4], spin: 3, knockdown: true }, finish: { damage: 40, launch: [2, 3.4], spin: 3, knockdown: true } },
+)];
+// feet first along the floor with it, and nobody is safe at the plate
+export const CLUB_SLIDES: Move[] = [bat(
+  pose(60, 20, [90, 72, 142], [64, -62, 10], [-60, -10], [40, 70]),
+  [pose(40, 4, [84, 86, 150], [66, -58, 10], [30, 54], [-30, 10]), pose(18, -12, [80, 88, 150], [70, -62, 10], [80, 82], [-80, -60]), pose(12, -10, [80, 86, 150], [72, -64, 10], [60, 66], [-90, -80])],
+  [50, 74, 66], 66, [0.14, 0.27, 0.16], { mows: true, throws: true, whole: true, blow: MOWN, finish: MOWN },
+)];
+
+// What there is room for under a doorway or a low ceiling, instead of the big swings.
+const RAMMED: { blow: Blow; finish: Blow } = { blow: { damage: 32, launch: [6.5, 2.4], spin: 3, knockdown: true }, finish: { damage: 38, launch: [7.5, 3], spin: 4, knockdown: true } };
+export const CRAMPED: Partial<Record<ItemKind, Move[]>> = {
+  sword: [
+    // the other hand along the blade, like a cue
+    { ...thrust(pose(-28, -14, [60, -6, 88], [-44, -54, 46], [62, 88], [96, 90]), 2.6, 0.2, pose(4, -10, [30, -20, 88], [-24, -36, 74], [-56, 62], [40, 96])), throws: true },
+    // both hands on it and all of him behind it
+    { ...thrust(pose(-26, -14, [58, -6, 88], [-44, -52, 46], [82, 86], [70, 80]), 2.8, 0.2, COCKED), throws: true },
+    { ...thrust(pose(-20, -12, [-36, -40, 62], [54, -6, 88], [90, 88], [-80, -40]), 3, 0.22, COCKED), throws: true },
+  ],
+  bat: [
+    ram(pose(6, -8, [28, -20, 88], [-26, -36, 72], [-44, 62], [4, 78]), pose(-22, -12, [56, -8, 88], [-42, -48, 52], [80, 88], [68, 84]), 90, 0.18, RAMMED, { throws: true, lunge: 3 }),
+    ram(pose(-4, -12, [32, -26, 88], [-26, -42, 70], [-40, 70], [8, 80]), pose(-16, -6, [50, -8, 88], [-40, -46, 54], [94, 110], [86, 106]), 108, 0.17, RAMMED, { throws: true, lunge: 2.8 }),
   ],
 };
 
@@ -1118,6 +1291,11 @@ export const EXTINGUISHER_MOVES: Partial<Record<AttackKind, Move[]>> = {
     bat(pose(10, 0, [22, -12, 88], [-26, -30, 76], [140, 190], [132, 184]), [pose(-8, -10, [40, -10, 88], [-32, -34, 64], [108, 124], [102, 118]), pose(-24, -16, [54, -16, 88], [-40, -48, 54], [74, 68], [70, 64])], [150, 90, 58], 200, [0.15, 0.2, 0.18], { ...CLOBBERED, lunge: 2.6 }),
   ],
   heavyPunch: [
+    // once round with it first
+    {
+      drawings: { windUp: [pose(6, -6, [24, -14, 88], [-22, -30, 78], [-40, -20], [-20, 0]), pose(16, 2, [16, -22, 88], [-10, -26, 80], [82, 88], [76, 84])], strike: [pose(-18, -10, [52, -10, 88], [-38, -44, 56], [92, 100], [84, 94])], recover: [] },
+      seconds: { windUp: 0.4, strike: 0.2, recover: 0.22 }, hurls: true, spins: [0.05, 0.42], wrist: IN_LINE,
+    },
     // over his head with both hands, and gone
     { drawings: { windUp: [pose(16, 4, [24, -14, 88], [-28, -34, 74], [150, 212], [142, 206])], strike: [pose(-24, -14, [52, -12, 88], [-40, -46, 54], [84, 76], [78, 70])], recover: [] }, seconds: { windUp: 0.2, strike: 0.2, recover: 0.2 }, hurls: true },
     // or slung from the hip
@@ -1156,6 +1334,18 @@ export const GUN_KATA_LOW: Move = {
     ],
   },
 };
+// on one leg, out of a long step, down on one knee, and with a boot out
+const GUN_KATA_CRANE: Move = {
+  ...GUN_KATA,
+  drawings: {
+    ...GUN_KATA.drawings,
+    strike: [
+      ...form(pose(6, -6, [104, -14, 60], [-4, -8, 88], [88, 90], [-30, 134])), KATA_TURN, ...form(pose(-22, -12, [66, -10, 88], [-48, -56, 44], [88, 90], [-4, 152])), KATA_TURN,
+      ...form(pose(-10, -8, [92, -10, 88], [-4, -92, -10], [88, 90], [10, 158])), KATA_TURN, ...form(pose(22, 2, [92, 86, 150], [-8, -24, 82], [88, 90], [-40, 116])),
+    ],
+  },
+};
+export const GUN_KATAS: Move[] = [GUN_KATA, GUN_KATA_LOW, GUN_KATA_CRANE];
 // flat out in the air, and one for every press until he lands
 const DIVING = pose(-80, -48, [-68, -84, -22], [-86, -106, -46], [88, 90], [-14, 120]);
 export const DIVE_SHOT: Move = {
@@ -1176,6 +1366,17 @@ const BUTT_STROKE: Move = {
   seconds: { windUp: 0.13, strike: 0.18, recover: 0.16 }, lunge: 2.2, wrist: 60, melee: true, throws: true,
 };
 // somebody too close for a long gun gets the gun itself, and is out of the way for the next one
+// the muzzle into his breastbone, and it never goes off
+const BAYONET: Move = {
+  drawings: { windUp: [pose(8, -10, [28, -14, 88], [-22, -32, 78], [-58, 48], [30, 84])], strike: [pose(-24, -14, [60, -6, 88], [-44, -50, 48], [72, 86], [84, 88])], recover: [] },
+  seconds: { windUp: 0.11, strike: 0.17, recover: 0.15 }, blade: [90], wrist: -48, melee: true, throws: true, lunge: 2.6,
+};
+// the stock comes down on him like an axe
+const WOODCHOPPER: Move = {
+  drawings: { windUp: [pose(12, 2, [24, -14, 88], [-26, -32, 76], [140, 190], [110, 170])], strike: [pose(-6, -8, [38, -10, 88], [-32, -34, 64], [118, 140], [96, 120]), pose(-24, -16, [54, -14, 88], [-40, -48, 54], [92, 84], [70, 64])], recover: [] },
+  seconds: { windUp: 0.16, strike: 0.2, recover: 0.18 }, blade: [245, 234], wrist: -30, melee: true, throws: true, lunge: 2, blow: { damage: 26, launch: [1.4, 0.8], spin: 1, knockdown: true },
+};
+const LONG_GUN_BLOWS = [BUTT_STROKE, BAYONET, WOODCHOPPER];
 const SHOVE: Blow = { damage: 9, launch: [3.2, 0.3], spin: 0, knockdown: false };
 const quick = (windUp: Pose, strike: Pose, more: Partial<Move> = {}): Move => ({ drawings: { windUp: [windUp], strike: [strike], recover: [] }, seconds: { windUp: 0.09, strike: 0.17, recover: 0.1 }, blow: SHOVE, finish: { ...SHOVE, launch: [4.4, 1.2] }, ...more });
 // the key it is thrown with, and how
@@ -1189,8 +1390,8 @@ export const GUN_SHOVES: Shove[] = [
   { with: 'lightPunch', move: quick(pose(4, -8, [22, -12, 88], [-22, -24, 80], [0, 110], [20, 120]), pose(-20, -8, [48, -8, 88], [-38, -40, 56], [74, 92], [80, 90]), { melee: true, lunge: 2, wrist: 0 }) },
   BOOTED, KNEED,
 ];
-export const SHOTGUN_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.16, 0.42), heavyPunch: [BUTT_STROKE] };
-export const RIFLE_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.18, 0.1), heavyPunch: [BUTT_STROKE] };
+export const SHOTGUN_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.16, 0.42), heavyPunch: LONG_GUN_BLOWS };
+export const RIFLE_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.18, 0.1), heavyPunch: LONG_GUN_BLOWS };
 
 const BULLET: Blow = { damage: 34, launch: [1.8, 0.3], spin: 0, knockdown: false };
 // whatever he had left
@@ -1219,7 +1420,6 @@ export const SLIDE_KICK: Move = {
 };
 
 // the same with a sword: the point first, or the whole blade through everybody's legs
-const MOWN: Blow = { damage: 12, launch: [-0.4, 2.2], spin: 6, knockdown: true };
 const sliding = (torso: number, arm: Arm): Pose => ({ ...withNearArm(POSES.slide, arm), torso });
 export const SWORD_SLIDES: Record<'lightPunch' | 'heavyPunch', Move[]> = {
   lightPunch: [[94, 96], [108, 104]].map(([upper, fore]): Move => ({
@@ -1282,6 +1482,11 @@ export const LOW_KICKS: Record<'lightKick' | 'heavyKick', Move[]> = {
     { drawings: { windUp: [pose(8, -6, [136, -4, 90], [84, -62, 90], [30, 132], [-24, 0])], strike: [pose(44, 8, [92, 90, 188], [72, -60, 90], [34, 120], FLOOR_ARM)], recover: [LOW_COIL] }, seconds: frames(7, 6, 8), low: true },
   ],
   heavyKick: [
+    // folded up like a spring, and then both feet
+    {
+      drawings: { windUp: [pose(24, 0, [128, 0, 80], [118, -10, 70], [-24, -8], [-34, -14])], strike: [pose(66, 26, [108, 106, 184], [100, 98, 176], [-20, -14], FLOOR_ARM)], recover: [pose(24, 2, [120, 0, 80], [84, -52, 86], [-14, 30], [-20, 0])] },
+      seconds: frames(10, 12, 16), low: true, blow: { damage: 20, launch: [5.5, 2.4], spin: 3, knockdown: true },
+    },
     // Guile's: one leg, all the way round on it, and the other
     {
       drawings: {

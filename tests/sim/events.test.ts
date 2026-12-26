@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ATTACK_KINDS } from '../../src/sim/attacks.ts';
-import type { Gore, Material, SimEvent } from '../../src/sim/events.ts';
+import type { Gore, Material, SimEvent, Surface } from '../../src/sim/events.ts';
 import { ITEMS, type ItemKind } from '../../src/sim/items.ts';
 import { DECOR, type DecorKind } from '../../src/sim/scenery.ts';
 import { cueFor, layersOf, GORE, SOUNDS } from '../../src/render/sounds.ts';
@@ -64,12 +64,17 @@ describe('sounds', () => {
       { ...at, kind: 'shot' as const, weapon, others: [], to: { x: 1, y: 0 } }, { ...at, kind: 'pickup' as const, item: weapon }, { ...at, kind: 'hit' as const, attack: 'heavyPunch' as const, weapon, material: 'flesh' as const, thrown: false },
     ]),
     ...[true, false].map(kicked => ({ ...at, kind: 'door' as const, open: true, kicked })), { ...at, kind: 'door', open: false, kicked: false }, { ...at, kind: 'pickup', item: 'sword' }, { ...at, kind: 'smash', direction: 1, size: 0.5, angle: 0 }, { ...at, kind: 'shatter', direction: 1, middle: { x: 0, y: 0 } }, { ...at, kind: 'smoke', drift: { x: 1, y: 0 }, blown: true },
-    ...[...Object.keys(DECOR) as DecorKind[], 'pane' as const, 'lamp' as const].map(what => ({ ...at, kind: 'wreck' as const, what, direction: 1, width: 0.5, height: 0.5, serial: 3 })),
+    ...[...Object.keys(DECOR) as DecorKind[], 'pane' as const, 'lamp' as const, 'carWindow' as const, 'tyre' as const].map(what => ({ ...at, kind: 'wreck' as const, what, direction: 1, width: 0.5, height: 0.5, serial: 3 })),
+    ...[...Object.keys(DECOR) as DecorKind[], 'crate' as const].flatMap(what => [true, false].map(off => ({ ...at, kind: 'chip' as const, what, off, direction: 1, width: 0.5, height: 0.5, serial: 3 }))),
+    ...(['catch', 'crackle'] as const).map(what => ({ ...at, kind: 'fire' as const, what })),
     ...(['paper', 'sparks', 'steam'] as const).map(what => ({ ...at, kind: 'shed' as const, what, direction: 1, width: 1, height: 2, serial: 3 })),
     ...[{ torn: true as const }, { torn: true as const, blasted: true as const }].map(how => ({ ...at, kind: 'door' as const, open: true, kicked: true, ...how })), { ...at, kind: 'whipcrack' },
     ...(Object.keys(ITEMS) as ItemKind[]).map(item => ({ ...at, kind: 'thud' as const, material: 'steel' as const, item })), ...[1, 6].map(strength => ({ ...at, strength, kind: 'thud' as const, material: 'flesh' as const })),
     ...(Object.keys(GORE) as Gore[]).map(what => ({ ...at, kind: 'gore' as const, what })), { ...at, kind: 'sever', bone: 'nearThigh', torn: true },
-    { ...at, kind: 'smash', direction: 1, size: 1, angle: 0, printer: true }, { ...at, kind: 'doorFall', way: 1 }, { ...at, kind: 'lampOn' }, { ...at, kind: 'clash' }, { ...at, kind: 'print' },
+    { ...at, kind: 'hit', attack: 'heavyPunch', weapon: null, material: 'flesh', thrown: false, clonks: true },
+    { ...at, kind: 'hoop', does: 'basket' }, { ...at, kind: 'hoop', does: 'rim' }, { ...at, kind: 'doorFall', way: 1 }, { ...at, kind: 'lampOn' }, { ...at, kind: 'clash' }, { ...at, kind: 'print' },
+    ...(['floor', 'carpet', 'parquet', 'tiles', 'grating', 'street', 'wet', 'stairs', 'rung', 'crate'] as Surface[]).flatMap(surface => (['step', 'land'] as const).map(kind => ({ ...at, kind, material: 'concrete' as const, surface }))),
+    ...(['open', 'rummage', 'done'] as const).map(does => ({ ...at, kind: 'kit' as const, does })),
     ...(['light', 'spin', 'snore', 'strum', 'knock', 'found'] as const).map(does => ({ ...at, kind: 'idle' as const, does })),
   ];
 
