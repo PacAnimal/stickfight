@@ -32,7 +32,8 @@ describe.each([['letting go in between', []], ['with the keys overlapping', ['le
       const player = alone();
       player.wait(0.3);
       backAndForth(player, left, right, between);
-      player.wait(1.5);
+      // still panting, which sways him a little
+      player.wait(2);
       expectIntact(player.frames);
       expect(longestLean(player.frames), `right for ${right}s`).toBeLessThan(0.2);
       expectStanding(player.now);

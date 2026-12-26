@@ -159,3 +159,39 @@ it.each([0, 0.1, 0.2])('nobody stands on a head, dropped %s m to the side of it'
   expect(dropped.grounded).toBe(true);
   expectIntact(player.frames);
 });
+
+describe('a weapon on the floor', () => {
+  it.each(['sword', 'gun', 'shotgun', 'rifle'] as const)('is picked up by an enemy who has none: %s', kind => {
+    const player = new Playtester({ props: false }), { sim } = player, foe = sim.sendIn({ x: 6 });
+    (sim as unknown as { lay(kind: string, x: number): void }).lay(kind, 4.5);
+    player.wait(3);
+    expect(foe.holding?.kind).toBe(kind);
+    expect(eventsOf(player.frames, 'pickup')).toMatchObject([{ item: kind }]);
+    expectIntact(player.frames);
+  });
+
+  it('is his to use, also when somebody else dropped it', () => {
+    const player = new Playtester({ props: false }), { sim } = player, first = sim.sendIn({ x: 5, armed: 'gun', fights: false }), foe = sim.sendIn({ x: 6.5 });
+    player.wait(0.5);
+    first.health = 0;
+    first.hurt({ damage: 1, launch: [0, 0], spin: 0, knockdown: true }, 1, sim);
+    const frames = player.wait(6);
+    expect(foe.holding?.kind).toBe('gun');
+    expect(eventsOf(frames, 'shot').length).toBeGreaterThan(0);
+  });
+
+  it('is left alone when the player is in the way', () => {
+    const player = new Playtester({ props: false }), { sim } = player, foe = sim.sendIn({ x: 3 });
+    (sim as unknown as { lay(kind: string, x: number): void }).lay('sword', -0.6);
+    player.wait(1.2);
+    expect(foe.stooping).toBe(false);
+    expect(foe.holding).toBeNull();
+  });
+
+  it('is nothing for somebody who has one, or no arms', () => {
+    const player = new Playtester({ props: false }), { sim } = player, foe = sim.sendIn({ x: 6, armed: 'sword' });
+    (sim as unknown as { lay(kind: string, x: number): void }).lay('gun', 4.5);
+    player.wait(3);
+    expect(foe.holding?.kind).toBe('sword');
+  });
+});

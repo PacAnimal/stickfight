@@ -6,7 +6,8 @@ export const SOUNDS = [
   'stepFloor1', 'stepFloor2', 'stepWood', 'leap', 'land', 'skid', 'punchSwing', 'kickSwing', 'spinSwing',
   'punchHit1', 'punchHit2', 'jabHit', 'kickHit', 'bodyHit', 'headHit', 'finisher', 'haymaker', 'groinHit', 'groinCry', 'bodyFall',
   'swordSwing', 'swordSlice', 'swordCut', 'swordPickup', 'swordDraw', 'gunPickup', 'rifleRack', 'shotgunPump', 'weaponDrop', 'pistolWhip',
-  'pistolShot', 'shotgunShot', 'rifleShot', 'casing', 'bulletImpact', 'ricochet', 'bulletFlesh', 'doorOpen', 'doorShut', 'doorKick', 'crate', 'ball',
+  'pistolShot', 'shotgunShot', 'rifleShot', 'casing', 'bulletImpact', 'ricochet', 'bulletFlesh', 'doorOpen', 'doorShut', 'doorKick', 'crate', 'ball', 'glassBreak', 'crateBreak', 'breath',
+  'lighter', 'gunSpin', 'snore', 'airGuitar', 'found',
 ] as const;
 export type SoundName = (typeof SOUNDS)[number];
 
@@ -43,6 +44,7 @@ const HITS: Record<AttackKind, Cue> = {
 };
 
 const SHOTS: Record<Exclude<ItemKind, 'sword'>, Cue> = { gun: cue('pistolShot', 0.8, 0.8), shotgun: cue('shotgunShot', 1, 0.8), rifle: cue('rifleShot', 0.7, 0.8) };
+const IDLING = { light: cue('lighter', 0.6, 0.6), spin: cue('gunSpin', 0.5, 1), snore: cue('snore', 0.6, 1), strum: cue('airGuitar', 0.5, 0.3), knock: cue('crate', 0.5, 0.6, 5), found: cue('found', 0.5, 0.3) };
 const PICKUPS: Record<ItemKind, Cue> = { sword: cue(['swordDraw', 'swordPickup'], 0.6, 1), gun: cue('gunPickup', 0.6, 1), shotgun: cue('shotgunPump', 0.6, 1), rifle: cue('rifleRack', 0.6, 1) };
 
 function hitCue({ attack, weapon, thrown, combo, spot }: SimEvent & { kind: 'hit' }): Cue {
@@ -71,14 +73,20 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'hit': return hitCue(event);
     // it takes him a moment to feel it
     case 'cry': return cue('groinCry', 0.8, 2);
+    case 'burst': return cue(['swordSlice', 'crateBreak'], 1, 1.5, -9);
     case 'sever': return cue('swordSlice', 1, 1.5, -5);
     case 'bleed': return null;
+    case 'smoke': return event.blown ? cue('breath', 0.8, 1) : null;
+    case 'idle': return IDLING[event.does];
+    case 'hat': return null;
     case 'stab': return event.out ? cue('swordSlice', 0.6, 2, -7) : cue('bulletFlesh', 1, 1.5, -5);
     case 'rack': return cue('shotgunPump', 0.7, 0.8);
     case 'shot': return SHOTS[event.weapon as Exclude<ItemKind, 'sword'>];
     case 'impact': return impactCue(event.material, event.spot);
     case 'thud': return THUDS[event.material](strength);
     case 'door': return event.kicked ? cue('doorKick', 1, 1.5) : cue(event.open ? 'doorOpen' : 'doorShut', 0.7, 1.5);
+    case 'smash': return cue('crateBreak', 0.9, 2);
+    case 'shatter': return cue('glassBreak', 0.9, 1.5);
     case 'pickup': return PICKUPS[event.item];
     // it is heard when it reaches the floor
     case 'drop': return null;

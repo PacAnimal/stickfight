@@ -139,6 +139,9 @@ export function limp(p: Pose, side: 'near' | 'far', drags: boolean): Pose {
   return { ...p, torso: p.torso - Math.max(0, 9 - Math.abs(step)), [thigh]: step, [shin]: step - 5, [foot]: 82 };
 }
 
+// about to go over
+export const TOTTERING: [Pose, Pose] = [pose(12, 30, [24, -10, 88], [-12, -32, 76], [20, 40], [-20, 6]), pose(-12, -34, [34, -18, 88], [-6, -32, 80], [24, 34], [6, 20])];
+
 export function breathe(p: Pose, breath: number, sway: number): Pose {
   const out = { ...p };
   for (const name of BONE_NAMES) out[name] += BREATH[name] * breath + SWAY[name] * sway;
@@ -157,6 +160,8 @@ export const POSES = {
   skid: pose(26, -14, [56, 44, 128], [20, -52, 40], [62, 96], [-70, -34]),
   // on the hip, one leg out in front and the other folded under him
   slide: pose(48, -26, [84, 88, 150], [66, -58, 10], [-34, 20], [-78, -40]),
+  // down to something on the floor
+  stoop: pose(-64, -44, [104, -22, 90], [18, -104, 0], [30, 30], [-40, 30]),
   duck: pose(-27, -12, [88, -29, 90], [2, -112, 5], [2, 135], [28, 157]),
   gather: pose(-32, -28, [76, -38, 90], [64, -44, 90], [-95, -70], [-35, -5]),
   rise: pose(2, -12, [66, -7, 40], [-7, -49, 0], [-43, -15], [17, 139]),
@@ -183,3 +188,39 @@ export const POSES = {
   doubled: { ...pose(-48, -34, [34, -30, 88], [22, -38, 84], [2, 34], [-8, 26]), fold: 30 },
   hurt: pose(13, 40, [12, 2, 90], [-4, -8, 90], [41, 20], [-10, 120]),
 } satisfies Record<string, Pose>;
+
+// what a blow does to him, high or low, so that no two look alike
+export const HEAD_REELS: Pose[] = [
+  POSES.snapped, POSES.hurt,
+  // turned away, arms like a windmill, one knee gone, both hands to his face
+  pose(10, -28, [26, -6, 88], [-16, -34, 76], [70, 120], [-60, -20]), pose(24, 58, [34, -8, 88], [-14, -40, 70], [120, 150], [-80, -50]),
+  pose(-14, 20, [60, -34, 88], [10, -72, 30], [20, 40], [-30, 0]), pose(6, -22, [22, -8, 88], [-14, -26, 80], [52, 172], [40, 160]),
+];
+export const BODY_REELS: Pose[] = [
+  POSES.folded,
+  // hugs his stomach, or is blown back from under his own head
+  pose(-26, -46, [34, -22, 88], [4, -40, 78], [10, 104], [-4, 98]), pose(-14, -40, [48, 10, 88], [-10, -34, 70], [74, 92], [56, 84]),
+];
+
+export interface Jump { rise: Pose; apex: Pose; fall: Pose }
+const PLAIN_JUMP: Jump = { rise: POSES.rise, apex: POSES.apex, fall: POSES.fall };
+export const JUMPS: Jump[] = [
+  PLAIN_JUMP, PLAIN_JUMP,
+  // one knee and one fist first
+  {
+    rise: pose(-4, -10, [96, -30, 20], [-14, -30, -5], [110, 130], [-40, -10]), apex: pose(-4, -12, [104, -20, 40], [4, -60, 0], [120, 140], [-60, -30]),
+    fall: pose(-10, -14, [60, -14, 70], [10, -30, 60], [80, 110], [-70, -40]),
+  },
+  // knees up to his chest
+  {
+    rise: pose(4, -6, [40, -40, 10], [26, -56, 0], [-60, -20], [-70, -30]), apex: pose(-12, -14, [112, -20, 40], [100, -34, 30], [50, 90], [60, 100]),
+    fall: pose(-4, -8, [60, -20, 70], [24, -30, 60], [100, 110], [-80, -70]),
+  },
+];
+// so far down that he has time to think about it
+export const PEDALLING: Pose[] = [
+  pose(-8, -20, [60, -30, 40], [-10, -60, 0], [150, 170], [-60, -20]), pose(4, -10, [20, -60, 0], [70, -10, 60], [70, 100], [160, 190]), pose(-8, -20, [60, -30, 40], [-10, -60, 0], [-50, -10], [80, 110]),
+];
+export const LANDINGS: Pose[] = [POSES.land, pose(-30, -10, [70, -30, 90], [40, -60, 80], [-60, -40], [96, 104]), pose(-16, -14, [60, -44, 88], [10, -62, 70], [90, 100], [-80, -70])];
+// shot, and he takes his time over it: a step back, down on his knees, and over
+export const LAST_WALTZ: Pose[] = [pose(12, 24, [24, -8, 88], [-10, -30, 78], [40, 90], [10, 60]), pose(6, 20, [40, -50, 20], [16, -70, 0], [30, 110], [-10, 20]), pose(-2, -20, [24, -84, -70], [6, -88, -76], [14, 60], [-6, 16])];

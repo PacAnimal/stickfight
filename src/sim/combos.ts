@@ -1,5 +1,5 @@
-import { ATTACKS, AXE_KICK, BACKFIST, CHEST_KICK, DOUBLE_PALM, FACE_KICK, FLASH_KICK, HOOK_KICK, LIGHT_KICKS, ONE_INCH_PUNCH, SHIN_KICK, SIDE_KICK, SPINNING_BACKFIST, STOMACH_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, STANDING_KICKS, type AttackKind, type Blow, type Move } from './attacks.ts';
-import { pose, type Pose } from './poses.ts';
+import { ATTACKS, AXE_KICK, BACKFIST, BOSS_SPIN, CHEST_KICK, CRESCENT_KICK, DOUBLE_PALM, FACE_KICK, FLASH_KICK, HIGH_ROUND, HOOK_KICK, LEAPING_KICK, LIGHT_KICKS, ONE_INCH_PUNCH, SHIN_KICK, SIDE_KICK, SIDE_THRUST, SLAPS, SPINNING_BACKFIST, STOMACH_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, STANDING_KICKS, WHIRLWIND_KICK, type AttackKind, type Blow, type Move } from './attacks.ts';
+import { pose, type Arm, type Pose } from './poses.ts';
 
 // Keys that belong together when they land on somebody close. Every blow but the last rocks him on the spot, the last one throws him.
 // No combo may begin with all of another, or that one could never be finished, unless both are one key over and over: the first blow settles which.
@@ -61,6 +61,13 @@ const [STUMBLE, REEL] = [[84, 78, 26], [112, 108, 38]].map(([thigh, shin, back])
   seconds: { windUp: 0.13, strike: 0.2, recover: 0.12 },
 })) as [Move, Move];
 
+// down in the horse stance, one fist and then the other
+const riding = (torso: number, near: Arm, far: Arm): Pose => pose(torso, torso / 2, [58, -14, 88], [-50, -20, 84], near, far);
+const [HORSE, STIRRUP] = [[82, 90, 20, 120], [70, 86, -40, 90]].map(([upper, fore, other, otherFore]): Move => ({
+  drawings: { windUp: [riding(4, [-40, 70], [40, 120])], strike: [riding(-8, [upper!, fore!], [other!, otherFore!])], recover: [riding(0, [10, 110], [30, 120])] },
+  seconds: { windUp: 0.1, strike: 0.15, recover: 0.1 }, lunge: 1.4,
+})) as [Move, Move];
+
 const KEYS: Record<string, AttackKind> = { p: 'lightPunch', P: 'heavyPunch', k: 'lightKick', K: 'heavyKick' };
 const combo = (name: string, keys: string, ...moves: Move[]): Combo => ({ name, keys: [...keys].map(key => KEYS[key]!), moves });
 
@@ -78,15 +85,21 @@ export const COMBOS: Combo[] = [
   combo('Demolition', 'PPP', LIVER, HAYMAKER, UPPERCUT),
   combo('Demolition', 'PPP', HAYMAKER, LIVER, DOUBLE_PALM),
   combo('Wrecking ball', 'PPK', HAYMAKER, LIVER, SPINNING_BACK_KICK),
+  combo('Wrecking ball', 'PPK', HORSE, STIRRUP, LEAPING_KICK),
   combo('Sandwich', 'PkP', HAYMAKER, STOMACH, UPPERCUT),
   combo('Knock knock', 'kkk', STOMACH_KICK, STOMACH_KICK, { ...FACE_KICK, seconds: { windUp: 0.15, strike: 0.2, recover: 0.16 } }),
+  combo('Knock knock', 'kkk', ...SLAPS, { ...FACE_KICK, seconds: { windUp: 0.13, strike: 0.2, recover: 0.16 }, close: 0.2 }),
   // a little higher every time, until there is nowhere left to go
   combo('Stairway to heaven', 'kkkkk', ...[SHIN_KICK, STOMACH_KICK, CHEST_KICK, FACE_KICK].map(move => chambered(move, 0.08, 0.16)), FLASH_KICK),
   combo('Clinch', 'PKP', ELBOW, KNEE, SPINNING_BACKFIST),
   combo('Clinch', 'PKP', ELBOW, KNEE, UPPERCUT),
   combo('Tornado', 'KKK', ...[ROUNDHOUSE, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK].map(move => chambered(move, 0.14, 0.22))),
   combo('Tornado', 'KKK', ...[SIDE_KICK, SPINNING_BACK_KICK, SPINNING_HEEL_KICK].map(move => chambered(move, 0.14, 0.22))),
+  combo('Tornado', 'KKK', ...[CRESCENT_KICK, HOOK_KICK].map(move => chambered(move, 0.16, 0.24)), WHIRLWIND_KICK),
+  combo('Tornado', 'KKK', ...[SIDE_THRUST, HIGH_ROUND].map(move => chambered(move, 0.15, 0.22)), BOSS_SPIN),
   combo('Drunken master', 'pkk', TIPSY, STUMBLE, REEL),
+  combo('Short fuse', 'kpP', STOMACH, BACKFIST, SPINNING_BACKFIST),
+  combo('House rules', 'KPP', chambered(SIDE_THRUST, 0.15, 0.22), ELBOW, DOUBLE_PALM),
   combo('Staircase', 'kkK', STOMACH, THRUST, AXE_KICK),
   combo('Staircase', 'kkK', STOMACH, THRUST, HOOK_KICK),
   combo('Switchblade', 'pkpK', JAB, STOMACH, HOOK, ROUNDHOUSE),

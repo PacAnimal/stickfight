@@ -12,6 +12,8 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'jump' | 'skid' | 'cry' | 'rack' }
   // bleed is a spurt, from a stump or, when it sprays that way in m/s, a nose
   | { kind: 'sever'; bone: BoneName }
+  // nothing left of a head
+  | { kind: 'burst' }
   | { kind: 'bleed'; spray?: Point }
   // a blade through somebody, and which way the blood goes
   | { kind: 'stab'; direction: number; out: boolean }
@@ -21,6 +23,16 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'shot'; weapon: ItemKind; to: Point; others: Point[] }
   | { kind: 'door'; open: boolean; kicked: boolean }
   | { kind: 'pickup' | 'drop'; item: ItemKind }
+  // a crate to pieces, from its middle
+  | { kind: 'smash'; direction: number; size: number; angle: number }
+  // off a hot barrel, and how fast it drifts
+  | { kind: 'smoke'; drift: Point; blown: boolean }
+  // what he gets up to with nobody about
+  | { kind: 'idle'; does: 'light' | 'spin' | 'snore' | 'strum' | 'knock' | 'found' }
+  // off his head, at this speed
+  | { kind: 'hat'; drift: Point }
+  // the arrow, and which way the pieces go
+  | { kind: 'shatter'; direction: number; middle: Point }
 );
 
 export const madeOf = (body: Body, material: Material): void => body.setUserData({ material });

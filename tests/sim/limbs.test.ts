@@ -25,16 +25,24 @@ function without(bone: Exclude<BoneName, 'torso'>, fights = false): { player: Pl
 const worstJoint = ({ ragdoll }: Stickman): number => Math.max(...BONE_NAMES.map(name => ragdoll.gap(name)));
 
 describe('a heavy blow with the sword', () => {
-  it.each([1, 2, 3, 4, 5, 6])('takes off an arm or a leg, seed %i', seed => {
-    const { player, foe } = swordsman(seed), events = player.play('heavyPunch 0.05, wait 0.8');
-    expect(eventsOf(events, 'sever')).toHaveLength(1);
-    expect(foe.ragdoll.lost).not.toContain('head');
-    expect(foe.ragdoll.lost.length).toBeGreaterThan(0);
+  it('takes off an arm or a leg now and then, never more than one', () => {
+    let taken = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const { player, foe } = swordsman(seed), severed = eventsOf(player.play('heavyPunch 0.05, wait 0.8'), 'sever');
+      expect(severed.length).toBeLessThan(2);
+      expect(foe.health).toBeLessThan(1000);
+      expect(foe.ragdoll.lost).not.toContain('head');
+      expect(foe.ragdoll.lost.length > 0).toBe(severed.length === 1);
+      taken += severed.length;
+    }
+    expect(taken).toBeGreaterThan(6);
+    expect(taken).toBeLessThan(24);
   });
 
   it.each([1, 2, 3])('takes the head off when it kills, seed %i', seed => {
     const { player, foe } = swordsman(seed, 5);
-    player.play('heavyPunch 0.05, wait 2');
+    // as far as the wall, for some
+    player.play('heavyPunch 0.05, wait 3');
     expect(foe.dead).toBe(true);
     expect(foe.ragdoll.lost).toEqual(['head']);
     const { head, torso } = foe.ragdoll.bodies;

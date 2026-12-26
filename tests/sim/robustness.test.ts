@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
+import type { Simulation } from '../../src/sim/simulation.ts';
 import { NO_INPUT } from '../../src/sim/stickman.ts';
 import { expectIntact, expectStanding } from './helpers.ts';
 
@@ -15,8 +16,12 @@ function seeded(seed: number): () => number {
   };
 }
 
-function mash(seed: number, seconds: number): Playtester {
-  const random = seeded(seed), player = new Playtester();
+function mash(seed: number, seconds: number, look?: (sim: Simulation) => void): Playtester {
+  const random = seeded(seed), player = new Playtester(), step = player.sim.step.bind(player.sim);
+  if (look) player.sim.step = input => {
+    step(input);
+    look(player.sim);
+  };
   while (player.sim.time < seconds) player.hold(KEYS.filter(() => random() < 0.2), 0.03 + random() * 0.5);
   return player;
 }
@@ -31,6 +36,16 @@ describe('button mashing', () => {
     player.wait(6);
     expectStanding(player.now);
   });
+});
+
+it('never moves the bag further than it can swing in one step', () => {
+  let last: { x: number; y: number } | null = null, jumped = 0;
+  mash(9, 12, ({ props }) => {
+    const { x, y } = props.find(({ kind }) => kind === 'bag')!.body.getPosition();
+    if (last) jumped = Math.max(jumped, Math.hypot(x - last.x, y - last.y));
+    last = { x, y };
+  });
+  expect(jumped).toBeLessThan(0.15);
 });
 
 describe('turning inside a tight spot', () => {

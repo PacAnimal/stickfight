@@ -1,4 +1,4 @@
-import { boneColour, casingShapes, doorShape, effectLines, enemies, faded, figureShape, hitStar, itemShape, LABEL_OFFSET, muzzleFlash, propShape, skeletonShape, STRAINED_COLOUR, WANTED_COLOUR, type Capsule } from '../src/render/shapes.ts';
+import { belongings, boneColour, casingShapes, doorShape, effectLines, enemies, faded, figureShape, hitStar, itemShapes, swooshes, LABEL_OFFSET, muzzleFlash, propShape, skeletonShape, STRAINED_COLOUR, WANTED_COLOUR, type Capsule } from '../src/render/shapes.ts';
 import type { Point } from '../src/sim/ragdoll.ts';
 import type { Simulation } from '../src/sim/simulation.ts';
 import type { Stickman } from '../src/sim/stickman.ts';
@@ -35,15 +35,17 @@ export class Filmstrip {
           <text x="${X(at.x + LABEL_OFFSET[name].x)}" y="${Y(at.y + LABEL_OFFSET[name].y)}" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="${strained ? 'bold' : 'normal'}" fill="${css(strained ? STRAINED_COLOUR : boneColour(name))}">${degrees.toFixed(0)}</text>`),
       ].join('');
     };
-    const figure = figureShape(sim.stickman.ragdoll);
+    const figure = figureShape(sim.stickman);
     const polygon = (points: Point[], fill: string): string =>
       `<path d="M${points.map(p => `${X(p.x)} ${Y(p.y)}`).join('L')}Z" fill="${fill}" stroke="#000"/>`;
     const props = sim.props.map(propShape).map(({ outline, centre, radius }) => outline ? polygon(outline, '#fff')
       : `<circle cx="${X(centre.x)}" cy="${Y(centre.y)}" r="${radius * SCALE}" fill="#fff" stroke="#000"/>`);
-    const scenery = [...sim.doors.map(d => polygon(doorShape(d), '#fff')), ...props, ...[...sim.items.flatMap(itemShape), ...casingShapes(sim)].map(p => polygon(p, '#000'))];
+    const scenery = [...sim.doors.map(d => polygon(doorShape(d), '#fff')), ...props, ...[...itemShapes(sim).flatMap(({ parts }) => parts), ...casingShapes(sim)].map(p => polygon(p, '#000'))];
     this.cells.push(`<g stroke-linecap="round">${scenery.join('')}
-      ${enemies(sim).flatMap(({ figure: f, colour }) => figureShape(f.ragdoll).map(c => line(c, skin(colour)))).join('')}
+      ${enemies(sim).flatMap(({ figure: f, colour }) => figureShape(f).map(c => line(c, skin(colour)))).join('')}
       ${figure.map(c => line(c, skin(0))).join('')}
+      ${sim.figures().flatMap(belongings).map(({ shape, colour }) => line(shape, css(colour))).join('')}
+      ${sim.figures().flatMap(swooshes).map(({ outline, opacity }) => `<path d="M${outline.map(p => `${X(p.x)} ${Y(p.y)}`).join('L')}Z" fill="#808080" fill-opacity="${opacity.toFixed(2)}"/>`).join('')}
       ${this.skeletons ? [sim.stickman, ...sim.crew.map(({ figure: f }) => f)].map(skeleton).join('') : ''}
       ${sim.events.flatMap(e => [...hitStar(e, 0.3), ...muzzleFlash(e, 0.1)]).map(p => polygon(p, '#fe0')).join('')}
       ${sim.events.flatMap(e => effectLines(e, 0.3)).map(([from, to]) => line({ from, to, radius: 0.01 }, '#000')).join('')}</g><path d="M0 ${Y(0)}H${CELL.width}" stroke="#000" stroke-width="2"/>

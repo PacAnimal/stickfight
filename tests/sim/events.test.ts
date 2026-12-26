@@ -60,7 +60,8 @@ describe('sounds', () => {
     ...(['gun', 'shotgun', 'rifle'] as const).flatMap(weapon => [
       { ...at, kind: 'shot' as const, weapon, others: [], to: { x: 1, y: 0 } }, { ...at, kind: 'pickup' as const, item: weapon }, { ...at, kind: 'hit' as const, attack: 'heavyPunch' as const, weapon, material: 'flesh' as const, thrown: false },
     ]),
-    ...[true, false].map(kicked => ({ ...at, kind: 'door' as const, open: true, kicked })), { ...at, kind: 'door', open: false, kicked: false }, { ...at, kind: 'pickup', item: 'sword' },
+    ...[true, false].map(kicked => ({ ...at, kind: 'door' as const, open: true, kicked })), { ...at, kind: 'door', open: false, kicked: false }, { ...at, kind: 'pickup', item: 'sword' }, { ...at, kind: 'smash', direction: 1, size: 0.5, angle: 0 }, { ...at, kind: 'shatter', direction: 1, middle: { x: 0, y: 0 } }, { ...at, kind: 'smoke', drift: { x: 1, y: 0 }, blown: true },
+    ...(['light', 'spin', 'snore', 'strum', 'knock', 'found'] as const).map(does => ({ ...at, kind: 'idle' as const, does })),
   ];
 
   it.each(events)('$kind $material$attack $weapon has a varied, audible cue', event => {

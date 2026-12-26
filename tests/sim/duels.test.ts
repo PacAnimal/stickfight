@@ -1,6 +1,7 @@
 import { Box, Vec2 } from 'planck';
 import { describe, expect, it } from 'vitest';
-import { FIST_KILLS, LONG_GUN_KILLS, PISTOL_KILLS, SKEWER, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
+import { ATTACKS } from '../../src/sim/attacks.ts';
+import { FIST_KILLS, headroomFor, PISTOL_KILLS, RIFLE_KILLS, roundsFor, SHOTGUN_KILLS, SKEWER, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { BONE_NAMES } from '../../src/sim/skeleton.ts';
@@ -157,7 +158,7 @@ it('an enemy with a sword runs him through as well', () => {
   expectIntact(player.frames);
 });
 
-describe.each<[ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]]>([['sword', 'lightPunch', SWORD_KILLS], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', LONG_GUN_KILLS]])('finishing somebody off with %s', (weapon, key, kills) => {
+describe.each<[ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]]>([['sword', 'lightPunch', SWORD_KILLS], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]])('finishing somebody off with %s', (weapon, key, kills) => {
   it.each(kills.flatMap(kill => [1, 2, 3].map(seed => [kill.name, seed, kill] as const)))('%s, seed %i', (_, seed, kill) => {
     const { player, foe } = facing(weapon, { health: 5, seed }), { stickman } = player.sim;
     stickman.duelWith = () => kill;
@@ -171,9 +172,14 @@ describe.each<[ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]]>([['sword',
       joints = Math.max(joints, worstJoint(foe));
     }
     expect(foe.dead).toBe(true);
-    expect(foe.ragdoll.lost).toEqual(kill.beheads ? ['head'] : kill.halves ? BONE_NAMES.filter(name => /Thigh|Shin|Foot/.test(name)) : []);
+    if (weapon && weapon !== 'sword') {
+      expect(eventsOf(player.frames, 'shot')).toHaveLength(roundsFor(kill));
+      expect(eventsOf(player.frames, 'impact').filter(({ material }) => material === 'flesh').length).toBeGreaterThanOrEqual(roundsFor(kill));
+    }
+    expect(foe.ragdoll.lost).toEqual(kill.beheads || kill.obliterates ? ['head'] : kill.halves ? BONE_NAMES.filter(name => /Thigh|Shin|Foot/.test(name)) : []);
     expect(joints).toBeLessThan(0.1);
-    player.wait(1.5);
+    // some blow the smoke off the gun first
+    player.wait(3);
     expect(foe.action).toBe('down');
     expectIntact(player.frames);
     expectStanding(player.now);
@@ -276,4 +282,13 @@ it('the others watch until it is over', () => {
     player.wait(1 / 120);
     expect(sim.stickman.action).toBe('idle');
   }
+});
+
+it('lifts nobody through a ceiling', () => {
+  const { player, foe } = facing(null), hero = player.sim.stickman;
+  const strike = hero['strikeOf']('heavyPunch', ATTACKS.heavyPunch.moves[0]!, false);
+  const picked = (headroom: number): (Duel | null)[] => Array.from({ length: 60 }, () => hero.duelWith(foe, strike, true, headroom));
+  const lifts = (plan: Duel | null): boolean => plan !== null && headroomFor(plan) > 2;
+  expect(picked(Infinity).some(lifts)).toBe(true);
+  expect(picked(2).some(lifts)).toBe(false);
 });

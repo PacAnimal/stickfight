@@ -13,10 +13,24 @@ export function reachFor(pose: Pose, ragdoll: Ragdoll, side: 'near' | 'far', lim
   const ahead = ragdoll.facing * (at.x - root.x), above = at.y - root.y, distance = Math.hypot(ahead, above);
   if (distance > (a + b) * STRETCH || distance < Math.abs(a - b) + 0.02) return pose;
   const straight = Math.atan2(ahead, -above);
-  if (distance >= a + b) return { ...pose, [upper]: straight * DEGREES, [lower]: straight * DEGREES };
+  // the short way from where the limb is now
+  const bent = (above: number, below: number): Pose => {
+    const root = limb === 'arm' ? pose.torso + shouldered(above * DEGREES - pose.torso, ragdoll, `${side}UpperArm`) : nearest(above * DEGREES, pose[upper]);
+    return { ...pose, [upper]: root, [lower]: nearest(below * DEGREES, root) };
+  };
+  if (distance >= a + b) return bent(straight, straight);
   const atRoot = Math.acos((a * a + distance * distance - b * b) / (2 * a * distance));
   const atEnd = Math.acos((b * b + distance * distance - a * a) / (2 * b * distance));
   // knees bend forwards, elbows down
   const bend = limb === 'leg' ? 1 : -1;
-  return { ...pose, [upper]: (straight + bend * atRoot) * DEGREES, [lower]: (straight - bend * atEnd) * DEGREES };
+  return bent(straight + bend * atRoot, straight - bend * atEnd);
 }
+
+// from his chest, and never further round than a shoulder goes, or the arm chases itself round and round
+function shouldered(angle: number, ragdoll: Ragdoll, upper: 'nearUpperArm' | 'farUpperArm'): number {
+  const { torso, [upper]: arm } = ragdoll.pose(), [least, most] = SKELETON[upper].limits, short = nearest(angle, arm - torso);
+  const beyond = (way: number): number => Math.max(least - way, way - most, 0);
+  return [short, short + 360, short - 360].reduce((a, b) => beyond(b) < beyond(a) ? b : a);
+}
+
+const nearest = (angle: number, to: number): number => angle + 360 * Math.round((to - angle) / 360);

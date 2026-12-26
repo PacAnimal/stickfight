@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FIST_KILLS, LONG_GUN_KILLS, PISTOL_KILLS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
+import { COUPS_DE_GRACE, FIST_KILLS, FLOOR_STABS, PISTOL_KILLS, RIFLE_KILLS, SHOTGUN_KILLS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
-import { Playtester } from '../../src/sim/playtester.ts';
+import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import { Showdown } from '../../src/sim/showdown.ts';
 import { describe as say, JankWatch } from '../../tools/jank.ts';
 
@@ -18,7 +18,28 @@ describe('nothing looks broken', () => {
     expect(say(watch.found)).toEqual([]);
   }, 120_000);
 
-  const kills: [ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]][] = [['sword', 'lightPunch', [...SKEWERS, ...SWORD_KILLS]], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', LONG_GUN_KILLS]];
+  // every key at random, mostly to the right, through ledges, crates and doorways
+  it.each([3, 14, 24, 41, 57])('in level %i, whatever he presses', seed => {
+    const player = new Playtester({ level: true, seed }), watch = new JankWatch(), keys: Key[] = ['lightPunch', 'heavyPunch', 'lightKick', 'heavyKick', 'interact', 'taunt'];
+    let dice = seed * 7919;
+    const roll = (): number => (dice = dice * 48271 % 2147483647) / 2147483647;
+    while (player.sim.time < 90) {
+      const held: Key[] = roll() < 0.75 ? [roll() < 0.8 ? 'right' : 'left'] : [], way = roll();
+      if (way < 0.4) held.push(way < 0.25 ? 'up' : 'down');
+      if (roll() < 0.08) held.push('run');
+      if (roll() < 0.5) held.push(keys[Math.floor(roll() * keys.length)]!);
+      for (let i = 0; i < 5 + roll() * 48; i++) {
+        player.hold(held, STEP);
+        player.frames.length = 0;
+        watch.look(player.sim);
+      }
+    }
+    expect(say(watch.found)).toEqual([]);
+    // nor has anything fallen out of the world
+    for (const { body } of [...player.sim.props, ...player.sim.items]) expect(body.getPosition().y).toBeGreaterThan(-20);
+  }, 120_000);
+
+  const kills: [ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]][] = [['sword', 'lightPunch', [...SKEWERS, ...SWORD_KILLS]], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]];
   it.each(kills.flatMap(([weapon, key, duels]) => duels.map(duel => [duel.name, weapon, key, duel] as const)))('in %s', (_, weapon, key, duel) => {
     for (const side of [1, -1]) {
       const player = new Playtester({ props: false, seed: 2 }), { sim } = player, watch = new JankWatch();
@@ -30,6 +51,31 @@ describe('nothing looks broken', () => {
       player.hold(key, 0.02);
       for (let i = 0; i < 2.5 / STEP; i++) {
         player.wait(STEP);
+        watch.look(sim);
+      }
+      expect(say(watch.found)).toEqual([]);
+    }
+  });
+});
+
+describe('nothing looks broken over somebody on the floor', () => {
+  it.each([...FLOOR_STABS.map(duel => [duel.name, 'lightPunch', duel] as const), ...COUPS_DE_GRACE.map(duel => [duel.name, 'heavyPunch', duel] as const)])('in %s', (_, key, duel) => {
+    for (const side of [1, -1]) for (const seed of [1, 2, 3]) {
+      const player = new Playtester({ props: false, seed }), { sim } = player, watch = new JankWatch();
+      player.wait(0.2);
+      sim.stickman.take(sim['lay']('sword', 0));
+      player.play(`${side > 0 ? 'right' : 'left'} 0.02, wait 0.3`);
+      const foe = sim.sendIn({ x: side * 0.7, fights: false });
+      player.wait(0.2);
+      foe.hurt({ damage: 0, launch: [0.2, 0.5], spin: 2, knockdown: true }, side, sim);
+      for (let i = 0; i < 360 && !foe.floored; i++) player.wait(STEP);
+      player.hold('down', 0.4);
+      const pick = sim.stickman['pick'].bind(sim.stickman);
+      sim.stickman['pick'] = <T>(choices: readonly T[], suits?: (choice: T) => boolean): T => (choices as readonly unknown[]).includes(duel) ? duel as T : pick(choices, suits);
+      player.hold(['down', key], 0.03);
+      expect(sim.stickman.attack?.duel?.plan).toBe(duel);
+      for (let i = 0; i < 2 / STEP; i++) {
+        player.hold('down', STEP);
         watch.look(sim);
       }
       expect(say(watch.found)).toEqual([]);

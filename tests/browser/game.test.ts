@@ -17,7 +17,7 @@ class Game {
   }
 
   // the clock only moves when told to, so nothing here depends on the machine
-  async open(query = '?manual'): Promise<void> {
+  async open(query = '?arena&manual'): Promise<void> {
     await this.page.goto(`/${query}`);
     await this.page.waitForFunction(() => window.__game !== undefined);
   }
@@ -219,9 +219,25 @@ test.describe('the fight scene', () => {
     await game.advance(0.1);
     expect(await playing(game)).toBe(false);
     await game.page.keyboard.press('Shift+Q');
-    await game.advance(3);
+    // he has a smoke first
+    await game.advance(6);
     expect(await playing(game)).toBe(true);
     expect(await game.page.evaluate(() => window.__game!.sim.crew.length)).toBeGreaterThan(1);
+  });
+
+  test('introduces the last man', async ({ game }) => {
+    await game.open();
+    await game.page.keyboard.press('Shift+Q');
+    const shown = await game.page.evaluate(async () => {
+      for (let i = 0; i < 400; i++) {
+        await window.__game!.advance(0.5);
+        if (window.__game!.title) return window.__game!.title;
+      }
+      return null;
+    });
+    expect(shown).toBe('THE DOORMAN');
+    await game.advance(2);
+    expect(await game.page.evaluate(() => window.__game!.title)).toBeNull();
   });
 
   for (const key of ['Shift+Q', 'Escape']) {
@@ -236,4 +252,24 @@ test.describe('the fight scene', () => {
       expect(x).toBeCloseTo(0, 0);
     });
   }
+});
+
+test('shows the health of the enemy on the side he is on', async ({ game }) => {
+  await game.open();
+  await game.advance(0.3);
+  const bars = await game.page.evaluate(() => window.__game!.bars);
+  // he comes from behind the door on the left
+  expect(bars).toMatchObject([{ side: 'left', health: 100, open: 1 }]);
+});
+
+test('starts at the wall of a level, with an arrow to the right', async ({ game }) => {
+  await game.open('?manual');
+  await game.advance(0.5);
+  const start = await game.page.evaluate(() => ({ level: window.__game!.sim.level !== null, arrow: window.__game!.arrow }));
+  expect(start.level).toBe(true);
+  expect(start.arrow).not.toBeNull();
+  await game.page.keyboard.press('Shift');
+  // nobody in the way
+  await game.page.evaluate(() => { for (const { figure } of window.__game!.sim.crew) figure.health = 0; });
+  expect((await game.hold(['ArrowLeft'], 2)).x).toBeGreaterThan(-2.5);
 });

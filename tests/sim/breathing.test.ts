@@ -11,9 +11,15 @@ function breaths(frames: Frame[]): number[] {
   return tops.slice(1).map((time, i) => time - tops[i]!);
 }
 
+// never so bored that he does something else
+function patient(player: Playtester): Playtester {
+  player.sim.stickman['bored'] = -Infinity;
+  return player;
+}
+
 describe('breathing', () => {
   it('moves all of him at idle, with his feet where they were', () => {
-    const player = alone();
+    const player = patient(alone());
     player.wait(1);
     const frames = player.wait(12);
     expectIntact(frames);
@@ -27,7 +33,7 @@ describe('breathing', () => {
   });
 
   it('never takes the same breath twice', () => {
-    const player = alone();
+    const player = patient(alone());
     player.wait(1);
     const lengths = breaths(player.wait(20));
     expect(lengths.length).toBeGreaterThan(3);
@@ -40,7 +46,7 @@ describe('breathing', () => {
   };
 
   it('is quicker after a run', () => {
-    const rested = alone(), winded = alone();
+    const rested = patient(alone()), winded = patient(alone());
     rested.wait(1);
     winded.tap('run');
     winded.hold('right', 3);
@@ -50,7 +56,7 @@ describe('breathing', () => {
   });
 
   it('is quicker in a fight, and takes some 20 seconds to slow down again', () => {
-    const player = new Playtester({ props: false, enemy: { x: 2, fights: false } });
+    const player = patient(new Playtester({ props: false, enemy: { x: 2, fights: false } }));
     player.wait(4);
     const fighting = mean(player.wait(8));
     player.sim.crew = [];
@@ -63,7 +69,7 @@ describe('breathing', () => {
   });
 
   it('carries on crouched', () => {
-    const player = alone();
+    const player = patient(alone());
     player.hold('down', 1);
     expect(swing(player.hold('down', 5), f => f.pose.nearForearm)).toBeGreaterThan(1.5);
   });

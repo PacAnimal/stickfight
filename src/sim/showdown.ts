@@ -4,6 +4,7 @@ import { isGun, type Door, type ItemKind } from './items.ts';
 import { ON_TOP, STOMPING_DISTANCE } from './fighter.ts';
 import { HIDEOUT_HALF_WIDTH, Simulation, STEP, type Entrance } from './simulation.ts';
 import { NO_INPUT, type Control, type Input, type Stickman } from './stickman.ts';
+import { BALCONY, BOTH_WAYS, COUP_DE_GRACE, DIVE_AND_SHOOT, LAST_DRAG, LEAN_BACK, LIGHT_UP, press, RAISE_THE_BLADE, SAVOUR, SCOOP_UP, SLIDE_TACKLE, SLIDING_CUT, THROW_THE_SWORD, type Stage, type Stunt } from './stunts.ts';
 
 interface Act {
   // seconds into the act each of them turns up
@@ -11,12 +12,16 @@ interface Act {
   fetch?: ItemKind;
   // jumps them with his foot instead of walking up
   flies?: boolean;
+  // goes over the first one he walks up to
+  vaults?: boolean;
   // nobody leaves
   shut?: boolean;
   // done from memory, one after another
   combos?: string[];
   // or just pressed in turn, with something in his hand
   strokes?: AttackKind[];
+  // each of them once, when it suits him
+  stunts?: Stunt[];
 }
 
 const OUTSIDE = HIDEOUT_HALF_WIDTH + 1.5;
@@ -27,6 +32,8 @@ const ACTS: Act[] = [
   {
     crew: [{ x: -OUTSIDE, after: 0, runs: true, health: 50 }, { x: OUTSIDE, after: 0.9, runs: true, health: 50 }],
     combos: ['Stairway to heaven', 'Speed bag'],
+    vaults: true,
+    stunts: [LIGHT_UP],
   },
   // two run in, two more drop from the ceiling
   {
@@ -36,17 +43,24 @@ const ACTS: Act[] = [
     ],
     combos: ['Clinch', 'Switchblade', 'Tornado', 'Door knocker'],
     flies: true,
+    stunts: [SLIDE_TACKLE],
   },
+  // up to the balcony and down again
+  { crew: [], stunts: [BALCONY] },
+  // somebody brings a pistol to a fist fight
+  { crew: [{ x: OUTSIDE, after: 0, armed: 'gun', runs: true, health: 60 }], combos: ['Door knocker'], stunts: [LEAN_BACK] },
   // one brings a sword
-  { crew: [{ x: OUTSIDE, after: 0.2, armed: 'sword', runs: true, health: 50 }], combos: ['Sandwich'] },
+  { crew: [{ x: OUTSIDE, after: 0.2, armed: 'sword', runs: true, health: 50 }], combos: ['Sandwich'], stunts: [SLIDE_TACKLE] },
   // and it changes hands
   {
     fetch: 'sword',
     crew: [
       { x: -OUTSIDE, after: 0.2, runs: true, health: 60 }, { x: OUTSIDE, after: 0.9, runs: true, health: 60 },
       { x: -OUTSIDE, after: 2.4, runs: true, health: 60 }, { x: 2.4, y: ABOVE, after: 4, health: 60 },
+      { x: -OUTSIDE, after: 6, runs: true, health: 60 }, { x: OUTSIDE, after: 6.4, runs: true, health: 60 },
     ],
     strokes: ['lightPunch', 'heavyPunch', 'lightKick', 'heavyPunch', 'lightPunch', 'heavyKick'],
+    stunts: [RAISE_THE_BLADE, SLIDING_CUT, BOTH_WAYS, COUP_DE_GRACE, THROW_THE_SWORD],
   },
   {
     fetch: 'gun',
@@ -55,33 +69,42 @@ const ACTS: Act[] = [
       { x: OUTSIDE, after: 3.4, runs: true }, { x: OUTSIDE, after: 4, runs: true }, { x: -OUTSIDE, after: 4.6, runs: true },
     ],
     strokes: ['lightPunch'],
+    stunts: [SCOOP_UP, DIVE_AND_SHOOT],
   },
   // something for a crowd
   {
     fetch: 'shotgun',
     crew: [{ x: OUTSIDE, after: 0.6, runs: true }, { x: -OUTSIDE, after: 1.8, runs: true }, { x: OUTSIDE, after: 2.8, runs: true }, { x: OUTSIDE, after: 3.1, runs: true }],
     strokes: ['lightPunch'],
+    stunts: [COUP_DE_GRACE],
   },
   {
     fetch: 'rifle',
     crew: [{ x: OUTSIDE, after: 0, runs: true }, { x: -OUTSIDE, after: 1.2, runs: true }, { x: OUTSIDE, after: 2.2, runs: true }, { x: -OUTSIDE, after: 2.8, runs: true }],
     strokes: ['lightPunch'],
+    stunts: [SAVOUR],
   },
   // the last one shuts the doors behind him, and it is settled by hand. friends drop in while he is down
   {
     shut: true,
     crew: [{ x: HIDEOUT_HALF_WIDTH - 0.8, after: 0.6, health: 150, caution: 1.4 }, { x: -2.6, y: ABOVE, after: 7, health: 50 }, { x: 2.6, y: ABOVE, after: 13, health: 50 }],
     combos: ['Up and down', 'Drunken master', 'Clinch', 'Stairway to heaven', 'Tornado'],
+    stunts: [LAST_DRAG],
   },
 ];
 
 // they leave him room to look good
 const CAUTION = 2;
 const PAUSE_SECONDS = 0.35;
+const UNSUITED_SECONDS = 1.5;
 const CROUCH_SECONDS = 0.3;
 const SWEEP_SECONDS = 0.12;
+// what he does from the crouch after a combo, in turn. one press each
+const FROM_BELOW: Control[][] = [['heavyKick'], ['lightPunch', 'lightPunch', 'lightPunch', 'heavyPunch'], ['up', 'heavyPunch']];
 const KEPT_SECONDS = 0.4;
-const CURTAIN_SECONDS = 3.5;
+// off the ground, before his hands go for somebody's head
+const OVER_SECONDS = 0.2;
+const CURTAIN_SECONDS = 5;
 const COMBO_REST = 0.04;
 const ARM_REACH = 1;
 const SWORD_REACH = 1.45;
@@ -103,7 +126,7 @@ const GUN_RANGE = 5.5;
 // rounds he lets go at once, every other time
 const BURST = 7;
 // he is the hero after all
-const HERO_HEALTH = 45;
+const HERO_HEALTH = 60;
 // thrown with less than this left, they stay down
 const BEATEN_HEALTH = 30;
 // the next ones hurry when nobody is on his feet
@@ -116,12 +139,17 @@ const SLOW_SECONDS = { act: 0.3, end: 0.8 };
 
 // Directs a whole fight, from the first punch to the last man standing. It only holds keys and sends people in:
 // what comes of it is up to the physics, so every seed is another film.
-export class Showdown {
+export class Showdown implements Stage {
   readonly sim: Simulation;
   done = false;
   // time runs slower than usual below 1
   pace = 1;
   act = 0;
+  // the stunts of this act he has done, or tried
+  readonly tried = new Set<Stunt>();
+  private unsuited = 0;
+  private ran = false;
+  private stunt: { plan: Stunt; keys: Generator<Input, void, void> } | null = null;
   private time = 0;
   private pause = 0;
   private slow = 0;
@@ -132,18 +160,22 @@ export class Showdown {
   private crouched = 0;
   // seconds the blade has kept somebody out of reach of his foot
   private kept = 0;
-  // combos he has followed up with a kick from the crouch
+  // combos he has followed up from the crouch, how often he has, and how far into it he is
   private swept = 0;
+  private ducks = 0;
+  private below = 0;
   // once in every act, while he waits
   private taunted = false;
   // and one of them goes over his shoulder
   private heaved = false;
+  private vaulted = false;
   // the last one, since he fell
   private stomped = false;
   private side = 1;
   private armed = false;
-  private jump: { kind: AttackKind; time: number; kicked: boolean } | null = null;
+  private jump: { kind: AttackKind | 'interact'; time: number; kicked: boolean } | null = null;
   private boss: Stickman | null = null;
+  private bossSince = Infinity;
   // doors that wait for somebody to get out of the way
   private shutting: Door[] = [];
   // whom he is going for, until he has had a go at him
@@ -158,15 +190,21 @@ export class Showdown {
 
   step(): void {
     const { sim } = this, hero = sim.stickman;
-    this.time += this.ready().length > 0 ? STEP : HURRY * STEP;
+    const input = this.direct();
+    // only a new press starts or stops him running
+    input.run &&= !this.ran;
+    this.ran = input.run;
+    if (!this.opening) {
+      this.time += this.ready().length > 0 || this.stunt ? STEP : HURRY * STEP;
+      this.enter();
+    }
     this.rest -= STEP;
-    this.sendIn();
     hero.health = Math.max(hero.health, HERO_HEALTH);
-    for (const figure of this.standing()) if (figure !== this.boss && figure.action === 'down' && figure.health < BEATEN_HEALTH) figure.health = 0;
+    if (!this.sparing) for (const figure of this.standing()) if (figure !== this.boss && figure.action === 'down' && figure.health < BEATEN_HEALTH) figure.health = 0;
     this.corner();
-    sim.step(this.direct());
+    sim.step(input);
     this.slow = Math.max(0, this.slow - STEP);
-    if (this.standing().length === 0 && this.waiting.length === 0) this.next();
+    if (this.left === 0 && !this.opening) this.next();
     this.pace = this.slow > 0 ? SLOW : 1;
   }
 
@@ -179,28 +217,94 @@ export class Showdown {
     return this.standing().filter(({ action }) => action !== 'down' && action !== 'rise' && action !== 'pinned' && action !== 'held');
   }
 
+  // still to come before anybody else does
+  private get opening(): boolean {
+    return (ACTS[this.act]!.stunts ?? []).some(stunt => stunt.opens && (!this.tried.has(stunt) || this.stunt?.plan === stunt));
+  }
+
+  private get sparing(): boolean {
+    return (ACTS[this.act]!.stunts ?? []).some(stunt => stunt.spares && (!this.tried.has(stunt) || this.stunt?.plan === stunt));
+  }
+
+  get downed(): Stickman | null {
+    return this.nearest(this.standing().filter(({ action }) => action === 'down'));
+  }
+
+  get left(): number {
+    return this.standing().length + this.waiting.length;
+  }
+
+  get opponent(): Stickman | null {
+    return this.nearest(this.ready());
+  }
+
+  sendIn(entrance: Entrance): Stickman {
+    return this.sim.sendIn({ caution: CAUTION, ...entrance });
+  }
+
+  private nearest(figures: Stickman[]): Stickman | null {
+    const { x } = this.sim.stickman.ragdoll.centre(), off = ({ ragdoll }: Stickman): number => Math.abs(ragdoll.centre().x - x);
+    return figures.sort((a, b) => off(a) - off(b))[0] ?? null;
+  }
+
+  // the next step of the stunt he is in the middle of, or the first of one that suits him now
+  private perform(): Input | null {
+    const { stickman } = this.sim;
+    if (this.stunt && stickman.helpless) this.stunt = null;
+    if (!this.stunt && !this.jump && !stickman.helpless) {
+      const plan = (ACTS[this.act]!.stunts ?? []).find(stunt => !this.tried.has(stunt) && stunt.when(this));
+      if (plan) {
+        this.tried.add(plan);
+        this.stunt = { plan, keys: plan.play(this) };
+      }
+    }
+    this.giveUp();
+    const step = this.stunt?.keys.next();
+    if (step && !step.done) return step.value;
+    this.stunt = null;
+    return null;
+  }
+
+  // nothing comes in before an opening, so one that never suits him is off
+  private giveUp(): void {
+    this.unsuited = this.opening && !this.stunt ? this.unsuited + STEP : 0;
+    if (this.unsuited < UNSUITED_SECONDS) return;
+    for (const stunt of ACTS[this.act]!.stunts!) if (stunt.opens) this.tried.add(stunt);
+  }
+
   private next(): void {
     const last = this.act === ACTS.length - 1;
     if (this.pause === 0) this.slow = last ? SLOW_SECONDS.end : SLOW_SECONDS.act;
-    this.pause += STEP;
+    this.jump = null;
+    if (last || !this.stunt) this.pause += STEP;
     if (last) {
       this.done = this.pause > CURTAIN_SECONDS;
     } else if (this.pause > PAUSE_SECONDS) {
       this.act++;
       this.waiting = [...ACTS[this.act]!.crew];
-      this.time = this.pause = this.beat = this.performed = this.crouched = this.swept = this.kept = 0;
-      this.jump = null;
-      this.armed = this.taunted = this.heaved = false;
+      this.time = this.pause = this.beat = this.performed = this.crouched = this.below = this.kept = 0;
+      // the last one gets it from below right away, and so do the others until he has shown all of it
+      this.swept = ACTS[this.act]!.shut || this.ducks < FROM_BELOW.length - 1 ? -1 : 0;
+      this.jump = this.stunt = null;
+      this.tried.clear();
+      this.armed = this.taunted = this.heaved = this.vaulted = false;
     }
   }
 
-  private sendIn(): void {
+  // how long he has been here, negative before that
+  get bossSeconds(): number {
+    return this.sim.time - this.bossSince;
+  }
+
+  private enter(): void {
     const { shut } = ACTS[this.act]!;
     for (const entrance of this.waiting.filter(({ after }) => after <= this.time)) {
-      const figure = this.sim.sendIn({ caution: CAUTION, ...entrance });
+      const figure = this.sendIn(entrance);
       if (!shut) continue;
       if (!this.boss) this.shutting = this.sim.doors.filter(({ open }) => open);
-      this.boss ??= figure;
+      if (this.boss) continue;
+      this.boss = figure;
+      this.bossSince = this.sim.time;
     }
     this.shutting = this.shutting.filter(door => {
       const shut = door.toggle(this.sim.figures());
@@ -224,7 +328,9 @@ export class Showdown {
   private direct(): Input {
     const hero = this.sim.stickman, { fetch } = ACTS[this.act]!;
     if (hero.action === 'down') return press(this.beat % 2 ? 'up' : 'left');
-    if (hero.helpless) return this.settle();
+    const stunt = this.perform();
+    if (stunt) return stunt;
+    if (hero.helpless || this.opening) return this.settle();
     if (this.pause > 0) return this.prepare();
     if (fetch ? !this.armed && !this.blocked(fetch) : hero.holding) return this.handle(fetch ?? null);
     return this.fight();
@@ -284,6 +390,11 @@ export class Showdown {
       if (this.time > PATIENCE_SECONDS) this.armed = true;
       return this.go(gap);
     }
+    // used up, so his hands will have to do
+    if (!hero.holding && !item) {
+      this.armed = true;
+      return NO_INPUT;
+    }
     this.crouched += STEP;
     if (this.crouched < CROUCH_SECONDS) return press('down');
     this.crouched = 0;
@@ -301,7 +412,8 @@ export class Showdown {
     if (this.boss?.action !== 'down') this.stomped = false;
     if (!target) return this.standOver() ?? this.settle();
     const gap = target.ragdoll.centre().x - x, distance = Math.abs(gap), side = gap > 0 ? 'right' : 'left';
-    const busy = hero.attack !== null && hero.attack.phase !== 'recover';
+    // coiled for a jump, he has already made up his mind
+    const busy = hero.action === 'gather' || (hero.attack !== null && hero.attack.phase !== 'recover');
     if (isGun(hero.holding?.kind) && distance < GUN_RANGE) {
       if (hero.running) return press('run');
       if (!busy && hero.ragdoll.facing * gap < 0) return press(side);
@@ -316,6 +428,9 @@ export class Showdown {
     this.kept = hero.holding && kicks && distance > ARM_REACH && distance < SWORD_REACH ? this.kept + STEP : 0;
     if (this.kept > KEPT_SECONDS) this.beat++;
     const reach = hero.holding && !kicks ? SWORD_REACH : ARM_REACH;
+    // stays down between one jab and the next
+    if (this.below > 0 && distance < reach && !behind) return busy ? press('down') : this.sweep(side);
+    this.below = 0;
     if (distance < reach) {
       if (busy || (this.rest > 0 && !behind)) return NO_INPUT;
       if (behind) return press(side);
@@ -330,8 +445,9 @@ export class Showdown {
     const fast = hero.running && Math.abs(hero.ragdoll.velocity().x) > 2.5;
     if (!hero.holding && !busy && !behind && this.rest <= 0 && distance < (fast ? FLYING_REACH + closing * FLYING_SECONDS : TAKE_OFF_DISTANCE) && distance > ARM_REACH) {
       // up his chest if he walked, straight through him if he ran
-      const kind = fast ? 'heavyKick' : ACTS[this.act]!.flies ? 'lightKick' : null;
+      const over = !fast && !this.vaulted && ACTS[this.act]!.vaults === true, kind = over ? 'interact' : fast ? 'heavyKick' : ACTS[this.act]!.flies ? 'lightKick' : null;
       if (kind) {
+        this.vaulted ||= over;
         this.jump = { kind, time: 0, kicked: false };
         return press('up', side);
       }
@@ -358,6 +474,10 @@ export class Showdown {
       this.rest = 0.2;
       return NO_INPUT;
     }
+    if (jump.kind === 'interact') {
+      if (attack) return NO_INPUT;
+      return action === 'air' && jump.time > OVER_SECONDS && Math.floor(jump.time / TAP_SECONDS) % 2 === 0 ? press('interact') : press(side);
+    }
     const tapping = action === 'air' && !jump.kicked && distance < (jump.kind === 'heavyKick' ? FLYING_REACH + closing * KICKING_SECONDS : TAKE_OFF_DISTANCE) && Math.floor(jump.time / TAP_SECONDS) % 2 === 0;
     return tapping ? press(side, jump.kind) : press(side);
   }
@@ -367,14 +487,17 @@ export class Showdown {
     return this.ready().some(({ ragdoll }) => (ragdoll.centre().x - x) * gap < 0 && Math.abs(ragdoll.centre().x - x) < THROWING_RANGE);
   }
 
-  // down first, then the foot
+  // down first, then the foot or a fist
   private sweep(side: 'left' | 'right'): Input {
     this.crouched += STEP;
     if (this.crouched < SWEEP_SECONDS) return press('down');
-    this.crouched = 0;
+    const keys = FROM_BELOW[this.ducks % FROM_BELOW.length]!, leaps = keys[0] === 'up', key = keys[leaps ? 1 : this.below]! as AttackKind;
+    if (!leaps && ++this.below < keys.length) return press('down', key);
+    this.crouched = this.below = 0;
+    this.ducks++;
     this.swept = this.performed;
-    this.strike(side, 'heavyKick', COMBO_REST);
-    return press('down', 'heavyKick');
+    this.strike(side, key, COMBO_REST);
+    return press('down', ...(leaps ? keys : [key]));
   }
 
   private nextKey(target: Stickman): AttackKind {
@@ -404,5 +527,4 @@ export class Showdown {
   }
 }
 
-const press = (...controls: Control[]): Input => ({ ...NO_INPUT, ...Object.fromEntries(controls.map(control => [control, true])) });
 const named = (name: string): Combo => COMBOS.find(combo => combo.name === name)!;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLIP_KICK, GUN_KATA, PISTOL_WHIPS, SLIDE_KICK, SWORD_DROPS, SWORD_SPINS, type Move } from '../../src/sim/attacks.ts';
+import { FLIP_KICK, GUN_KATA, GUN_KATA_LOW, PISTOL_WHIPS, SLIDE_KICK, SWORD_DROPS, SWORD_SPINS, BLIND_THRUST, CROUCHED_SPIN, type Move, SPINNING_BACK_KICK, SPINNING_HEEL_KICK, SPINNING_HOOK_KICK, CRESCENT_KICK, SWORD_MOVES } from '../../src/sim/attacks.ts';
 import { Item, ITEMS, type ItemKind } from '../../src/sim/items.ts';
 import { Playtester, type Frame } from '../../src/sim/playtester.ts';
 import type { Entrance } from '../../src/sim/simulation.ts';
@@ -20,7 +20,8 @@ function meeting(holding: ItemKind | null, ...others: number[]): Playtester {
 
 const move = (player: Playtester): Move | undefined => player.sim.stickman.attack?.strikes[0]!.move;
 const stands = (player: Playtester): void => {
-  player.wait(2.5);
+  // long enough for whoever bleeds to death next to him to finish falling
+  player.wait(3.5);
   expectIntact(player.frames);
   expectStanding(player.now);
 };
@@ -35,6 +36,15 @@ describe('on the run', () => {
     frames.push(...player.play('right+down 0.6'));
     expect(-highest(frames, ({ joints }) => -joints.torso.end.y)).toBeLessThan(0.45);
     expect(eventsOf(frames, 'hit')[0]).toMatchObject({ thrown: true });
+    stands(player);
+  });
+
+  it('gets up from a slide without leaving the floor', () => {
+    const player = meeting(null, 9);
+    player.play('run 0.05, right 0.9');
+    const frames = [...player.play('right+down 0.3'), ...player.wait(2)];
+    expect(frames.some(({ action }) => action === 'air')).toBe(false);
+    expect(highest(frames, ({ headTop }) => headTop)).toBeLessThan(1.75);
     stands(player);
   });
 
@@ -142,16 +152,105 @@ describe('between two of them', () => {
     expect(sides(player)).toEqual([true, true]);
   });
 
-  it('spins with the sword while he walks', () => {
-    const player = meeting('sword');
-    player.play('right 0.5, right+heavyPunch 0.05');
-    expect(SWORD_SPINS).toContain(move(player));
+  it.each(['wait', 'right', 'run+right'])('never spins with the sword when nobody is behind him: %s', keys => {
+    for (let seed = 0; seed < 20; seed++) {
+      const player = meeting('sword');
+      for (let i = 0; i < seed; i++) player.sim.stickman['roll']();
+      player.play(`${keys} 0.5, ${keys === 'wait' ? '' : `${keys}+`}heavyPunch 0.05`);
+      expect(move(player)!.whirls).toBeUndefined();
+    }
+  });
+
+  it('cuts across from over his shoulder, near the viewer at the top and away at the bottom', () => {
+    const player = meeting('sword', 0.9), { stickman } = player.sim;
+    player.hold('heavyPunch', 1 / 120);
+    stickman.attack!.strikes[0]!.move = SWORD_MOVES.heavyPunch!.find(({ crosses }) => crosses)!;
+    const twists: number[] = [], heights: number[] = [], frames = [];
+    while (stickman.attack?.phase === 'windUp' || stickman.attack?.phase === 'strike') {
+      frames.push(...player.wait(1 / 120));
+      twists.push(stickman.twist);
+      heights.push(stickman.holding!.position().y);
+    }
+    expect(Math.max(...twists)).toBeGreaterThan(1);
+    expect(twists.at(-2)).toBeLessThan(-0.3);
+    expect(heights[twists.indexOf(Math.max(...twists))]).toBeGreaterThan(heights.at(-1)! + 0.8);
+    expect(eventsOf(frames, 'hit')).toHaveLength(1);
+    player.wait(0.6);
+    expect(stickman.twist).toBe(0);
     stands(player);
+  });
+
+  it.each([['back', SPINNING_BACK_KICK], ['heel', SPINNING_HEEL_KICK], ['hook', SPINNING_HOOK_KICK], ['crescent', CRESCENT_KICK]] as const)('comes all the way round before it lands: spinning %s kick', (_, each) => {
+    const player = meeting(null, 0.9), { stickman } = player.sim, { facing } = player.now;
+    player.hold('heavyKick', 1 / 120);
+    stickman.attack!.strikes[0]!.move = each;
+    let hit = false, back = false;
+    for (let i = 0; i < 100 && !hit; i++) {
+      hit = eventsOf(player.wait(1 / 120), 'hit').length > 0;
+      back ||= Math.cos(stickman.yaw) < -0.95;
+      expect(player.now.facing).toBe(facing);
+    }
+    expect(hit && back).toBe(true);
+    expect(Math.cos(stickman.yaw)).toBeGreaterThan(0.9);
+  });
+
+  it.each([null, 'sword', 'gun'] as const)('is seen turning when he changes direction, holding %s', weapon => {
+    const player = meeting(weapon), { stickman } = player.sim;
+    player.play('right 0.6');
+    const across: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      player.hold('left', 1 / 120);
+      across.push(player.now.facing * Math.cos(stickman.yaw));
+    }
+    expect(across[0]).toBeGreaterThan(0.85);
+    expect(across.at(-1)).toBe(-1);
+    // never from one side to the other in one step
+    expect(Math.max(...across.slice(1).map((now, i) => Math.abs(now - across[i]!)))).toBeLessThan(0.25);
+  });
+
+  it.each(SWORD_SPINS.map((each, i) => [i, each] as const))('comes all the way round with the sword and gets them both, spin %i', (_, each) => {
+    const player = meeting('sword', 1, -0.9), ahead = player.now.facing;
+    player.hold('heavyPunch', 1 / 120);
+    expect([...SWORD_SPINS, BLIND_THRUST]).toContain(move(player));
+    player.sim.stickman.attack!.strikes[0]!.move = each;
+    const frames = player.wait(1.4);
+    expect(frames.every(({ facing }) => facing === ahead)).toBe(true);
+    expect(player.sim.stickman.yaw).toBe(0);
+    expect(sides(player)).toEqual([true, true]);
+    stands(player);
+  });
+
+  it('stabs the one behind without turning round, after the one in front', () => {
+    for (const away of [0.6, 0.75, 0.9]) {
+      const player = meeting('sword', 0.9, -away), ahead = player.now.facing;
+      player.hold('heavyPunch', 1 / 120);
+      player.sim.stickman.attack!.strikes[0]!.move = BLIND_THRUST;
+      const frames = player.wait(1.3), hits = eventsOf(frames, 'hit');
+      expect(frames.every(({ facing }) => facing === ahead), `${away} m`).toBe(true);
+      expect(hits.map(({ x }) => Math.sign(x - frames[0]!.centre.x)), `${away} m`).toEqual([1, -1]);
+      stands(player);
+    }
+  });
+
+  it.each(['right', 'left'] as const)('never turns from the crouch unless there is somebody close behind, going %s', key => {
+    for (const [behind, turns] of [[null, false], [-2.5, false], [-0.8, true]] as const) {
+      const side = key === 'right' ? 1 : -1, player = meeting('sword', ...(behind === null ? [] : [side * behind]));
+      if (side < 0) player.play('left 0.05, wait 0.5');
+      player.play('down 0.3');
+      player.hold(['down', key], 0.02);
+      const { facing } = player.now, frames = [...player.hold(['down', key, 'heavyPunch'], 0.05)];
+      expect(move(player) === CROUCHED_SPIN, `${behind}`).toBe(turns);
+      frames.push(...player.play('down 0.8'));
+      expect(frames.every(frame => frame.facing === facing), `${behind}`).toBe(true);
+      expect(player.now.facing).toBe(facing);
+      if (turns) expect(sides(player)).toEqual([true]);
+      stands(player);
+    }
   });
 
   it('shoots both ways', () => {
     const player = meeting('gun', 2, -2), frames = player.play('heavyPunch 0.05');
-    expect(move(player)).toBe(GUN_KATA);
+    expect([GUN_KATA, GUN_KATA_LOW]).toContain(move(player));
     frames.push(...player.wait(1.3));
     expect(eventsOf(frames, 'shot').map(({ x, to }) => Math.sign(to.x - x))).toEqual([1, -1, 1, -1]);
     expect(sides(player)).toEqual([true, true]);

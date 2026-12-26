@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ATTACK_KINDS, ATTACKS, FLYING_KICKS, JUMP_KICKS, type AttackKind, type Move } from '../../src/sim/attacks.ts';
 import type { Strike } from '../../src/sim/stickman.ts';
-import { distance, type Frame, type Playtester } from '../../src/sim/playtester.ts';
+import { distance, Playtester, type Frame } from '../../src/sim/playtester.ts';
 import { alone, eventsOf, expectIntact, expectStanding, highest, pickUp, withProps } from './helpers.ts';
 
 // presses the key and has him do this one of its moves
@@ -132,8 +132,9 @@ describe.each(['lightKick', 'heavyKick'] as const)('%s', kind => {
 });
 
 it('hits something it is already leaning on', () => {
-  const player = withProps();
-  player.hold('right', 4);
+  const player = new Playtester({ props: false });
+  player.sim['addCargo'](2, 0, 1.9);
+  player.hold('right', 3);
   expect(eventsOf([...player.hold(['right', 'lightPunch'], 0.05), ...player.hold('right', 0.6)], 'hit')).toHaveLength(1);
 });
 

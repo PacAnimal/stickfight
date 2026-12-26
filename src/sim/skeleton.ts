@@ -32,7 +32,7 @@ const upperArm = bone('torso', 'start', 49.3, 1.8, [-130, 200], 400);
 // the torso runs neck to hip, every other bone runs away from the torso
 export const SKELETON: Record<BoneName, Bone> = {
   torso: bone(null, 'start', 80.5, 26, [0, 0], 0),
-  head: bone('torso', 'start', 30, 6, [-50, 60], 140),
+  head: bone('torso', 'start', 30, 6, [-42, 44], 140),
   nearThigh: thigh,
   nearShin: bone('nearThigh', 'end', 58.2, 4.5, [-155, 8], 500),
   nearFoot: bone('nearShin', 'end', 24.8, 1.5, [-5, 140], 200),

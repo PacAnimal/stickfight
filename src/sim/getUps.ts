@@ -6,6 +6,8 @@ export type Push = 'up' | 'feet' | 'head';
 export interface GetUp {
   drawings: Pose[];
   seconds: number;
+  // lands on it wide awake
+  agile?: true;
   // starts on his stomach instead of his back
   faceDown?: boolean;
   // how far it takes him forwards, metres
@@ -66,8 +68,24 @@ const BACK_ROLL: GetUp = {
   seconds: 0.7, travel: -0.7,
 };
 
+// one hand on the floor, and a leg swept back in under him
+const POST: GetUp = {
+  drawings: [
+    pose(60, 30, [120, 10, 80], [96, 80, 140], [-60, -40], [100, 150]), pose(40, 10, [128, -4, 90], [86, 60, 130], [-50, -30], [90, 150]), pose(20, -8, [124, -14, 90], [10, -60, 20], [-36, -20], [80, 150]),
+    pose(-20, -20, [84, -20, 90], [-20, -70, 10], [-10, 20], [60, 150]), pose(-14, -14, [40, -8, 88], [-10, -30, 80], [20, 120], [0, 110]),
+  ],
+  seconds: 0.7, travel: 0.3,
+};
+// hands down, and both feet jump in under him
+const SQUAT_THRUST: GetUp = {
+  drawings: [
+    pose(-88, -88, [-80, -90, -30], [-84, -94, -30], [-10, 80], [0, 84]), pose(-72, -60, [-68, -74, -10], [-72, -80, -14], [0, 4], [6, 8]), pose(-72, -60, [60, -70, 60], [50, -80, 50], [-4, 2], [4, 8]),
+    pose(-32, -26, [84, -40, 88], [66, -56, 70], [30, 90], [20, 80]), pose(-8, -12, [24, -6, 88], [-10, -24, 80], [26, 130], [4, 120]),
+  ],
+  seconds: 0.65, faceDown: true, travel: 0.2,
+};
 export const GET_UPS: Record<Push, GetUp[]> = {
   up: [KIP_UP, TUCK],
-  feet: [TUCK, KNEEL],
-  head: [BACK_ROLL, PUSH_UP],
+  feet: [TUCK, KNEEL, POST],
+  head: [BACK_ROLL, PUSH_UP, SQUAT_THRUST],
 };

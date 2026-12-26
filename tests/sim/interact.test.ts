@@ -50,12 +50,57 @@ it('can swap the sword for the gun', () => {
   pickUp(player, 'gun');
 });
 
-it('stands up instead of finishing the pick-up if down is let go', () => {
-  const player = withProps();
-  player.goTo(1.1);
-  player.play('wait 0.3, down 0.1, down+interact 0.05, wait 1');
-  expect(player.now.holding).toBeNull();
-  expectStanding(player.now);
+describe('a quick tap of down and space', () => {
+  const near = (x: number, facing: 1 | -1 = 1): Playtester => {
+    const player = alone();
+    player.sim['lay']('sword', x);
+    player.wait(0.2);
+    if (facing === -1) player.play('left 0.05, wait 0.4');
+    return player;
+  };
+  const TAPS = ['down+interact 0.04', 'down 0.04, interact 0.04', 'interact 0.04, down 0.04', 'down 0.06, wait 0.05, interact 0.04'];
+
+  it.each(TAPS)('picks up what lies next to him: %s', tap => {
+    for (const x of [-1.2, -0.5, 0, 0.6, 1.3]) for (const facing of [1, -1] as const) {
+      const player = near(x, facing);
+      player.play(`${tap}, wait 2.6`);
+      expect(player.now.holding, `sword at ${x}`).toBe('sword');
+      expectIntact(player.frames);
+      expectStanding(player.now);
+    }
+  });
+
+  it.each(TAPS)('drops it again: %s', tap => {
+    const player = near(0.4);
+    player.play(`down+interact 0.04, wait 1.5, ${tap}, wait 1.2`);
+    expect(player.now.holding).toBeNull();
+    expect(eventsOf(player.frames, 'drop')).toHaveLength(1);
+    expectStanding(player.now);
+  });
+
+  it('drops it at a walk, at a run and right after a blow', () => {
+    for (const before of ['right 0.6', 'run 0.05, right 0.8', 'lightPunch 0.05, wait 0.15']) {
+      const player = near(0.4);
+      player.play(`down+interact 0.04, wait 1.5, ${before}, down+interact 0.04, wait 0.5`);
+      expect(player.now.holding, before).toBeNull();
+      expect(eventsOf(player.frames, 'pickup')).toHaveLength(1);
+    }
+  });
+
+  it('puts his hand near it before he has it', () => {
+    const player = near(0.9), item = player.sim.items[0]!;
+    player.tap('down');
+    while (!player.now.holding) player.hold(['down', 'interact'], 1 / 120);
+    const { end } = player.frames.at(-2)!.joints.nearForearm;
+    expect(Math.hypot(end.x - 0.9, end.y)).toBeLessThan(0.4);
+    expect(item.held).toBe(true);
+  });
+
+  it('leaves alone what is too far away', () => {
+    const player = near(2.2);
+    player.play('down+interact 0.04, wait 1');
+    expect(player.now.holding).toBeNull();
+  });
 });
 
 describe('door', () => {
@@ -166,5 +211,21 @@ it.each([['lying', 0.8], ['flying', 0.15], ['flying', 0.25], ['flying', 0.35]] a
     door.kickOpen();
     expect(door.toggle([thrown]), `door at ${x.toFixed(2)}`).toBe(false);
     sim.world.destroyBody(door.body);
+  }
+});
+
+it('puts a sword down, even in the middle of swinging it', () => {
+  for (const later of [0.35, 0.4, 0.45, 0.5, 0.55, 0.6]) {
+    const player = withProps();
+    pickUp(player, 'sword');
+    player.play(`heavyPunch 0.05, wait ${later}, down 0.05, down+interact 0.05`);
+    const sword = player.sim.items.find(({ kind }) => kind === 'sword')!, { y } = sword.position();
+    if (player.now.holding) continue;
+    let highest = y;
+    for (let i = 0; i < 60; i++) {
+      player.wait(1 / 60);
+      highest = Math.max(highest, sword.position().y);
+    }
+    expect(highest).toBeLessThan(y + 0.25);
   }
 });

@@ -1,4 +1,4 @@
-import { AABB, Box, Circle, RevoluteJoint, testOverlap, Vec2, type Body, type World } from 'planck';
+import { AABB, Box, Circle, RevoluteJoint, testOverlap, Transform, Vec2, type Body, type World } from 'planck';
 import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName } from './skeleton.ts';
 import { madeOf, materialOf, type Material } from './events.ts';
 import type { Pose } from './poses.ts';
@@ -9,18 +9,23 @@ const RAD = Math.PI / 180;
 const LEG_GAIN = 28;
 const ARM_GAIN = 55;
 const MAX_JOINT_SPEED = 25;
+// of a forearm, with the upper arm's share. any faster and a wall stops the fist before the elbow knows
+const MAX_FOREARM_SPEED = 37;
 // bones of one figure never collide with each other, nor with what he holds. the player's group, others count down from here
 export const FIGURE_GROUP = -1;
 export const GROUND_CATEGORY = 2;
 // lies on the floor without getting in anybody's way
 export const LITTER_CATEGORY = 4;
 export const FIGURE_CATEGORY = 8;
+// marks the fixtures of arms and legs
+export const LIMB = 'limb';
 const EVERYTHING = 0xffff;
 const FOOT_FRICTION = 1.1;
 // degrees from where he holds it
 const CRICKED_NECK = 15;
 const BONE_FRICTION = 0.4;
 export const TANGLED_GAP = 0.05;
+const STRAINED_GAP = 0.06;
 // accelerations of his whole weight
 const PLANT_STIFFNESS = 260;
 const PLANT_DAMPING = 9;
@@ -31,6 +36,8 @@ const SKIP_HEIGHT = 0.05;
 // faster than this a stretched joint is an impact, not a tangle
 const FLYING_SPEED = 5.5;
 const NUDGE = 0.05;
+// how far down he looks for a floor
+const FLOOR_BELOW = 12;
 const LIFELESS = 0.004;
 const LIFELESS_BEND = 160;
 const LIMP_WAIST = [-15, 40] as const;
@@ -42,6 +49,8 @@ const TIPPING_FORCE = 60;
 // no muscles left in it, only stiffness
 const SEVERED_TORQUE = 1.5;
 const SEVERED_DAMPING = 2;
+// a head rolls away
+const ROLLING = { spin: 0.1, speed: 0.5 };
 // from the middle of his torso. how far it bends each way, and how strong it is
 const WAIST = -SKELETON.torso.length * 0.14;
 const WAIST_TORQUE = 700;
@@ -51,6 +60,7 @@ const STRAIGHTENING = 40;
 const UNAWARE_SECONDS = 0.5;
 const UNAWARE_TORQUE = 250;
 const MAX_NUDGES = 8;
+const DEEPEST_NUDGES = 20;
 // per step
 const SLIP = 0.02;
 const WALL_CLEARANCE = 0.3;
@@ -84,6 +94,11 @@ export class Ragdoll {
   lying = false;
   // in the air he falls past people instead of landing on their heads
   dropping = false;
+  // on his way up a wall, he touches nothing at all
+  ghost = false;
+  // some of him may be inside a wall or the floor, after passing through it or turning
+  private buried = false;
+  private slippery = false;
   // how far he still has to go to get out of somebody
   private slipping = 0;
   // limbs busy with a combo, which lands by reach and not by touch
@@ -97,6 +112,8 @@ export class Ragdoll {
   private gripping = true;
   // legs that are stuck pass through everything but the floor
   loose = false;
+  // it is not lying about either
+  headless = false;
 
   constructor(world: World, neck: Point, pose: Pose, group = FIGURE_GROUP) {
     this.world = world;
@@ -114,7 +131,7 @@ export class Ragdoll {
     const toStart = new Vec2(0, name === 'head' ? -length : length / 2);
     const c = Math.cos(angle), s = Math.sin(angle);
     const body = this.world.createBody({
-      type: 'dynamic', angle, bullet: name.endsWith('Forearm'), allowSleep: false,
+      type: 'dynamic', angle, allowSleep: false,
       position: new Vec2(start.x + s * toStart.y, start.y - c * toStart.y),
     });
     const fixture = { density: 1, friction: name.endsWith('Foot') ? FOOT_FRICTION : BONE_FRICTION, filterGroupIndex: this.group, filterCategoryBits: FIGURE_CATEGORY };
@@ -128,8 +145,8 @@ export class Ragdoll {
       }
       madeOf(this.belly, 'flesh');
     } else {
-      body.createFixture(new Box(LIMB_RADIUS, length / 2), fixture);
-      for (const y of [length / 2, -length / 2]) body.createFixture(new Circle(new Vec2(0, y), LIMB_RADIUS), fixture);
+      body.createFixture(new Box(LIMB_RADIUS, length / 2), { ...fixture, userData: LIMB });
+      for (const y of [length / 2, -length / 2]) body.createFixture(new Circle(new Vec2(0, y), LIMB_RADIUS), { ...fixture, userData: LIMB });
     }
     const halves = name === 'torso' ? [body, this.belly] : [body], density = mass / halves.reduce((sum, half) => sum + half.getMass(), 0);
     for (const half of halves) {
@@ -170,7 +187,8 @@ export class Ragdoll {
       const before = this.facing * bendOf(this.previousTarget, name) * RAD;
       const joint = this.joints[name];
       const speed = (wanted - joint.getJointAngle()) * (name.endsWith('arm') || name.endsWith('Arm') ? ARM_GAIN : LEG_GAIN) + (name === 'head' ? 0.4 : 1) * (wanted - before) / dt;
-      joint.setMotorSpeed(Math.max(-MAX_JOINT_SPEED, Math.min(MAX_JOINT_SPEED, speed)));
+      const carried = name.endsWith('Forearm') ? this.bodies[parent].getAngularVelocity() : 0, most = name.endsWith('Forearm') ? MAX_FOREARM_SPEED : MAX_JOINT_SPEED;
+      joint.setMotorSpeed(Math.max(-MAX_JOINT_SPEED, -most - carried, Math.min(MAX_JOINT_SPEED, most - carried, speed)));
       this.bend(name, wanted);
     }
     this.bendWaist(this.facing * (target.fold ?? 0) * RAD, dt);
@@ -191,7 +209,9 @@ export class Ragdoll {
     const joint = this.joints[name];
     const [lo, hi] = this.limits(name);
     const bent = joint.getLowerLimit() !== lo || joint.getUpperLimit() !== hi;
-    if (bent || wanted < lo || wanted > hi) this.allow(name, wanted);
+    // caught between the floor and the rest of him, it gives before it comes off
+    if (name !== 'head' && this.gap(name) > STRAINED_GAP) joint.setLimits(-Math.PI, Math.PI);
+    else if (bent || wanted < lo || wanted > hi) this.allow(name, wanted);
   }
 
   // the usual limits, stretched to take in where the joint is now and where it is going
@@ -222,10 +242,15 @@ export class Ragdoll {
     return this.previousTarget = this.pose();
   }
 
+  // his head stops turning when his shoulders do
+  steadyHead(): void {
+    this.bodies.head.setAngularVelocity(this.bodies.torso.getAngularVelocity());
+  }
+
   // forgets whole turns, so upright is 0 again
   unwind(): void {
     const turns = Math.round(this.bodies.torso.getAngle() / (2 * Math.PI)) * 2 * Math.PI;
-    if (turns !== 0) for (const body of this.parts) body.setTransform(body.getPosition(), body.getAngle() - turns);
+    if (turns !== 0) for (const body of this.parts) place(body, body.getPosition(), body.getAngle() - turns);
   }
 
   // 1 is all his strength, near 0 he hangs loose
@@ -244,12 +269,19 @@ export class Ragdoll {
 
   // once he has stopped tumbling
   slump(): void {
-    for (const body of this.all()) {
-      for (let f = body.getFixtureList(); f; f = f.getNext()) f.setFriction(LIMP_FRICTION);
-      for (let edge = body.getContactList(); edge; edge = edge.next ?? null) edge.contact.setFriction(LIMP_FRICTION);
-    }
+    this.slippery = true;
+    for (const body of this.all()) rub(body, LIMP_FRICTION);
     const heights = this.parts.map(body => body.getWorldCenter().y), top = Math.max(...heights), peak = this.parts[heights.indexOf(top)]!;
     if (top - Math.min(...heights) > PROPPED_UP) peak.applyForceToCenter(new Vec2(TIPPING_FORCE * (Math.sign(peak.getWorldCenter().x - this.centre().x) || 1), 0), true);
+  }
+
+  // has his hold on the floor back
+  private steady(): void {
+    if (!this.slippery) return;
+    this.slippery = false;
+    for (const body of this.parts) rub(body, BONE_FRICTION);
+    this.gripping = !this.gripping;
+    this.grip(!this.gripping, this.stepping);
   }
 
   slacken(): void {
@@ -266,8 +298,7 @@ export class Ragdoll {
   lie(): void {
     this.lying = true;
     this.group = this.ownGroup;
-    for (const name of this.own) this.collide(name, EVERYTHING & ~FIGURE_CATEGORY & ~LITTER_CATEGORY);
-    this.giveWay();
+    this.touchDown();
     this.grip(true);
   }
 
@@ -284,7 +315,13 @@ export class Ragdoll {
     }
   }
 
+  private touchDown(): void {
+    for (const name of this.own) this.collide(name, EVERYTHING & ~FIGURE_CATEGORY & ~LITTER_CATEGORY);
+    this.giveWay();
+  }
+
   unlie(): void {
+    this.steady();
     this.lying = false;
     this.group = this.ownGroup;
     for (const name of this.own) this.collide(name, EVERYTHING);
@@ -303,11 +340,13 @@ export class Ragdoll {
     this.facing = this.facing === 1 ? -1 : 1;
     for (const body of this.parts) {
       const p = body.getPosition(), v = body.getLinearVelocity(), w = body.getAngularVelocity();
-      body.setTransform(new Vec2(2 * axis - p.x, p.y), -body.getAngle());
+      place(body, new Vec2(2 * axis - p.x, p.y), -body.getAngle());
       body.setLinearVelocity(new Vec2(2 * drift - v.x, v.y));
       body.setAngularVelocity(-w);
     }
     for (const name of this.own) if (name !== 'torso') this.allow(name, this.joints[name].getJointAngle());
+    // what they were holding back pulls the other way now
+    for (const joint of [...Object.values(this.joints), this.waistJoint]) if (joint) mirror(joint);
     const fold = this.waistJoint?.getJointAngle() ?? 0;
     this.waistJoint?.setLimits(Math.min(0, fold), Math.max(0, fold));
     this.makeRoom();
@@ -321,11 +360,20 @@ export class Ragdoll {
   // whatever is already inside something slips out of it instead of being torn off
   giveWay(): void {
     for (const name of this.own) if (this.caught(name)) this.collide(name, GROUND_CATEGORY);
+    const deep = this.deep();
+    this.buried = deep.length > 0;
+    for (const name of deep) this.collide(name, 0);
   }
 
   // turning can leave a limb inside something, and the solver may pull it out on the wrong side.
   // such a limb only feels the floor until it is clear.
   untangle(): void {
+    if (this.ghost) {
+      for (const name of this.own) this.collide(name, 0);
+      this.buried = true;
+      return;
+    }
+    if (this.buried && this.digOut()) return;
     this.slip();
     if (this.lying) return;
     const { x, y } = this.velocity(), flying = Math.hypot(x, y) > FLYING_SPEED;
@@ -406,13 +454,41 @@ export class Ragdoll {
     for (let nudges = 1; nudges <= MAX_NUDGES; nudges++) for (const way of [-this.facing, this.facing]) {
       const x = way * nudges * NUDGE;
       if (this.walled(x)) continue;
-      this.shift(x);
-      const clear = !this.stuck();
-      this.shift(-x);
-      if (!clear) continue;
+      if (!this.fits(x, 0)) continue;
       this.slipping = x;
       return;
     }
+  }
+
+  // out of the ground the shortest way, and nothing of him is solid before it is out
+  private digOut(): boolean {
+    const deep = this.deep();
+    this.buried = deep.length > 0;
+    if (!this.buried) {
+      if (this.lying) this.touchDown();
+      for (const name of this.own) if (this.mask(name) === 0) this.collide(name, GROUND_CATEGORY);
+      return false;
+    }
+    for (const name of this.own) this.collide(name, deep.includes(name) ? 0 : GROUND_CATEGORY);
+    const ways = [[-this.facing, 0], [0, 1], [this.facing, 0]] as const;
+    const depths = Array.from({ length: DEEPEST_NUDGES }, (_, i) => (i + 1) * NUDGE);
+    const out = depths.flatMap(depth => ways.map(way => ({ way, depth }))).filter(({ way, depth }) => !deep.some(name => this.sunk(name, way[0] * depth, way[1] * depth)));
+    const [x, y] = (out.find(({ way, depth }) => this.fits(way[0] * depth, way[1] * depth)) ?? out[0])?.way ?? [0, 1];
+    this.shift(x * SLIP, y * SLIP);
+    // nor does he fall any further in
+    const v = this.velocity(), inwards = Math.min(0, v.x * x + v.y * y);
+    this.addVelocity(-inwards * x, -inwards * y);
+    return true;
+  }
+
+  private deep(): BoneName[] {
+    return this.own.filter(name => this.sunk(name, 0, 0));
+  }
+
+  // more of a limb than its skin is in the ground when he is moved this far
+  private sunk(name: BoneName, x: number, y: number): boolean {
+    const start = this.end(name, 'start'), end = this.end(name, 'end');
+    return [0, 0.5, 1].some(t => inGround(this.world, { x: start.x + (end.x - start.x) * t + x, y: start.y + (end.y - start.y) * t + y }));
   }
 
   // moves on towards the clear spot, quickly but not all at once
@@ -425,6 +501,13 @@ export class Ragdoll {
     const x = Math.sign(this.slipping) * Math.min(SLIP, Math.abs(this.slipping));
     this.shift(x);
     this.slipping -= x;
+  }
+
+  private fits(x: number, y: number): boolean {
+    this.shift(x, y);
+    const fits = !this.stuck();
+    this.shift(-x, -y);
+    return fits;
   }
 
   private stuck(): boolean {
@@ -443,8 +526,8 @@ export class Ragdoll {
     return wall;
   }
 
-  private shift(x: number): void {
-    for (const body of this.parts) body.setTransform(new Vec2(body.getPosition().x + x, body.getPosition().y), body.getAngle());
+  private shift(x: number, y = 0): void {
+    for (const body of this.parts) place(body, new Vec2(body.getPosition().x + x, body.getPosition().y + y), body.getAngle());
   }
 
   // how far a bone has come off the one it hangs from, metres
@@ -519,7 +602,20 @@ export class Ragdoll {
       body.setLinearVelocity(new Vec2(v.x + x, v.y + y));
       body.setAngularVelocity(body.getAngularVelocity() + spin);
     }
+    if (off.includes('head')) {
+      this.bodies.head.setAngularDamping(ROLLING.spin);
+      this.bodies.head.setLinearDamping(ROLLING.speed);
+    }
     this.lose(off);
+  }
+
+  // nothing left to roll away
+  burst(): void {
+    this.sever('head', 0, 0, 0);
+    this.headless = true;
+    const { head } = this.bodies;
+    head.setStatic();
+    for (let f = head.getFixtureList(); f; f = head.getFixtureList()) head.destroyFixture(f);
   }
 
   // straight through the stomach. the legs stay together, and up for a moment
@@ -648,7 +744,7 @@ export class Ragdoll {
   floor(): { height: number; material: Material } {
     const { x, y } = this.end('torso', 'end');
     const floor = { height: -Infinity, material: 'concrete' as Material };
-    this.world.rayCast(new Vec2(x, y), new Vec2(x, y - 3), (fixture, point, _normal, fraction) => {
+    this.world.rayCast(new Vec2(x, y), new Vec2(x, y - FLOOR_BELOW), (fixture, point, _normal, fraction) => {
       if (fixture.getFilterGroupIndex() < 0 || fixture.isSensor()) return -1;
       floor.height = point.y;
       floor.material = materialOf(fixture.getBody()) ?? 'concrete';
@@ -669,6 +765,39 @@ export function overlaps(one: Body, other: Body): boolean {
     if (testOverlap(a.getShape(), 0, b.getShape(), 0, one.getTransform(), other.getTransform())) return true;
   }
   return false;
+}
+
+// planck brings every angle back within half a turn, and a joint would take that for a real one
+export function place(body: Body, at: Vec2, angle: number): void {
+  body.setTransform(at, angle);
+  const { m_sweep: sweep } = body as unknown as { m_sweep: { a: number; a0: number } };
+  sweep.a = sweep.a0 = angle;
+}
+
+// the solver starts from the forces of the step before
+function mirror(joint: RevoluteJoint): void {
+  const inner = joint as unknown as { m_impulse: { x: number; z: number }; m_motorImpulse: number };
+  inner.m_impulse.x *= -1;
+  inner.m_impulse.z *= -1;
+  inner.m_motorImpulse *= -1;
+}
+
+const FLESH = new Circle(LIMB_RADIUS * 0.7);
+
+function rub(body: Body, friction: number): void {
+  for (let f = body.getFixtureList(); f; f = f.getNext()) f.setFriction(friction);
+  for (let edge = body.getContactList(); edge; edge = edge.next ?? null) edge.contact.setFriction(friction);
+}
+
+function inGround(world: World, { x, y }: Point): boolean {
+  const at = new Transform(new Vec2(x, y), 0), box = new AABB();
+  let inside = false;
+  FLESH.computeAABB(box, at, 0);
+  world.queryAABB(box, fixture => {
+    inside = fixture.getFilterCategoryBits() === GROUND_CATEGORY && testOverlap(FLESH, 0, fixture.getShape(), 0, at, fixture.getBody().getTransform());
+    return !inside;
+  });
+  return inside;
 }
 
 // overlapping anything solid other than the floor and the figure's own things

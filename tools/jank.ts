@@ -1,6 +1,8 @@
+import { Vec2 } from 'planck';
 import { KATA_SHOTS } from '../src/sim/attacks.ts';
+import type { Item } from '../src/sim/items.ts';
 import type { Point } from '../src/sim/ragdoll.ts';
-import type { Simulation } from '../src/sim/simulation.ts';
+import { STEP, type Simulation } from '../src/sim/simulation.ts';
 import { BONE_NAMES, SKELETON, type BoneName } from '../src/sim/skeleton.ts';
 import type { Stickman } from '../src/sim/stickman.ts';
 
@@ -11,6 +13,8 @@ const TWISTED = { wanted: 10, bent: 48, seconds: 0.05 };
 const WHIPLASH = 0.3;
 const STANDING = ['idle', 'walk', 'land', 'duck', 'crawl'];
 const TORN = 0.12;
+const PICTURE = 1 / 60;
+// further than this, and than his speed explains
 const JUMPED = 0.3;
 const OFF_TARGET = { degrees: 15, seconds: 0.35 };
 const REACH = 0.35;
@@ -18,6 +22,10 @@ const REACH = 0.35;
 const NECK = 0.3;
 const BEHIND = { reach: 0.7, seconds: 0.1, empty: 3.5 };
 const IN_FLOOR = { depth: 0.12, seconds: 0.04 };
+// degrees a blade may turn while it is in somebody, and how near the wound counts as in
+const WRENCHED = { degrees: 12, near: 0.08 };
+// off the floor fast enough to see, without having jumped or run off something
+const SPRUNG = { speed: 1.6, running: 3, seconds: 0.3 };
 const LETS_GO = { seconds: 0.22, distance: 0.3 };
 const HANGING = 35;
 // the dead lie flat, unless there is a wall to lean on
@@ -25,6 +33,7 @@ const PROPPED = { height: 0.6, seconds: 1.5, speed: 0.1 };
 
 export interface Jank { at: number; who: string; what: string }
 
+const jumps = (sim: Simulation, figure: Stickman): boolean => figure.action === 'gather' || sim.events.some(event => event.kind === 'jump' && Math.abs(event.x - figure.ragdoll.centre().x) < 0.5);
 const attached = ({ ragdoll: { lost } }: Stickman): BoneName[] => BONE_NAMES.filter(bone => !lost.includes(bone));
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -34,9 +43,14 @@ export class JankWatch {
   readonly found: Jank[] = [];
   private readonly since = new Map<string, number>();
   private readonly reported = new Map<string, number>();
-  private readonly before = new Map<Stickman, { facing: number; bones: Map<BoneName, Point>; neck: Point; health: number; struck: number }>();
+  private readonly before = new Map<Stickman, { facing: number; action: string; bones: Map<BoneName, Point>; fastest: number; neck: Point; health: number; struck: number }>();
   // the one that ended in this step is what let go of him
   private duel: NonNullable<Stickman['attack']>['duel'] = null;
+  // the blade has been through his middle
+  private parted = false;
+  private readonly jumped = new Map<Stickman, number>();
+  // the angle his blade went in at
+  private readonly entered = new Map<Stickman, number>();
   private readonly pieces: { figure: Stickman; bone: BoneName; time: number; away: number }[] = [];
 
   look(sim: Simulation): void {
@@ -47,16 +61,17 @@ export class JankWatch {
     this.cutOff(sim, figures);
     for (const figure of figures) {
       const { ragdoll } = figure;
-      this.before.set(figure, { facing: ragdoll.facing, neck: ragdoll.end('torso', 'start'), health: figure.health, struck: this.struck(sim, figure), bones: new Map(attached(figure).map(bone => [bone, { ...ragdoll.bodies[bone].getPosition() }])) });
+      this.before.set(figure, { facing: ragdoll.facing, action: figure.action, neck: ragdoll.end('torso', 'start'), health: figure.health, struck: this.struck(sim, figure), fastest: Math.max(...attached(figure).map(bone => Vec2.lengthOf(ragdoll.bodies[bone].getLinearVelocity()))), bones: new Map(attached(figure).map(bone => [bone, { ...ragdoll.bodies[bone].getPosition() }])) });
     }
   }
 
   private body(sim: Simulation, figure: Stickman, who: string): void {
     const { ragdoll, target } = figure, before = this.before.get(figure);
     for (const bone of attached(figure)) {
-      if (ragdoll.gap(bone) > TORN) this.report(sim, who, `has his ${bone} torn ${ragdoll.gap(bone).toFixed(2)} m loose`);
+      // for longer than a single picture, which nobody gets to see
+      if (this.lasts(sim, `${who} ${figure.number} ${bone}`, ragdoll.gap(bone) > TORN) > PICTURE) this.report(sim, who, `has his ${bone} torn ${ragdoll.gap(bone).toFixed(2)} m loose`);
       const was = before?.facing === ragdoll.facing && before.bones.get(bone), is = ragdoll.bodies[bone].getPosition();
-      if (was && distance(was, is) > JUMPED) this.report(sim, who, `has a ${bone} that jumps ${distance(was, is).toFixed(2)} m`);
+      if (was && distance(was, is) > Math.max(JUMPED, before.fastest * STEP * 1.5)) this.report(sim, who, `has a ${bone} that jumps ${distance(was, is).toFixed(2)} m`);
     }
     if (attached(figure).includes('head')) {
       const pose = ragdoll.pose(), bend = pose.head - pose.torso, wanted = target.head - target.torso, [least, most] = SKELETON.head.limits;
@@ -66,17 +81,40 @@ export class JankWatch {
     }
     if (figure.dead && figure.action === 'down') {
       const heights = attached(figure).flatMap(bone => [ragdoll.end(bone, 'start').y, ragdoll.end(bone, 'end').y]), high = Math.max(...heights) - Math.min(...heights), { x, y } = ragdoll.velocity();
-      if (this.lasts(sim, `${who} ${figure.number} dead`, high > PROPPED.height && !sim.wallBehind(figure, 1) && !sim.wallBehind(figure, -1) && Math.hypot(x, y) < PROPPED.speed) > PROPPED.seconds) this.report(sim, who, `is dead with some of him ${high.toFixed(2)} m up in the air`);
+      if (this.lasts(sim, `${who} ${figure.number} dead`, high > PROPPED.height && !sim.wallBehind(figure, 1) && !sim.wallBehind(figure, -1) && !this.draped(sim, figure) && Math.hypot(x, y) < PROPPED.speed) > PROPPED.seconds) this.report(sim, who, `is dead with some of him ${high.toFixed(2)} m up in the air`);
     }
+    this.stuck(sim, figure, who);
+    if (jumps(sim, figure)) this.jumped.set(figure, sim.time);
+    if (figure.action === 'air' && !(sim.time - (this.jumped.get(figure) ?? -Infinity) < SPRUNG.seconds) && !['air', 'hang', 'climb'].includes(before?.action ?? 'air') && ragdoll.velocity().y > SPRUNG.speed && Math.abs(ragdoll.velocity().x) < SPRUNG.running) this.report(sim, who, 'springs off the floor without jumping');
     const { attack } = figure, is = ragdoll.pose(), off = Math.abs(is.nearForearm - is.torso - target.nearForearm + target.torso);
     if (this.lasts(sim, `${who} arm`, Boolean(attack?.duel) && off > OFF_TARGET.degrees) > OFF_TARGET.seconds) this.report(sim, who, `cannot get his arm where it should be, ${off.toFixed(0)} degrees off`);
     if (attack?.strikes[0]?.move.kata && attack.phase === 'strike' && attack.time > 0.1 && Math.abs(ragdoll.pose().nearForearm) < HANGING) this.report(sim, who, 'swings the gun through between two shots like a pendulum');
+  }
+
+  // over a box he may hang as he likes
+  private draped({ props }: Simulation, { ragdoll }: Stickman): boolean {
+    return props.some(({ kind, body }) => kind === 'crate' && distance(body.getPosition(), ragdoll.centre()) < 1);
+  }
+
+  // what goes in straight comes out straight, unless he is held up on it and tipped off
+  private stuck(sim: Simulation, figure: Stickman, who: string): void {
+    const { attack, holding } = figure, duel = attack?.duel;
+    const wound = duel && holding?.kind === 'sword' && !duel.plan.beats[duel.beat]?.spike && !duel.plan.beheads && !duel.plan.halves ? holding.body.getLocalPoint(duel.foe.ragdoll.bodies.torso.getWorldPoint(duel.wound)) : null;
+    if (!wound || Math.abs(wound.x) > 0.5 || Math.abs(wound.y) > WRENCHED.near) return void this.entered.delete(figure);
+    const angle = holding!.body.getAngle() * 180 / Math.PI, before = this.entered.get(figure) ?? angle;
+    this.entered.set(figure, before);
+    if (Math.abs(angle - before) > WRENCHED.degrees) this.report(sim, who, `turns his sword ${Math.abs(angle - before).toFixed(0)} degrees inside somebody`);
   }
 
   // when he was last hurt
   private struck(sim: Simulation, figure: Stickman): number {
     const before = this.before.get(figure);
     return before && figure.health < before.health ? sim.time : before?.struck ?? -Infinity;
+  }
+
+  private meets(blade: Item | null, at: Point | undefined): boolean {
+    const local = at && blade ? blade.body.getLocalPoint(at) : null;
+    return local !== null && Math.abs(local.x) <= 0.55 && Math.abs(local.y) <= NECK;
   }
 
   private sword(sim: Simulation, hero: Stickman, figures: Stickman[]): void {
@@ -86,22 +124,25 @@ export class JankWatch {
     const swinging = attack?.phase === 'strike' && attack.strikes[0]!.weapon === 'sword' && (!attack.duel || attack.duel.beat >= attack.duel.plan.beats.length) && hero.action === 'idle' && attack.time > 0.08;
     const alone = !figures.some(figure => figure !== hero && facing * (figure.ragdoll.centre().x - x) < 0 && Math.abs(figure.ragdoll.centre().x - x) < BEHIND.empty);
     if (this.lasts(sim, 'behind', swinging && alone && facing * (tip.x - x) < -BEHIND.reach) > BEHIND.seconds) this.report(sim, 'he', 'has his sword far behind him, where there is nobody');
-    if (this.lasts(sim, 'floor', tip.y < -IN_FLOOR.depth) > IN_FLOOR.seconds) this.report(sim, 'he', `sticks his sword ${(-tip.y).toFixed(2)} m into the floor`);
+    const depth = hero.ragdoll.floor().height - tip.y;
+    if (this.lasts(sim, 'floor', hero.grounded && depth > IN_FLOOR.depth) > IN_FLOOR.seconds) this.report(sim, 'he', `sticks his sword ${depth.toFixed(2)} m into the floor`);
   }
 
   private blows(sim: Simulation, hero: Stickman): void {
     const { attack, ragdoll } = hero, duel = attack?.duel ?? this.duel, { events } = sim;
+    if (attack?.duel && attack.duel !== this.duel) this.parted = false;
     this.duel = attack?.duel ?? null;
+    // some only come apart a moment after the cut
+    if (duel) this.parted ||= this.meets(hero.holding, duel.foe.ragdoll.waist());
     const limbs = (['nearForearm', 'farForearm', 'nearFoot', 'farFoot', 'nearShin', 'farShin', 'head'] as const).flatMap(bone => [ragdoll.end(bone, 'start'), ragdoll.end(bone, 'end')]);
     for (const event of events) {
-      if (event.kind === 'hit' && duel && event.weapon === null) {
+      if (event.kind === 'hit' && duel && event.weapon === null && hero.action !== 'hurt') {
         const near = Math.min(...limbs.map(limb => distance(limb, event)));
         if (near > REACH) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
       }
       if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel) {
-        const neck = event.bone === 'torso' ? event : this.before.get(duel.foe)?.neck, blade = hero.holding;
-        const local = neck && blade ? blade.body.getLocalPoint(neck) : null;
-        if (!local || Math.abs(local.x) > 0.55 || Math.abs(local.y) > NECK) this.report(sim, 'he', `takes a ${event.bone === 'head' ? 'head off' : 'man in two'} without the blade being there`);
+        const met = event.bone === 'torso' ? this.parted || this.meets(hero.holding, event) : this.meets(hero.holding, this.before.get(duel.foe)?.neck);
+        if (!met) this.report(sim, 'he', `takes a ${event.bone === 'head' ? 'head off' : 'man in two'} without the blade being there`);
       }
     }
     // where he can't miss
