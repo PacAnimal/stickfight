@@ -414,15 +414,16 @@ export const slabShape = ({ from, to, y, thickness }: Platform): Point[] => box(
 // round a ladder
 const HOLE = 0.36;
 
-export function terrainShapes({ grounds, platforms, ladders }: Level, from: number, to: number, bottom: number): { earth: Point[][]; edges: Line[]; slabs: Point[][]; holes: Point[][] } {
+export function terrainShapes({ grounds, platforms, ladders, solids }: Level, from: number, to: number, bottom: number): { earth: Point[][]; edges: Line[]; slabs: Point[][]; holes: Point[][] } {
   const near = platforms.filter(slab => slab.to > from && slab.from < to).map(slab => ({ slab, through: ladders.filter(({ x, from: foot, to: top }) => x > slab.from && x < slab.to && slab.y > foot && slab.y < top + 0.01).map(({ x }) => ({ left: Math.max(slab.from, x - HOLE), right: Math.min(slab.to, x + HOLE) })).sort((a, b) => a.left - b.left) }));
+  const rock = solids.filter(solid => solid.to > from && solid.from < to && solid.high > bottom);
   const seen = grounds.filter(ground => ground.to > from && ground.from < to);
   return {
-    earth: seen.map(({ from: left, to: right, y }) => box(left, right, y, Math.min(y, bottom))),
-    edges: seen.flatMap(({ from: left, to: right, y }, i): Line[] => {
+    earth: [...seen.map(({ from: left, to: right, y }) => box(left, right, y, Math.min(y, bottom))), ...rock.map(({ from: left, to: right, low, high }) => box(left, right, high, low))],
+    edges: [...rock.flatMap(({ edge, low, high }): Line[] => edge === undefined ? [] : [[{ x: edge, y: low }, { x: edge, y: high }]]), ...seen.flatMap(({ from: left, to: right, y }, i): Line[] => {
       const next = seen[i + 1];
       return [[{ x: left, y }, { x: right, y }], ...(next ? [[{ x: right, y }, { x: right, y: next.y }] satisfies Line] : [])];
-    }),
+    })],
     // what is left of them between the ladders
     slabs: near.flatMap(({ slab, through }) => [...through, { left: slab.to, right: slab.to }].map(({ left }, i) => ({ ...slab, from: through[i - 1]?.right ?? slab.from, to: left })).filter(part => part.to - part.from > 0.01).map(slabShape)),
     holes: near.flatMap(({ slab, through }) => through.map(({ left, right }) => slabShape({ ...slab, from: left, to: right }))),

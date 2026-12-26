@@ -2,7 +2,8 @@ import type { Point } from './ragdoll.ts';
 
 // What stands about or hangs on a wall, behind everybody. Nobody can bump into it, but blows and bullets that come near it break it.
 export type DecorKind = 'stand' | 'plant' | 'cooler' | 'picture' | 'clock' | 'aquarium' | 'extinguisher' | 'shelf' | 'screen'
-  | 'bookcase' | 'globe' | 'desk' | 'vending' | 'armchair' | 'rack' | 'console' | 'machine' | 'barrels' | 'bench' | 'stove' | 'fridge' | 'tallClock' | 'statue' | 'pipes' | 'fusebox' | 'cupboard';
+  | 'bookcase' | 'globe' | 'desk' | 'vending' | 'armchair' | 'rack' | 'console' | 'machine' | 'barrels' | 'bench' | 'stove' | 'fridge' | 'tallClock' | 'statue' | 'pipes' | 'fusebox' | 'cupboard'
+  | 'bunk' | 'locker' | 'sandbags' | 'car' | 'tank' | 'pump' | 'transformer' | 'warning';
 // what comes out of it every time it is hit
 export type Shed = 'paper' | 'sparks' | 'steam';
 interface DecorSpec { width: number; height: number; strength: number; hangs?: number; sheds?: Shed }
@@ -27,6 +28,14 @@ export const DECOR: Record<DecorKind, DecorSpec> = {
   fridge: { width: 0.7, height: 1.82, strength: 4 },
   tallClock: { width: 0.48, height: 2, strength: 3 },
   statue: { width: 0.5, height: 1.58, strength: 2 },
+  bunk: { width: 1.9, height: 1.7, strength: 4 },
+  locker: { width: 0.9, height: 1.9, strength: 4 },
+  sandbags: { width: 1.3, height: 0.8, strength: 4 },
+  car: { width: 3.4, height: 1.35, strength: 6, sheds: 'sparks' },
+  tank: { width: 0.95, height: 2.3, strength: 3 },
+  pump: { width: 1.1, height: 1.25, strength: 4, sheds: 'steam' },
+  transformer: { width: 1, height: 1.7, strength: 4, sheds: 'sparks' },
+  warning: { width: 0.6, height: 0.52, strength: 1, hangs: 1.5 },
   picture: { width: 0.72, height: 0.56, strength: 2, hangs: 1.25 },
   clock: { width: 0.42, height: 0.42, strength: 1, hangs: 1.75 },
   screen: { width: 0.95, height: 0.56, strength: 2, hangs: 1.35, sheds: 'sparks' },

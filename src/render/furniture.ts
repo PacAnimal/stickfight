@@ -182,6 +182,72 @@ const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time
     for (const [i, tint] of [0xd05040, 0x4aa0e0, 0xe0b840].entries()) if ((serial + i) % 3) brush.box(-0.08 + i * 0.12, 1.36 + (serial + i * 2) % 3 * 0.09, -0.02 + i * 0.12, 1.42 + (serial + i * 2) % 3 * 0.09, tint, BLACK, 1);
     if (serial % 2) brush.box(-0.05, 0.88, 0.14, 1.1, 0xfdf6d0, BLACK, 1);
   },
+  bunk: (brush, serial) => {
+    const blanket = [0x6f7f58, 0x7a6f52, 0x5f7280][serial % 3]!;
+    for (const low of [0.35, 1.2]) brush.box(-0.9, low, 0.9, low + 0.08, 0x7f8a91).box(-0.86, low + 0.08, 0.86, low + 0.24, WHITE).box(-0.45, low + 0.08, 0.86, low + 0.27, blanket).round(-0.68, low + 0.28, 0.16, WHITE, BLACK, 0.08);
+    for (const x of [-0.92, 0.86]) brush.box(x, 0, x + 0.06, 1.7, 0x7f8a91);
+    for (const y of [0.7, 0.95]) brush.line([[0.62, y], [0.86, y]], BLACK, 2);
+  },
+  locker: (brush, serial, hits) => {
+    for (const [i, x] of [-0.45, -0.15, 0.15].entries()) {
+      const ajar = hits > i;
+      brush.box(x, 0.04, x + 0.3, 1.9, ajar ? 0x3f484d : [0x8fa3a0, 0x8a98a8, 0x9aa386][serial % 3]!);
+      if (ajar) brush.shape([[x, 0.04], [x + 0.09, 0], [x + 0.09, 1.84], [x, 1.9]], 0xb4c0bf).line([[x + 0.13, 1.5], [x + 0.26, 1.5]], GREY, 2).box(x + 0.14, 0.95, x + 0.25, 1.48, 0x6f7f58, BLACK, 1);
+      else brush.line([[x + 0.23, 0.95], [x + 0.23, 1.1]], BLACK, 3);
+      if (!ajar) for (const y of [1.6, 1.66, 1.72]) brush.line([[x + 0.08, y], [x + 0.22, y]], BLACK, 1);
+    }
+  },
+  sandbags: (brush, serial, hits) => {
+    for (const [row, count] of [4, 3, 2].entries()) for (let i = 0; i < count; i++) if (row < 2 || i >= hits) brush.round((i - (count - 1) / 2) * 0.32 + (serial + row) % 2 * 0.02, 0.14 + row * 0.25, 0.18, (i + row) % 2 ? 0xc9b483 : 0xbda874, BLACK, 0.14);
+  },
+  car: (brush, serial, hits) => {
+    const colour = [0xb84040, 0x3f6fa0, 0x4d5358, 0xd9d4c8, 0x5f7a5a, 0xc9963a][serial % 6]!, way = serial % 2 ? 1 : -1, at = (corners: readonly (readonly [number, number])[]) => corners.map(([x, y]) => [x * way, y] as const);
+    brush.shape(at([[-1.68, 0.3], [1.66, 0.3], [1.68, 0.62], [1.5, 0.76], [0.85, 0.84], [0.4, 1.32], [-0.75, 1.34], [-1.25, 0.88], [-1.62, 0.82]]), colour);
+    const glass = hits > 1 ? 0x3c464c : WATER;
+    brush.shape(at([[0.72, 0.85], [0.34, 1.24], [-0.12, 1.25], [-0.12, 0.85]]), glass).shape(at([[-0.22, 0.85], [-0.22, 1.25], [-0.7, 1.25], [-1.05, 0.88]]), glass);
+    brush.line(at([[-0.17, 0.36], [-0.17, 0.84]]), BLACK, 1).line(at([[-0.42, 0.72], [-0.28, 0.72]]), BLACK, 2.5);
+    brush.shape(at([[1.55, 0.6], [1.67, 0.58], [1.67, 0.68], [1.55, 0.72]]), hits > 0 ? 0x3c464c : GLOW).shape(at([[-1.66, 0.64], [-1.56, 0.64], [-1.56, 0.76], [-1.64, 0.76]]), 0xd05040);
+    for (const x of [-1.05, 1.05]) brush.round(x, 0.29, 0.29, 0x333333).round(x, 0.29, 0.15, 0xc3ccd2);
+    if (hits > 2) brush.line(at([[0.95, 0.8], [1.1, 0.62], [1.25, 0.74]]), BLACK, 2);
+  },
+  // somebody in there, and now and then he moves
+  tank: (brush, serial, hits, time) => {
+    const water = [0xb9e8c6, 0xbfe3f2, 0xd9c9ec][serial % 3]!, bob = Math.sin(time * 1.1 + serial) * 0.04, kick = Math.sin(time * 0.7 + serial * 2) * 0.05, y = 1.42 + bob;
+    brush.box(-0.46, 0, 0.46, 0.35, 0x6a747b).box(-0.4, 0.35, 0.4, 2.08, water).box(-0.46, 2.08, 0.46, 2.3, 0x6a747b);
+    brush.round(0, y + 0.3, 0.1, 0x55645c, null).line([[0, y + 0.2], [0.02, y - 0.22]], 0x55645c, 6).line([[-0.16, y - 0.12 + kick], [-0.12, y + 0.06], [0, y + 0.15], [0.13, y + 0.04], [0.15, y - 0.14 - kick]], 0x55645c, 5).line([[-0.13 - kick, y - 0.72], [-0.12, y - 0.46], [0.02, y - 0.22], [0.13, y - 0.45], [0.09 + kick, y - 0.72]], 0x55645c, 5);
+    for (let i = 0; i < 4; i++) brush.round(-0.26 + i * 0.17, 0.45 + (time * 0.35 + i * 0.41 + serial * 0.3) % 1.55, 0.025, WHITE, null);
+    brush.line([[-0.31, 0.5], [-0.31, 1.95]], WHITE, 3);
+    if (hits > 0) brush.line([[0.4, 1.7], [0.2, 1.55], [0.28, 1.4], [0.08, 1.25]], BLACK, 1.5).line([[0.2, 1.55], [0.06, 1.62]], BLACK, 1.5);
+    lights(brush, -0.3, 0.17, 5, serial, time, 0.08);
+  },
+  pump: (brush, serial, _, time) => {
+    brush.box(-0.55, 0, 0.55, 0.12, 0x555b60).box(-0.42, 0.12, 0.12, 0.72, [0x4f8a8a, 0x9c5a3c, 0x5f7a4f][serial % 3]!);
+    for (const x of [-0.32, -0.2, -0.08]) brush.line([[x, 0.2], [x, 0.64]], BLACK, 1);
+    brush.box(0.22, 0.12, 0.42, 1.25, 0xb87a4a).box(0.17, 0.5, 0.47, 0.6, 0x8a5a34).box(0.12, 0.3, 0.22, 0.46, 0x8a5a34);
+    dial(brush, -0.15, 0.9, 0.15, time, serial);
+    brush.line([[-0.15, 0.72], [-0.15, 0.75]], BLACK, 3);
+    const turned = time * 0.6 + serial;
+    brush.round(0.32, 0.95, 0.15, 0xd05040).line([[0.32 - Math.cos(turned) * 0.15, 0.95 - Math.sin(turned) * 0.15], [0.32 + Math.cos(turned) * 0.15, 0.95 + Math.sin(turned) * 0.15]], BLACK, 2);
+  },
+  transformer: (brush, serial, _, time) => {
+    brush.box(-0.5, 0, 0.5, 1.25, 0x7d8b86);
+    for (let x = -0.4; x < 0.1; x += 0.1) brush.line([[x, 0.15], [x, 1.1]], BLACK, 1);
+    brush.shape([[0.28, 1.05], [0.12, 0.66], [0.25, 0.68], [0.2, 0.36], [0.4, 0.78], [0.27, 0.76]], 0xe8c33a);
+    for (const x of [-0.3, 0, 0.3]) for (const [i, y] of [1.25, 1.35, 1.45, 1.55].entries()) brush.box(x - 0.09 + i * 0.012, y, x + 0.09 - i * 0.012, y + 0.08, 0xc9795a, BLACK, 1);
+    if (blinks(serial, time * 2.5)) brush.line([[-0.3, 1.66], [-0.2, 1.7 + Math.sin(time * 40) * 0.04], [-0.1, 1.63], [0, 1.68]], 0x4aa0e0, 2);
+  },
+  warning: (brush, serial) => {
+    brush.box(-0.3, 0, 0.3, 0.52, 0xf0cf50);
+    if (serial % 3 === 0) brush.shape([[0, 0.45], [-0.22, 0.08], [0.22, 0.08]], WHITE).line([[0, 0.34], [0, 0.2]], BLACK, 4).line([[0, 0.15], [0, 0.12]], BLACK, 4);
+    else if (serial % 3 === 1) {
+      for (const turn of [0, 1, 2]) {
+        const a = Math.PI / 2 + turn * Math.PI * 2 / 3;
+        brush.shape([[0, 0.26], ...[-0.5, 0, 0.5].map(off => [Math.cos(a + off) * 0.2, 0.26 + Math.sin(a + off) * 0.2] as const)], BLACK, null);
+      }
+      brush.round(0, 0.26, 0.045, 0xf0cf50, null);
+    }
+    else brush.round(0, 0.26, 0.2, WHITE, 0xd04030).line([[-0.13, 0.13], [0.13, 0.39]], 0xd04030, 4).line([[0, 0.38], [0, 0.14]], BLACK, 3);
+  },
   tallClock: (brush, serial, _, time) => {
     const hour = serial % 12 * Math.PI / 6, minute = serial % 60 * Math.PI / 30, swing = Math.sin(time * Math.PI) * 0.09;
     brush.box(-0.23, 0, 0.23, 0.4, 0x7c5233).box(-0.18, 0.4, 0.18, 1.35, 0x7c5233).box(-0.12, 0.48, 0.12, 1.27, 0xf1e6cf, BLACK, 1);
@@ -238,6 +304,14 @@ const REMAINS: Partial<Record<DecorKind, (brush: Brush) => void>> = {
   bench: brush => brush.box(-0.55, 0.05, 0.55, 0.6, WHITE).shape([[-0.6, 0.6], [0.1, 0.72], [0.12, 0.78], [-0.6, 0.66]], 0x3c464c).line([[0, 0.05], [0, 0.6]], BLACK, 1),
   stove: brush => brush.shape([[-0.35, 0], [0.35, 0], [0.35, 0.7], [0.1, 0.62], [-0.1, 0.78], [-0.35, 0.66]], WHITE).box(-0.27, 0.12, 0.27, 0.5, 0x222222),
   fridge: brush => brush.shape([[-0.35, 0.04], [0.35, 0.04], [0.35, 1.3], [0.12, 1.2], [-0.08, 1.42], [-0.35, 1.28]], 0xc3ccd2).box(-0.28, 0.12, 0.28, 1.1, 0xf4fafc, BLACK, 1).line([[-0.28, 0.45], [0.28, 0.4]], GREY, 2).line([[-0.28, 0.76], [0.24, 0.8]], GREY, 2),
+  bunk: brush => brush.box(-0.92, 0, -0.86, 1.1, 0x7f8a91).shape([[-0.86, 0.3], [0.9, 0], [0.92, 0.08], [-0.84, 0.4]], 0x7f8a91).shape([[-0.5, 0.36], [0.8, 0.1], [0.84, 0.22], [-0.46, 0.5]], WHITE).line([[0.86, 0], [0.7, 0.5]], 0x7f8a91, 5),
+  locker: brush => brush.shape([[-0.45, 0.04], [0.45, 0.04], [0.45, 0.9], [0.28, 1.05], [0.12, 0.8], [-0.1, 1.2], [-0.3, 1], [-0.45, 1.3]], 0x5f6b70).line([[-0.15, 0.04], [-0.15, 1.1]], BLACK, 1).line([[0.15, 0.04], [0.15, 0.82]], BLACK, 1),
+  sandbags: brush => void [-0.45, -0.12, 0.24, 0.5].forEach((x, i) => brush.round(x, 0.09, 0.19, i % 2 ? 0xc9b483 : 0xbda874, BLACK, 0.09)),
+  car: brush => brush.shape([[-1.6, 0.12], [1.6, 0.12], [1.62, 0.5], [1.2, 0.72], [0.8, 0.6], [0.5, 0.78], [0.2, 0.7], [-0.4, 0.95], [-0.9, 0.72], [-1.2, 0.8], [-1.6, 0.6]], 0x4a4f52).line([[-0.4, 0.95], [-0.62, 1.12]], 0x4a4f52, 5).round(-1.05, 0.2, 0.26, 0x333333, BLACK, 0.2).round(1.0, 0.16, 0.28, 0x333333, BLACK, 0.16),
+  tank: brush => brush.box(-0.46, 0, 0.46, 0.35, 0x6a747b).shape([[-0.4, 0.35], [-0.28, 0.35], [-0.34, 0.95]], WATER, BLACK, 1).shape([[0.18, 0.35], [0.4, 0.35], [0.4, 0.7]], WATER, BLACK, 1).shape([[-0.1, 0.35], [0.06, 0.35], [0, 0.5]], WATER, BLACK, 1),
+  pump: brush => brush.box(-0.55, 0, 0.55, 0.12, 0x555b60).shape([[-0.42, 0.12], [0.12, 0.12], [0.12, 0.34], [-0.06, 0.5], [-0.2, 0.32], [-0.42, 0.52]], 0x6a7a7a).shape([[0.22, 0.12], [0.42, 0.12], [0.42, 0.42], [0.32, 0.36], [0.22, 0.5]], 0xb87a4a),
+  transformer: brush => brush.shape([[-0.5, 0], [0.5, 0], [0.5, 0.7], [0.3, 0.86], [0.1, 0.6], [-0.15, 0.92], [-0.5, 0.75]], 0x4f5a56).line([[0.02, 0.6], [0.12, 0.98], [0.24, 0.9]], 0xc9795a, 3),
+  warning: brush => brush.round(-0.24, 0.46, 0.02, BLACK).round(0.24, 0.46, 0.02, BLACK),
   tallClock: brush => brush.box(-0.23, 0, 0.23, 0.4, 0x7c5233).shape([[-0.18, 0.4], [0.18, 0.4], [0.16, 0.62], [0.05, 0.52], [-0.06, 0.8], [-0.18, 0.66]], 0x7c5233),
   statue: brush => brush.box(-0.25, 0, 0.25, 0.1, MARBLE).box(-0.19, 0.1, 0.19, 0.72, MARBLE).shape([[-0.12, 0.72], [0.12, 0.72], [0.1, 0.84], [0.02, 0.8], [-0.06, 0.9]], MARBLE),
   pipes: brush => brush.shape([[-0.6, 0.36], [-0.3, 0.36], [-0.22, 0.32], [-0.26, 0.5], [-0.6, 0.5]], 0xb87a4a).shape([[0.6, 0.36], [0.34, 0.36], [0.28, 0.42], [0.36, 0.5], [0.6, 0.5]], 0xb87a4a),
@@ -285,6 +359,14 @@ const DEBRIS: Record<DecorKind | 'pane' | 'lamp', { pieces: number; size: number
   bench: { pieces: 24, size: 0.08, colours: [WATER, WHITE, 0x6fd08a, 0xc77fd6] },
   stove: { pieces: 20, size: 0.1, colours: [WHITE, 0x333333, GREY] },
   fridge: { pieces: 24, size: 0.11, colours: [WHITE, 0xd05040, 0x7fae6a, 0xc3ccd2] },
+  bunk: { pieces: 22, size: 0.12, colours: [0x7f8a91, WHITE, 0x6f7f58] },
+  locker: { pieces: 24, size: 0.13, colours: [0x8fa3a0, 0x5f6b70, 0x6f7f58] },
+  sandbags: { pieces: 34, size: 0.06, colours: [0xc9b483, 0xbda874, 0xe0d0a4] },
+  car: { pieces: 44, size: 0.13, colours: [0x4d5358, WATER, 0xc3ccd2, 0x333333] },
+  tank: { pieces: 38, size: 0.1, colours: [WATER, 0xb9e8c6, WHITE] },
+  pump: { pieces: 24, size: 0.1, colours: [0xb87a4a, 0x555b60, 0x4f8a8a] },
+  transformer: { pieces: 28, size: 0.1, colours: [0x7d8b86, 0xc9795a, 0xe8c33a] },
+  warning: { pieces: 6, size: 0.12, colours: [0xf0cf50, BLACK] },
   tallClock: { pieces: 24, size: 0.12, colours: [0x7c5233, WHITE, 0xe0b840] },
   statue: { pieces: 22, size: 0.13, colours: [MARBLE, MARBLE, 0xcfccc3] },
   pipes: { pieces: 12, size: 0.1, colours: [0xb87a4a, STEEL] },

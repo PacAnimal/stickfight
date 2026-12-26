@@ -26,7 +26,8 @@ const BALCONY: Platform = { from: -HIDEOUT_HALF_WIDTH, to: -HIDEOUT_HALF_WIDTH +
 const HIDEOUT_COUNT_SECONDS = 1.2;
 // how far ahead the level is made up, how close to somebody he has to be for them to turn up, and when what he leaves behind is gone
 const AHEAD = 30;
-const POST_DISTANCE = 10.5;
+const POST_DISTANCE = 10.5, POST_HEIGHT = 8;
+const AHEAD_BELOW = 14;
 const LEFT_BEHIND = 34;
 const DEEP = 12;
 // at once
@@ -138,8 +139,8 @@ const THROWN_SPEED = 3;
 
 // the seed picks which moves come out
 // an enemy sends in another when he dies. the hideout has a doorway at either end, and everybody who falls there stays
-// level is the endless way to the right
-export interface SimulationOptions { level?: boolean; seed?: number; props?: boolean; hideout?: boolean; enemy?: { x: number; fights?: boolean } }
+// level is the endless way to the right and then down, after that many buildings
+export interface SimulationOptions { level?: boolean; buildings?: number; seed?: number; props?: boolean; hideout?: boolean; enemy?: { x: number; fights?: boolean } }
 export interface Entrance { x: number; y?: number; alert?: boolean; fights?: boolean; runs?: boolean; health?: number; armed?: ItemKind; caution?: number }
 interface Member { figure: Stickman; mind: Fighter | null; deadSeconds: number; asleep: boolean; post: Post | null }
 
@@ -185,14 +186,14 @@ export class Simulation implements Surroundings {
   private touches: Touch[] = [];
   private readonly lastThud = new Map<Body, number>();
 
-  constructor({ level = false, props = !level, hideout = false, enemy, seed = 1 }: SimulationOptions = {}) {
+  constructor({ level = false, buildings, props = !level, hideout = false, enemy, seed = 1 }: SimulationOptions = {}) {
     this.seed = seed;
     const ground = this.ground = this.world.createBody();
     madeOf(ground, 'concrete');
     const w = level ? Infinity : hideout ? HIDEOUT_HALF_WIDTH + HIDEOUT_OUTSIDE : ARENA_HALF_WIDTH;
     this.halfWidth = w;
     if (level) {
-      this.level = new Level(seed);
+      this.level = new Level(seed, buildings);
       this.addEnd(ground, LEVEL_START, -1);
     } else {
       ground.createFixture(new Box(w + 5, 1, new Vec2(0, -1)), { friction: 1, filterCategoryBits: GROUND_CATEGORY });
@@ -811,7 +812,7 @@ export class Simulation implements Surroundings {
       // he keeps his arms and legs, for as long as he lives
       const piece = !cuts ? null : move.mows ? (victim === this.stickman ? null : victim.legUnder(at)) : dealt.damage >= victim.health ? 'head' : victim === this.stickman ? null : victim.limbUnder(body => overlaps(limb, body), at);
       const homer = move.homers === true && dealt.damage >= victim.health && !victim.dead && victim !== this.stickman && this.luck(this.steps) < HOME_RUN_CHANCE;
-      const duel = attacker.duelWith(victim, strike, dealt.damage >= victim.health, this.headroom(victim));
+      const duel = this.obstructed(attacker, victim) ? null : attacker.duelWith(victim, strike, dealt.damage >= victim.health, this.headroom(victim));
       if (duel) attacker.engage(duel, victim, dealt, limb.getPosition().y, this);
       else {
         victim.hurt(dealt, facing, this, at.y);
@@ -1036,19 +1037,28 @@ export class Simulation implements Surroundings {
     return floor;
   }
 
+  // somebody else stands between them
+  private obstructed({ ragdoll: one }: Stickman, { ragdoll: other }: Stickman): boolean {
+    const a = one.centre(), b = other.centre();
+    return this.figures().some(({ ragdoll, solid }) => {
+      const { x, y } = ragdoll.centre();
+      return solid && ragdoll !== one && ragdoll !== other && (x - a.x) * (x - b.x) < 0 && Math.abs(y - a.y) < OTHER_FLOOR;
+    });
+  }
+
   // makes up what comes next, wakes whoever waits there, and forgets what is far behind
   private explore(x: number): void {
-    const stretch = this.level!.grow(x + AHEAD);
+    const { y } = this.stickman.ragdoll.centre(), stretch = this.level!.grow(x + AHEAD, y - AHEAD_BELOW);
     if (stretch) this.build(stretch);
-    const { y } = this.stickman.ragdoll.centre(), far = (at: Point): number => Math.abs(at.x - x) + UPSTAIRS * Math.abs(at.y - y);
+    const far = (at: Point): number => Math.abs(at.x - x) + UPSTAIRS * Math.abs(at.y - y);
     const awake = this.crew.filter(({ asleep }) => !asleep).length;
     // turning back is no way to be rid of them
-    for (const member of this.crew.filter(({ figure, post }) => post && !figure.dead && Math.abs(figure.ragdoll.centre().x - x) > POST_DISTANCE + 5)) {
+    for (const member of this.crew.filter(({ figure, post }) => post && !figure.dead && (Math.abs(figure.ragdoll.centre().x - x) > POST_DISTANCE + 5 || Math.abs(figure.ragdoll.centre().y - y) > POST_HEIGHT + 3))) {
       this.posts.push({ ...member.post!, health: member.figure.health });
       if (member.figure.holding) this.clear(member.figure.holding);
       this.dismiss(member.figure);
     }
-    const near = this.posts.filter(post => Math.abs(post.x - x) < POST_DISTANCE), sleeps = (post: Post): boolean => Math.abs(post.y + NECK_HEIGHT - 0.4 - y) > ASLEEP.height;
+    const near = this.posts.filter(post => Math.abs(post.x - x) < POST_DISTANCE && Math.abs(post.y - y) < POST_HEIGHT), sleeps = (post: Post): boolean => Math.abs(post.y + NECK_HEIGHT - 0.4 - y) > ASLEEP.height;
     const due = [...near.filter(sleeps), ...near.filter(post => !sleeps(post)).sort((a, b) => far(a) - far(b)).slice(0, Math.max(0, MOST_IN_LEVEL - awake))];
     if (due.length > 0) this.posts = this.posts.filter(post => !due.includes(post));
     for (const post of due) {
@@ -1089,7 +1099,7 @@ export class Simulation implements Surroundings {
     member.figure.holding?.body.setActive(awake);
   }
 
-  build({ grounds = [], platforms = [], ledges = [], ladders = [], stairs = [], walls = [], fittings = [], things = [], posts = [] }: Partial<Stretch>): void {
+  build({ grounds = [], platforms = [], ledges = [], ladders = [], stairs = [], solids = [], walls = [], fittings = [], things = [], posts = [] }: Partial<Stretch>): void {
     this.posts.push(...posts);
     this.ledges.push(...ledges);
     this.ladders.push(...ladders);
@@ -1097,6 +1107,7 @@ export class Simulation implements Surroundings {
     const solid = { friction: 1, filterCategoryBits: GROUND_CATEGORY };
     for (const { from, to, y } of grounds.filter(({ step }) => !step)) this.ground.createFixture(new Box((to - from) / 2, DEEP / 2, new Vec2((from + to) / 2, y - DEEP / 2)), solid);
     for (const { from, to, y, thickness } of platforms) this.ground.createFixture(new Box((to - from) / 2, thickness / 2, new Vec2((from + to) / 2, y - thickness / 2)), solid);
+    for (const { from, to, low, high } of solids) this.ground.createFixture(new Box((to - from) / 2, (high - low) / 2, new Vec2((from + to) / 2, (low + high) / 2)), { ...solid, friction: 0 });
     for (const { x, y, top } of walls) this.ground.createFixture(new Box(Door.thickness / 2, (top - y) / 2, new Vec2(x, (top + y) / 2)), { ...solid, friction: 0 });
     for (const { kind, x, y, dark } of fittings) {
       if (kind === 'lamp') {
@@ -1112,7 +1123,7 @@ export class Simulation implements Surroundings {
       if (kind === 'crate' && thing.size > CRATE) this.addCargo(x, y, thing.size);
       else if (kind === 'crate') this.addCrate(x, y + thing.size / 2, thing.size);
       else if (kind === 'ball') this.addBall(x, y + 0.25);
-      else if (kind === 'door') this.addDoor(this.ground, x, y, DOORWAY_HEIGHT + 0.9, thing.loose);
+      else if (kind === 'door') this.addDoor(this.ground, x, y, thing.height ?? DOORWAY_HEIGHT + 0.9, thing.loose);
       else if (kind === 'pane') this.addPane(x, y);
       else if (kind === 'printer') this.addCargo(x, y, PRINTER.size, true);
       else {

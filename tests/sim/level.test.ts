@@ -16,8 +16,9 @@ const JUMPED = 3;
 // goes all the way up there, no further from it than it sticks out
 const ladderTo = ({ ladders }: Stretch, from: number, to: number, low: number, high: number): boolean => ladders.some(({ x, from: foot, to: top }) => x > from && x < to && Math.abs(foot - low) < 0.01 && Math.abs(top - high) < 0.01);
 
+// the ordinary buildings, with no gate at the end
 function grown(seed: number): Stretch {
-  const level = new Level(seed), all: Stretch = { walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], things: [], posts: [] };
+  const level = new Level(seed, Infinity), all: Stretch = { solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], things: [], posts: [] };
   for (let to = 20; to <= FAR; to += 20) {
     const more = level.grow(to);
     if (!more) continue;
@@ -53,19 +54,21 @@ describe('a level', () => {
   // crates can be smashed, so they may be a way up but never the only one
   it.each(SEEDS)('can be crossed and explored without a single crate, seed %i', seed => {
     const level = grown(seed), { grounds, platforms, things, posts } = level, floors = [...grounds, ...platforms];
+    // a walkway is reached from the houses at either end of it
+    const joined = (slab: { from: number; to: number; y: number }) => floors.filter(({ from, to, y }) => y === slab.y && from < slab.to + 0.4 && to > slab.from - 0.4);
     for (const slab of platforms) {
       // a roof is not on the way to anything
       const worthIt = [...things, ...posts].some(({ x, y }) => x > slab.from && x < slab.to && Math.abs(y - slab.y) < 0.01);
       const below = Math.max(...floors.filter(({ from, to, y }) => from < slab.to && to > slab.from && y < slab.y).map(({ y }) => y));
-      if (worthIt && slab.y - below >= JUMPED) expect(level.ladders.some(({ x, to }) => x > slab.from - 1.2 && x < slab.to + 1.2 && Math.abs(to - slab.y) < 0.01), `slab at ${slab.from}`).toBe(true);
+      if (worthIt && slab.y - below >= JUMPED) expect(level.ladders.some(({ x, to }) => joined(slab).some(part => x > part.from - 1.2 && x < part.to + 1.2) && Math.abs(to - slab.y) < 0.01), `slab at ${slab.from}`).toBe(true);
     }
     expect(things.some(thing => thing.kind === 'crate' && thing.size > 0.5)).toBe(true);
     // and he fits between a crate and the wall next to it
     for (const thing of things) {
       // the last floor is still being built
       if (thing.kind !== 'crate' || thing.size <= 0.5 || thing.x > grounds.at(-1)!.to) continue;
-      const under = floors.find(({ from, to, y }) => thing.x > from && thing.x < to && Math.abs(y - thing.y) < 1e-6)!;
-      expect(under, `crate at ${thing.x}`).toBeDefined();
+      const parts = floors.filter(({ from, to, y }) => thing.x + 1.5 > from && thing.x - 1.5 < to && Math.abs(y - thing.y) < 1e-6), under = { from: Math.min(...parts.map(({ from }) => from)), to: Math.max(...parts.map(({ to }) => to)) };
+      expect(parts.length, `crate at ${thing.x}`).toBeGreaterThan(0);
       expect(Math.min(thing.x - thing.size / 2 - under.from, under.to - thing.x - thing.size / 2)).toBeGreaterThan(0.4);
     }
   });
@@ -78,8 +81,8 @@ describe('a level', () => {
   });
 
   describe('and its rooms', () => {
-    const levels = SEEDS.map(grown), rooms = (from: number, to: number) => levels.flatMap(({ interiors, fittings }) => interiors.filter(room => room.from > from && room.to < to).map(room => ({
-      ...room, things: fittings.filter(({ kind, x, y }) => kind !== 'lamp' && y === room.y && x > room.from && x < room.to),
+    const levels = SEEDS.map(grown), rooms = (from: number, to: number) => levels.flatMap(({ interiors, fittings, ladders }) => interiors.filter(room => room.from > from && room.to < to).map(room => ({
+      ...room, ladders: ladders.filter(({ x, from: foot }) => foot === room.y && x > room.from && x < room.to), things: fittings.filter(({ kind, x, y }) => kind !== 'lamp' && y === room.y && x > room.from && x < room.to),
     })));
     const early = rooms(0, 28), late = rooms(180, 390);
 
@@ -92,7 +95,7 @@ describe('a level', () => {
       const clutter = (some: typeof late): number => some.reduce((sum, { things }) => sum + things.length, 0) / some.reduce((sum, { from, to }) => sum + to - from, 0);
       expect(clutter(late)).toBeGreaterThan(1.4 * clutter(rooms(0, 50)));
       expect(late.filter(({ dark }) => dark).length / late.length).toBeGreaterThan(0.25);
-      expect(new Set(late.map(({ theme }) => theme))).toEqual(new Set((Object.keys(ROOMS) as Theme[]).filter(theme => theme !== 'bare')));
+      expect(new Set(late.map(({ theme }) => theme).filter(theme => ROOMS[theme].after < Infinity))).toEqual(new Set((Object.keys(ROOMS) as Theme[]).filter(theme => theme !== 'bare' && ROOMS[theme].after < Infinity)));
     });
 
     it('have a whole row of books in every library', () => {
@@ -105,12 +108,12 @@ describe('a level', () => {
     });
 
     it('have nothing inside anything else, in a wall or behind a ladder', () => {
-      for (const { from, to, y, things } of [...early, ...late]) {
+      for (const { from, to, ladders, things } of [...early, ...late]) {
         const boxes = things.map(({ kind, x }) => { const { width, height, hangs = 0 } = DECOR[kind as keyof typeof DECOR]; return { left: x - width / 2, right: x + width / 2, low: hangs, high: hangs + height }; });
         for (const [i, a] of boxes.entries()) {
           expect(a.left > from && a.right < to).toBe(true);
           for (const b of boxes.slice(i + 1)) expect(a.left < b.right && b.left < a.right && a.low < b.high && b.low < a.high).toBe(false);
-          for (const { ladders } of levels) for (const { x, from: foot } of ladders) if (foot === y && x > from && x < to && levels.some(level => level.ladders === ladders && level.interiors.some(room => room.from === from))) expect(a.left < x + 0.24 && a.right > x - 0.24).toBe(false);
+          for (const { x } of ladders) expect(a.left < x + 0.24 && a.right > x - 0.24).toBe(false);
         }
       }
     });
@@ -206,7 +209,7 @@ describe('the arrow', () => {
 
 it('never puts anything down before the floor it stands on', () => {
   for (let seed = 1; seed <= 40; seed++) {
-    const level = new Level(seed), grounds: Ground[] = [];
+    const level = new Level(seed, Infinity), grounds: Ground[] = [];
     for (let to = 20; to < 200; to += 10) {
       const stretch = level.grow(to);
       if (!stretch) continue;

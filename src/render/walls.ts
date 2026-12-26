@@ -83,7 +83,62 @@ const WALLS: Record<Theme, (wall: Wall) => void> = {
     grid(wall, 0, high, 0.6, 0.5, 0xdbe9e7);
     brush.box(from, 1, to, 1.12, 0x9fd3cb, null).box(from, 0, to, 0.08, 0xc4d8d5, null);
   },
+  tunnel: wall => {
+    concrete(wall, 0xe3e3df, 0xcfcfca);
+    conduits(wall, [0xc9d3d8, 0xd8b48c]);
+  },
+  // glass all along, with the street below
+  walkway: ({ brush, from, to, high }) => {
+    brush.box(from, 0, to, high, 0xe4f3f9, null).box(from, 0, to, 0.5, 0xd3dde2, null).box(from, high - 0.25, to, high, 0xd3dde2, null);
+    every(from, to, 1.1, x => brush.box(x - 0.04, 0.5, Math.min(to, x + 0.04), high - 0.25, 0xb5c3ca, null).line([[x - 0.75, 1.1], [x - 0.35, 1.9]], WHITE, 3));
+  },
+  barracks: wall => {
+    const { brush, from, to, high } = wall;
+    brush.box(from, 0, to, high, 0xf0efe2, null).box(from, 0, to, 1.2, 0xc3cbb0, null).box(from, 1.2, to, 1.25, 0x8f9a78, null);
+    every(from, to, 1.2, x => brush.line([[x, 0], [x, 1.2]], 0xb3bc9e, 1));
+  },
+  bunker: wall => {
+    concrete(wall, 0xdcdcd6, 0xc4c4bd);
+    wall.brush.box(wall.from, 0.95, wall.to, 1.05, 0xc9805a, null);
+  },
+  // a number for every bay
+  carpark: wall => {
+    const { brush, from, to, high } = wall;
+    concrete(wall, 0xe6e6e2, 0xd6d6d0);
+    every(from, to, 3.7, x => brush.box(x - 0.18, 0, Math.min(to, x + 0.18), high, 0xcfcfc9, 0xb9b9b2, 1).box(x - 0.18, 0.4, Math.min(to, x + 0.18), 0.95, 0xf0cf50, null));
+    brush.box(from, 1.3, to, 1.42, 0x9fc0d6, null);
+  },
+  works: wall => {
+    concrete(wall, 0xdfe0dc, 0xcdcec9);
+    conduits(wall, [0xd8a27a, 0xb9c8cf, 0xd9cf8c, 0xb9c8cf]);
+    stripes(wall, 0, 0.1, 0.24);
+  },
+  // no windows, no names
+  vault: wall => {
+    const { brush, from, to, high } = wall;
+    brush.box(from, 0, to, high, 0xe9e8f0, null);
+    every(from, to, 1.4, (x, i) => brush.box(x - 1.3, 0.3, Math.min(to, x - 0.1), high - 0.35, i % 2 ? 0xdedce9 : 0xe3e2ec, 0xcbc8da, 1));
+    brush.box(from, high - 0.22, to, high - 0.14, 0xc9a0e0, null).box(from, 0, to, 0.1, 0xbdb9cf, null);
+  },
 };
+
+// rough concrete, where the boards were
+const concrete = ({ brush, from, to, high, style }: Wall, fill: number, seam: number): void => {
+  brush.box(from, 0, to, high, fill, null);
+  every(from, to, 1.5, x => brush.line([[x, 0], [x, high]], seam, 1.5));
+  brush.line([[from, high * 0.52], [to, high * 0.52]], seam, 1.5);
+  every(from, to, 1.5, (x, i) => brush.round(x - 0.2, high * 0.52 + 0.2, 0.03, seam, null).round(x - 1.3, high * 0.52 - 0.2, 0.03, seam, null).line([[x - 0.9, 0.3 + (i * 7 + style) % 5 * 0.3], [x - 0.7, 0.2 + (i * 7 + style) % 5 * 0.3]], seam, 1));
+};
+const stripes = ({ brush, from, to }: Wall, low: number, high: number, apart: number): void => {
+  brush.box(from, low, to, high, 0xf0cf50, null);
+  every(from, to, apart, x => brush.shape([[x - apart / 2, low], [x - apart / 12, low], [Math.min(to, x + apart / 3), high], [x - apart / 12, high]], 0x555555, null));
+};
+// along the ceiling
+const conduits = ({ brush, from, to, high }: Wall, colours: number[]): void => colours.forEach((colour, i) => {
+  const y = high - 0.16 - i * 0.17;
+  brush.box(from, y - 0.05, to, y + 0.05, colour, 0x8d9aa4, 1);
+  every(from, to, 1.7 + i * 0.4, x => brush.box(x - 0.04, y - 0.07, Math.min(to, x + 0.04), y + 0.07, 0xb9bec2, 0x8d9aa4, 1));
+});
 
 export function interiorShape({ from, to, y, top, style, theme }: Interior): Paint[] {
   const brush = new Brush({ x: 0, y });

@@ -6,6 +6,7 @@ import { Door, isGun } from '../sim/items.ts';
 import type { SimEvent } from '../sim/events.ts';
 import { MAX_HEALTH, NO_INPUT, type Control } from '../sim/stickman.ts';
 import type { Point } from '../sim/ragdoll.ts';
+import { minimap, Seen, type MapLine } from './minimap.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
 import { cueFor, layersOf, SOUNDS } from './sounds.ts';
 import { canisterArt, decorShape } from './furniture.ts';
@@ -40,6 +41,11 @@ const BAR = { width: 2.4, height: 0.12, margin: 0.25, gap: 0.2, row: 0.2 };
 // all of it, with room to spare. shrinks to fit a narrow window
 // the last man in the fight scene. a share of the height of the picture, and seconds
 const TITLE = { name: 'THE DOORMAN', at: 0.7, band: 0.16, opens: 0.12, seconds: 1.8 };
+// metres on the screen, and how many metres of the world go into one of them. large is a share of the picture
+const MAP = {
+  width: 3, height: 1.55, margin: 0.2, scale: 10, smallest: 45, large: 0.86, him: 0.05,
+  lines: { floor: { colour: 0x222222, width: 2 }, wall: { colour: 0x777777, width: 1.2 }, ladder: { colour: 0x3f7fae, width: 2.5 }, door: { colour: 0xb86a2a, width: 2.5 }, window: { colour: 0x7fc4e0, width: 2.5 } },
+};
 const HUD_WIDTH = 3 * BAR.width + 2 * (BAR.gap + BAR.margin);
 
 const KEYS: Record<string, Control> = {
@@ -64,6 +70,8 @@ export interface GameHandle {
   readonly arrow: Point | null;
   // who is being introduced
   readonly title: string | null;
+  // what the map shows, and whether it is the large one
+  readonly map: { lines: MapLine[]; large: boolean } | null;
   // the angles that shift+W writes beside the joints
   readonly angles: string[];
 }
@@ -88,6 +96,9 @@ export class GameScene extends Phaser.Scene {
   private ammo!: Phaser.GameObjects.Text;
   private title!: Phaser.GameObjects.Text;
   private skeletons = false;
+  private seen = new Seen();
+  private largeMap = false;
+  private map: MapLine[] = [];
   private healthBars = new HealthBars();
   private readonly labels: Phaser.GameObjects.Text[] = [];
   private pending = 0;
@@ -111,10 +122,11 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard!.on('keydown', ({ key, repeat }: KeyboardEvent) => {
       if (key === 'Q' && !repeat) this.play(this.show ? null : new Showdown(this.seed()));
       if (key === 'W' && !repeat) this.skeletons = !this.skeletons;
+      if (key.toLowerCase() === 'm' && !repeat) this.largeMap = !this.largeMap;
       if (key === 'Escape' && this.show) this.play(null);
     });
     this.game.events.on(Phaser.Core.Events.BLUR, () => this.down.clear());
-    const current = { sim: () => this.sim, show: () => this.show, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
+    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
     window.__game = {
       get sim() { return current.sim(); },
       get show() { return current.show(); },
@@ -127,6 +139,7 @@ export class GameScene extends Phaser.Scene {
       heard: this.heard,
       get ammo() { return current.ammo(); },
       get title() { return current.title(); },
+      get map() { return current.map(); },
       get bars() { return current.bars(); },
       get arrow() { return current.arrow(); },
       get angles() { return current.angles(); },
@@ -152,7 +165,7 @@ export class GameScene extends Phaser.Scene {
 
   private newGame(): Simulation {
     // the room to practise in, or the way to the right
-    return new Simulation({ seed: this.seed(), ...(this.options.has('arena') ? { enemy: { x: ENEMY_X } } : { level: true }) });
+    return new Simulation({ seed: this.seed(), ...(this.options.has('arena') ? { enemy: { x: ENEMY_X } } : { level: true, ...(this.options.has('buildings') && { buildings: Number(this.options.get('buildings')) }) }) });
   }
 
   // the fight takes the stage, or hands it back
@@ -161,6 +174,7 @@ export class GameScene extends Phaser.Scene {
     this.sim = show?.sim ?? this.newGame();
     this.effects = [];
     this.healthBars = new HealthBars();
+    this.seen = new Seen();
     this.tapped.clear();
     this.pending = this.stopped = 0;
     this.view = this.shot = opening(this.sim);
@@ -325,6 +339,7 @@ export class GameScene extends Phaser.Scene {
     for (const { at, angle, opacity } of this.sim.signpost?.arrows ?? []) this.polygon(arrowShape(at, angle), 0x000000, opacity);
     if (this.show) this.letterbox();
     this.drawHud();
+    this.drawMap();
     this.titleCard();
   }
 
@@ -340,7 +355,7 @@ export class GameScene extends Phaser.Scene {
 
   private roomsInView(): Interior[] {
     const { left, right } = this.across();
-    return this.sim.level?.interiors.filter(({ from, to }) => to > left && from < right) ?? [];
+    return this.sim.level?.interiors.filter(({ from, to, y, top }) => to > left && from < right && top > this.view.y - this.view.height && y < this.view.y + this.view.height) ?? [];
   }
 
   private drawRooms(): void {
@@ -352,11 +367,12 @@ export class GameScene extends Phaser.Scene {
   // what is behind everybody, and the walls between the rooms
   private drawFurniture(): void {
     const { decor, lamps, level } = this.sim;
-    for (const thing of decor) if (this.inView(thing.x)) this.paint(decorShape(thing, this.sim.time));
+    const high = (y: number): boolean => Math.abs(y - this.view.y) < this.view.height;
+    for (const thing of decor) if (this.inView(thing.x, 2) && high(thing.floor)) this.paint(decorShape(thing, this.sim.time));
     for (const canister of this.sim.canisters) this.paint(canisterArt(canister));
     for (const ladder of level?.ladders ?? []) if (this.inView(ladder.x)) this.paint(ladderShape(ladder));
     for (const lamp of lamps) {
-      if (!this.inView(lamp.x, 3)) continue;
+      if (!this.inView(lamp.x, 3) || !high(lamp.floor)) continue;
       const cone = lightCone(lamp);
       if (cone) this.paint([{ points: cone, fill: 0xfff2b0, opacity: 0.22 }]);
       this.paint(lampShape(lamp));
@@ -492,6 +508,27 @@ export class GameScene extends Phaser.Scene {
       if (bar.open > 0) this.healthBar(from, top - bar.row * row * scale, sign * width * bar.open * scale, height * scale, bar.health, bar.colour);
     }
     this.ammoCounter(middle, top - (height + ROUND.above) * scale, scale);
+  }
+
+  // in the corner, under the floor he stands on. or all of it, as far as it fits
+  private drawMap(): void {
+    if (!this.sim.level) return;
+    const camera = this.cameras.main, half = camera.width / camera.zoom / PIXELS_PER_METRE / 2, middle = camera.midPoint.x / PIXELS_PER_METRE, low = this.view.y - this.floorMargin(), high = low + this.view.height, { seen, largeMap } = this;
+    seen.look({ left: middle - half, right: middle + half, low, high });
+    const panel = largeMap ? { left: middle - half * MAP.large, right: middle + half * MAP.large, low: low + this.view.height * (1 - MAP.large) / 2, high: high - this.view.height * (1 - MAP.large) / 2 } : { left: middle + half - MAP.margin - MAP.width, right: middle + half - MAP.margin, low: low + MAP.margin, high: low + MAP.margin + MAP.height };
+    const bounds = seen.bounds!, wide = panel.right - panel.left, tall = panel.high - panel.low, fits = Math.max((bounds.right - bounds.left) / wide, (bounds.high - bounds.low) / tall) * 1.05;
+    const scale = largeMap ? Phaser.Math.Clamp(fits, MAP.scale, MAP.smallest) : MAP.scale, him = this.sim.stickman.ragdoll.centre(), all = largeMap && fits <= scale;
+    const centre = all ? { x: (bounds.left + bounds.right) / 2, y: (bounds.low + bounds.high) / 2 } : him, place = ({ x, y }: Point): Point => ({ x: (panel.left + panel.right) / 2 + (x - centre.x) / scale, y: (panel.low + panel.high) / 2 + (y - centre.y) / scale });
+    this.map = minimap(this.sim.level, this.sim.doors.map(({ x, y }) => ({ x, y, high: Door.height })), this.sim.props.filter(prop => prop.kind === 'pane').map(({ body, size }) => ({ x: body.getPosition().x, y: body.getPosition().y - size / 2, high: size })), seen, { left: centre.x - wide * scale / 2, right: centre.x + wide * scale / 2, low: centre.y - tall * scale / 2, high: centre.y + tall * scale / 2 });
+    const frame = [{ x: panel.left, y: panel.low }, { x: panel.right, y: panel.low }, { x: panel.right, y: panel.high }, { x: panel.left, y: panel.high }];
+    this.paint([{ points: frame, fill: 0xffffff, opacity: largeMap ? 0.96 : 0.88 }, { points: frame, line: 0x000000, width: 2 }]);
+    for (const { from, to, kind } of this.map) {
+      const { colour, width } = MAP.lines[kind];
+      this.pen.lineStyle(width, colour);
+      this.line(place(from), place(to));
+    }
+    const { x, y } = place(him);
+    this.pen.fillStyle(0xd03020).fillCircle(x * PIXELS_PER_METRE, -y * PIXELS_PER_METRE, MAP.him * PIXELS_PER_METRE);
   }
 
   // one mark for every round left, and how many that is

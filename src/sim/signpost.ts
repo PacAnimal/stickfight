@@ -21,7 +21,7 @@ const ASTRAY = 1.2;
 export const ARROW = { length: 1.1, height: 0.54 };
 const OUTLINE = new Box(ARROW.length / 2, ARROW.height / 2);
 
-const WAYS = { right: 0, up: Math.PI / 2, down: -Math.PI / 2 };
+const WAYS = { right: 0, left: Math.PI, up: Math.PI / 2, down: -Math.PI / 2 };
 type Way = keyof typeof WAYS;
 
 export interface Arrow { at: Point; angle: number; opacity: number }
@@ -31,6 +31,7 @@ interface Post { x: number; y: number; way: Way; broken: boolean; opacity: numbe
 export class Signpost {
   private posts: Post[];
   private furthest = 0;
+  private deepest = 0;
   private lost = 0;
   private time = 0;
 
@@ -56,8 +57,9 @@ export class Signpost {
     const { x, y } = sim.stickman.ragdoll.centre();
     const alone = !sim.crew.some(({ figure }) => !figure.dead && Math.abs(figure.ragdoll.centre().x - x) < ALONE.away && Math.abs(figure.ragdoll.centre().y - y) < ALONE.height);
     this.time += seconds;
-    if (x > this.furthest + 1) {
-      this.furthest = x;
+    if (x > this.furthest + 1 || y < this.deepest - 2) {
+      this.furthest = Math.max(x, this.furthest);
+      this.deepest = Math.min(y, this.deepest);
       this.lost = 0;
     }
     this.lost = alone ? this.lost + seconds : 0;
@@ -81,6 +83,13 @@ export class Signpost {
     // above whichever floor is higher, his own or the one ahead
     const onwards = post(x + AHEAD, Math.max(height, level && Math.abs(level.pathAt(x + AHEAD) - height) < ASTRAY ? level.pathAt(x + AHEAD) : -Infinity), 'right');
     if (!level) return [onwards];
+    // to the nearest way down, once down is the way
+    if (level.complex && x > level.complex.from) {
+      const down = level.turns.filter(turn => turn.x > level.complex!.from && Math.abs(turn.y - height) < ASTRAY).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+      if (!down) return [post(x + AHEAD, height, 'right')];
+      const way = down.x > x ? 1 : -1, there = post(down.x + BESIDE_TURN, down.y, 'down');
+      return Math.abs(down.x - x) < AT_TURN ? [there] : [post(x + way * AHEAD, height, way > 0 ? 'right' : 'left'), there];
+    }
     const off = height - level.pathAt(x);
     // down in a cellar the ladder is the way back, and from a roof everything on the right leads down again
     if (off < -ASTRAY) {

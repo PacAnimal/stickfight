@@ -5,7 +5,7 @@ import { EXTINGUISHER_KILLS, FIST_KILLS, headroomFor, PISTOL_KILLS, RIFLE_KILLS,
 import { isGun, type ItemKind } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { BONE_NAMES } from '../../src/sim/skeleton.ts';
-import type { Stickman } from '../../src/sim/stickman.ts';
+import { NO_INPUT, type Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact, expectStanding, lostTo } from './helpers.ts';
 
 function facing(weapon: ItemKind | null, { health = 100, seed = 1, side = 1 } = {}): { player: Playtester; foe: Stickman } {
@@ -291,4 +291,17 @@ it('lifts nobody through a ceiling', () => {
   const lifts = (plan: Duel | null): boolean => plan !== null && headroomFor(plan) > 2;
   expect(picked(Infinity).some(lifts)).toBe(true);
   expect(picked(2).some(lifts)).toBe(false);
+});
+
+it.each([[false, true], [true, false]])('an enemy with a friend in the way (%s) runs him through: %s', (blocked, stabs) => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  player.wait(0.2);
+  const swordsman = sim.sendIn({ x: 1.05, fights: false, armed: 'sword' });
+  player.wait(0.3);
+  if (blocked) sim.sendIn({ x: 0.5, fights: false });
+  swordsman.duelWith = () => SKEWER;
+  const member = sim.crew.find(({ figure }) => figure === swordsman)!;
+  let time = 0;
+  member.mind = { think: () => ({ ...NO_INPUT, lightPunch: time++ % 60 < 3 }) } as unknown as typeof member.mind;
+  expect(until(player, () => swordsman.attack?.duel != null, 2)).toBe(stabs);
 });

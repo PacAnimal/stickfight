@@ -85,6 +85,9 @@ const WRECKS: Record<(SimEvent & { kind: 'wreck' })['what'], Cue> = {
   bench: layered(cue('glassBreak', 0.8, 1.5, 3), after(0.06, cue('glassRain', 0.6, 1.5))), stove: layered(cue('tankBonk', 0.8, 1.5, -4), after(0.05, cue('crockery', 0.6, 1.5))),
   fridge: layered(cue('tankDrop', 0.9, 1.5, -7), after(0.1, cue('crockery', 0.7, 1.5, 2))),
   tallClock: layered(cue('crateBreak', 0.8, 1.5, -2), after(0.05, cue('clockBreak', 0.9, 1, -6))), statue: layered(cue('potBreak', 1, 1.5, -7), cue('land', 0.6, 1.5, -3)),
+  bunk: layered(cue('machineBreak', 0.6, 1.5, 4), cue('rugSnap', 0.5, 1.5, -3)), locker: layered(cue('tankDrop', 0.9, 1.5, 1), cue('machineBreak', 0.5, 1.5, 3)), sandbags: layered(cue('land', 0.9, 1.5, -4), cue('rugSnap', 0.5, 1.5, -6)),
+  car: layered(cue('machineBreak', 1, 1, -3), cue('windowBreak', 0.9, 1, -1), after(0.15, cue('tankDrop', 0.8, 1, -6))), tank: layered(cue('windowBreak', 1, 1.5, -2), after(0.05, cue('waterSplash', 1, 1, -5))),
+  pump: layered(cue('tankBonk', 0.8, 1.5, -3), cue('steamHiss', 0.6, 1)), transformer: layered(cue('machineBreak', 0.8, 1, 2), cue('sparks', 0.8, 1, -4)), warning: cue('tankBonk', 0.5, 2, 7),
   pipes: cue('tankBonk', 0.8, 1.5, 2), fusebox: cue('lampPop', 0.8, 1.5, -4), cupboard: layered(cue('crockery', 1, 1.5), cue('crate', 0.5, 1.5)),
 };
 const SHEDDING: Record<Shed, Cue> = { paper: cue('paperBurst', 0.7, 2), sparks: cue('sparks', 0.6, 2.5), steam: cue('steamHiss', 0.5, 1.5) };

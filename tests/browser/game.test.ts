@@ -228,12 +228,13 @@ test.describe('the fight scene', () => {
   test('introduces the last man', async ({ game }) => {
     await game.open();
     await game.page.keyboard.press('Shift+Q');
+    // a minute and a half of fighting, however busy the machine is
+    test.setTimeout(120_000);
     const shown = await game.page.evaluate(async () => {
-      for (let i = 0; i < 400; i++) {
-        await window.__game!.advance(0.5);
-        if (window.__game!.title) return window.__game!.title;
-      }
-      return null;
+      const show = window.__game!.show!;
+      for (let i = 0; i < 200 * 120 && !(show.bossSeconds >= 0); i++) show.step();
+      await window.__game!.advance(0.5);
+      return window.__game!.title;
     });
     expect(shown).toBe('THE DOORMAN');
     await game.advance(2);
@@ -272,4 +273,23 @@ test('starts at the wall of a level, with an arrow to the right', async ({ game 
   // nobody in the way
   await game.page.evaluate(() => { for (const { figure } of window.__game!.sim.crew) figure.health = 0; });
   expect((await game.hold(['ArrowLeft'], 2)).x).toBeGreaterThan(-2.5);
+});
+
+test('the map grows with what has been in the picture, and M makes it large', async ({ game }) => {
+  await game.open('?manual');
+  await game.advance(0.2);
+  const map = () => game.page.evaluate(() => { const { lines, large } = window.__game!.map!; return { large, right: Math.max(...lines.flatMap(({ from, to }) => [from.x, to.x])) }; });
+  const start = await map();
+  expect(start.large).toBe(false);
+  await game.page.keyboard.press('Shift');
+  await game.hold(['ArrowRight'], 1.5);
+  expect((await map()).right).toBeGreaterThan(start.right + 1);
+  await game.page.keyboard.press('m');
+  await game.advance(0.1);
+  expect((await map()).large).toBe(true);
+});
+
+test('the arena has no map', async ({ game }) => {
+  await game.open('?arena&manual');
+  expect(await game.page.evaluate(() => window.__game!.map)).toBeNull();
 });
