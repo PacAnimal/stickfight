@@ -65,6 +65,7 @@ describe('sounds', () => {
     ]),
     ...[true, false].map(kicked => ({ ...at, kind: 'door' as const, open: true, kicked })), { ...at, kind: 'door', open: false, kicked: false }, { ...at, kind: 'pickup', item: 'sword' }, { ...at, kind: 'smash', direction: 1, size: 0.5, angle: 0 }, { ...at, kind: 'shatter', direction: 1, middle: { x: 0, y: 0 } }, { ...at, kind: 'smoke', drift: { x: 1, y: 0 }, blown: true },
     ...[...Object.keys(DECOR) as DecorKind[], 'pane' as const, 'lamp' as const].map(what => ({ ...at, kind: 'wreck' as const, what, direction: 1, width: 0.5, height: 0.5, serial: 3 })),
+    ...(['paper', 'sparks', 'steam'] as const).map(what => ({ ...at, kind: 'shed' as const, what, direction: 1, width: 1, height: 2, serial: 3 })),
     ...[{ torn: true as const }, { torn: true as const, blasted: true as const }].map(how => ({ ...at, kind: 'door' as const, open: true, kicked: true, ...how })), { ...at, kind: 'whipcrack' },
     ...(Object.keys(ITEMS) as ItemKind[]).map(item => ({ ...at, kind: 'thud' as const, material: 'steel' as const, item })), ...[1, 6].map(strength => ({ ...at, strength, kind: 'thud' as const, material: 'flesh' as const })),
     ...(Object.keys(GORE) as Gore[]).map(what => ({ ...at, kind: 'gore' as const, what })), { ...at, kind: 'sever', bone: 'nearThigh', torn: true },

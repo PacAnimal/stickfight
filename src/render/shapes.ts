@@ -7,7 +7,7 @@ import { ARROW } from '../sim/signpost.ts';
 import { cigaretteLength, type Stickman } from '../sim/stickman.ts';
 import type { Level, Platform } from '../sim/level.ts';
 import { CASING, type Prop, type Simulation } from '../sim/simulation.ts';
-import { debris } from './world.ts';
+import { debris } from './furniture.ts';
 
 export interface Capsule { from: Point; to: Point; radius: number }
 

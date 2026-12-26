@@ -6,7 +6,7 @@ export interface Paint { points: Point[]; fill?: number; line?: number; width?: 
 export const BLACK = 0x000000, WHITE = 0xffffff, GREY = 0x999999, PALE = 0xdddddd, WATER = 0xbfe3f2, LEAF = 0x3f8f4f, GLOW = 0xfff2b0;
 
 export type Corner = readonly [x: number, y: number];
-// draws around a point, leaning over with whatever it draws
+// no line, no outline. draws around a point, leaning over with whatever it draws
 export class Brush {
   readonly paints: Paint[] = [];
   private readonly at: Point;
@@ -17,16 +17,16 @@ export class Brush {
     this.angle = angle;
   }
 
-  shape(corners: readonly Corner[], fill: number, line: number | undefined = BLACK, width = 1.5): this {
-    this.paints.push({ points: corners.map(corner => this.place(corner)), fill, ...(line !== undefined && { line, width }) });
+  shape(corners: readonly Corner[], fill: number, line: number | null = BLACK, width = 1.5): this {
+    this.paints.push({ points: corners.map(corner => this.place(corner)), fill, ...(line !== null && { line, width }) });
     return this;
   }
 
-  box(left: number, low: number, right: number, high: number, fill: number, line: number | undefined = BLACK, width = 1.5): this {
+  box(left: number, low: number, right: number, high: number, fill: number, line: number | null = BLACK, width = 1.5): this {
     return this.shape([[left, low], [right, low], [right, high], [left, high]], fill, line, width);
   }
 
-  round(x: number, y: number, radius: number, fill: number, line: number | undefined = BLACK, tall = radius): this {
+  round(x: number, y: number, radius: number, fill: number, line: number | null = BLACK, tall = radius): this {
     return this.shape(Array.from({ length: 16 }, (_, i) => [x + Math.cos(i * Math.PI / 8) * radius, y + Math.sin(i * Math.PI / 8) * tall] as const), fill, line);
   }
 

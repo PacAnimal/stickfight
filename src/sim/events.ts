@@ -2,7 +2,7 @@ import type { Body } from 'planck';
 import type { AttackKind, Spot } from './attacks.ts';
 import type { ItemKind } from './items.ts';
 import type { Point } from './ragdoll.ts';
-import type { DecorKind } from './scenery.ts';
+import type { DecorKind, Shed } from './scenery.ts';
 import type { BoneName } from './skeleton.ts';
 
 export type Gore = 'pierce' | 'withdraw' | 'heartbeat' | 'crush' | 'bonk' | 'squash' | 'pop' | 'slap' | 'snap' | 'clank' | 'inflate' | 'flick';
@@ -36,6 +36,8 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'smash'; direction: number; size: number; angle: number; printer?: true }
   // something that stood there for show, or a window, from its middle
   | { kind: 'wreck'; what: DecorKind | 'pane' | 'lamp'; direction: number; width: number; height: number; serial: number }
+  // what comes out of it as it is hit, from its middle, whether it breaks or not
+  | { kind: 'shed'; what: Shed; direction: number; width: number; height: number; serial: number }
   // a lamp comes on, and a printer gets to work
   | { kind: 'lampOn' | 'print' }
   // somebody shaken like a carpet, as the wave gets to his feet

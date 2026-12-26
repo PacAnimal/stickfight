@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { shards, SHATTER_SECONDS } from '../../src/render/shapes.ts';
 import { Level, LEVEL_START, type Ground, type Stretch } from '../../src/sim/level.ts';
+import { ROOMS, type Theme } from '../../src/sim/rooms.ts';
+import { DECOR } from '../../src/sim/scenery.ts';
 import { Simulation, STEP } from '../../src/sim/simulation.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { eventsOf } from './helpers.ts';
@@ -73,6 +75,45 @@ describe('a level', () => {
     for (const { x, y } of [...posts, ...things.filter(thing => thing.kind !== 'crate')]) {
       expect(cargo.filter(crate => Math.abs(crate.x - x) < crate.size / 2 + 0.2 && y >= crate.y - 0.01 && y < crate.y + crate.size - 0.01)).toEqual([]);
     }
+  });
+
+  describe('and its rooms', () => {
+    const levels = SEEDS.map(grown), rooms = (from: number, to: number) => levels.flatMap(({ interiors, fittings }) => interiors.filter(room => room.from > from && room.to < to).map(room => ({
+      ...room, things: fittings.filter(({ kind, x, y }) => kind !== 'lamp' && y === room.y && x > room.from && x < room.to),
+    })));
+    const early = rooms(0, 28), late = rooms(180, 390);
+
+    it('start out simple, with white walls, one floor and the light on', () => {
+      expect(early.length).toBeGreaterThan(3);
+      for (const { theme, dark } of early) expect({ theme, dark }).toEqual({ theme: 'bare', dark: false });
+    });
+
+    it('get fuller, darker and more different', () => {
+      const clutter = (some: typeof late): number => some.reduce((sum, { things }) => sum + things.length, 0) / some.reduce((sum, { from, to }) => sum + to - from, 0);
+      expect(clutter(late)).toBeGreaterThan(1.4 * clutter(rooms(0, 50)));
+      expect(late.filter(({ dark }) => dark).length / late.length).toBeGreaterThan(0.25);
+      expect(new Set(late.map(({ theme }) => theme))).toEqual(new Set((Object.keys(ROOMS) as Theme[]).filter(theme => theme !== 'bare')));
+    });
+
+    it('have a whole row of books in every library', () => {
+      const libraries = late.filter(({ theme, from, to }) => theme === 'library' && to - from > 6);
+      expect(libraries.filter(({ things }) => things.filter(({ kind }) => kind === 'bookcase').length >= 2).length / libraries.length).toBeGreaterThan(0.8);
+    });
+
+    it('never have two clocks', () => {
+      for (const { things } of late) expect(things.filter(({ kind }) => kind === 'clock').length).toBeLessThan(2);
+    });
+
+    it('have nothing inside anything else, in a wall or behind a ladder', () => {
+      for (const { from, to, y, things } of [...early, ...late]) {
+        const boxes = things.map(({ kind, x }) => { const { width, height, hangs = 0 } = DECOR[kind as keyof typeof DECOR]; return { left: x - width / 2, right: x + width / 2, low: hangs, high: hangs + height }; });
+        for (const [i, a] of boxes.entries()) {
+          expect(a.left > from && a.right < to).toBe(true);
+          for (const b of boxes.slice(i + 1)) expect(a.left < b.right && b.left < a.right && a.low < b.high && b.low < a.high).toBe(false);
+          for (const { ladders } of levels) for (const { x, from: foot } of ladders) if (foot === y && x > from && x < to && levels.some(level => level.ladders === ladders && level.interiors.some(room => room.from === from))) expect(a.left < x + 0.24 && a.right > x - 0.24).toBe(false);
+        }
+      }
+    });
   });
 
   it('gets harder on the way', () => {

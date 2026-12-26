@@ -1,6 +1,7 @@
 import type { AttackKind, Spot } from '../sim/attacks.ts';
 import type { Gore, Material, SimEvent } from '../sim/events.ts';
 import type { GunKind, ItemKind } from '../sim/items.ts';
+import type { Shed } from '../sim/scenery.ts';
 
 export const SOUNDS = [
   'stepFloor1', 'stepFloor2', 'stepWood', 'leap', 'land', 'skid', 'punchSwing', 'kickSwing', 'spinSwing',
@@ -11,6 +12,7 @@ export const SOUNDS = [
   'doorBust', 'doorHinge', 'doorBlast', 'doorCreak', 'windowBreak', 'glassRain', 'glassSmall', 'vaseBreak', 'shelfFall', 'screenBreak', 'clockBreak', 'crateBreak2',
   'batDrop', 'tankDrop', 'swordDrop', 'batHomer', 'bodySlam', 'bodyFlop', 'punchHit3', 'rugSnap',
   'heartbeat', 'heartCrush', 'limbTear', 'chestBurst', 'spineSnap', 'balloon', 'corkPop', 'wetSlap',
+  'paperBurst', 'sparks', 'steamHiss', 'bookcaseFall', 'machineBreak', 'crockery', 'cansFall',
   'lighter', 'gunSpin', 'snore', 'airGuitar', 'found',
 ] as const;
 export type SoundName = (typeof SOUNDS)[number];
@@ -76,7 +78,16 @@ const WRECKS: Record<(SimEvent & { kind: 'wreck' })['what'], Cue> = {
   shelf: layered(cue('shelfFall', 0.9, 1.5), cue('crateBreak', 0.4, 1.5, -3)), picture: layered(cue('pictureFall', 0.7, 2), after(0.08, TINKLE)), clock: cue('clockBreak', 0.8, 2),
   screen: layered(cue('screenBreak', 0.9, 1.5), cue('lampPop', 0.5, 1.5, -5)), extinguisher: cue('extinguisher', 0.8, 1), pane: layered(cue('windowBreak', 1, 1.5), after(0.15, cue('glassRain', 0.7, 1.5))),
   lamp: layered(cue('lampPop', 0.7, 2), after(0.05, TINKLE)),
+  bookcase: layered(cue('bookcaseFall', 1, 1.5), after(0.1, cue('shelfFall', 0.6, 1.5, -2))), globe: layered(cue('ball', 0.6, 1.5, 4), cue('crate', 0.5, 2, 3)),
+  desk: layered(cue('crateBreak', 0.8, 1.5, -1), after(0.08, cue('screenBreak', 0.6, 1.5))), vending: layered(cue('windowBreak', 0.8, 1.5), after(0.1, cue('cansFall', 0.9, 1.5))),
+  armchair: layered(cue('rugSnap', 0.8, 1.5, -4), cue('crateBreak2', 0.6, 1.5, -4)), rack: layered(cue('screenBreak', 0.8, 1.5, -3), cue('machineBreak', 0.5, 1, 4)),
+  console: layered(cue('screenBreak', 0.9, 1.5, 2), cue('lampPop', 0.5, 1.5, -3)), machine: cue('machineBreak', 1, 1), barrels: layered(cue('tankDrop', 0.9, 1.5, -5), after(0.12, cue('tankDrop', 0.7, 1.5, -2))),
+  bench: layered(cue('glassBreak', 0.8, 1.5, 3), after(0.06, cue('glassRain', 0.6, 1.5))), stove: layered(cue('tankBonk', 0.8, 1.5, -4), after(0.05, cue('crockery', 0.6, 1.5))),
+  fridge: layered(cue('tankDrop', 0.9, 1.5, -7), after(0.1, cue('crockery', 0.7, 1.5, 2))),
+  tallClock: layered(cue('crateBreak', 0.8, 1.5, -2), after(0.05, cue('clockBreak', 0.9, 1, -6))), statue: layered(cue('potBreak', 1, 1.5, -7), cue('land', 0.6, 1.5, -3)),
+  pipes: cue('tankBonk', 0.8, 1.5, 2), fusebox: cue('lampPop', 0.8, 1.5, -4), cupboard: layered(cue('crockery', 1, 1.5), cue('crate', 0.5, 1.5)),
 };
+const SHEDDING: Record<Shed, Cue> = { paper: cue('paperBurst', 0.7, 2), sparks: cue('sparks', 0.6, 2.5), steam: cue('steamHiss', 0.5, 1.5) };
 
 export const GORE: Record<Gore, Cue> = {
   pierce: layered(cue('chestBurst', 1, 1), cue('swordSlice', 0.6, 1.5, -7)), withdraw: cue('heartCrush', 0.6, 1.5, -3), heartbeat: cue('heartbeat', 1, 0.3), crush: cue('heartCrush', 1, 1), bonk: layered(cue('headHit', 1, 1), cue('batThud', 0.6, 1, 3)),
@@ -139,6 +150,7 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'whipcrack': return cue('rugSnap', 0.9, 1.5);
     case 'smash': return event.printer ? cue('printerBreak', 1, 1) : SPLINTERS;
     case 'wreck': return WRECKS[event.what];
+    case 'shed': return SHEDDING[event.what];
     case 'lampOn': return cue('lampOn', 0.6, 1);
     case 'print': return cue('printer', 0.35, 0.5);
     case 'shatter': return layered(cue('glassBreak', 0.9, 1.5), after(0.1, cue('glassRain', 0.6, 1.5)));

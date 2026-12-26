@@ -1,18 +1,38 @@
 import type { Point } from './ragdoll.ts';
 
 // What stands about or hangs on a wall, behind everybody. Nobody can bump into it, but blows and bullets that come near it break it.
-export type DecorKind = 'stand' | 'plant' | 'cooler' | 'picture' | 'clock' | 'aquarium' | 'extinguisher' | 'shelf' | 'screen';
-interface DecorSpec { width: number; height: number; strength: number; hangs?: number }
+export type DecorKind = 'stand' | 'plant' | 'cooler' | 'picture' | 'clock' | 'aquarium' | 'extinguisher' | 'shelf' | 'screen'
+  | 'bookcase' | 'globe' | 'desk' | 'vending' | 'armchair' | 'rack' | 'console' | 'machine' | 'barrels' | 'bench' | 'stove' | 'fridge' | 'tallClock' | 'statue' | 'pipes' | 'fusebox' | 'cupboard';
+// what comes out of it every time it is hit
+export type Shed = 'paper' | 'sparks' | 'steam';
+interface DecorSpec { width: number; height: number; strength: number; hangs?: number; sheds?: Shed }
 // hangs is how high up the wall its lower edge is. strength is how much it takes, where a light blow is 1 and a heavy one 2
 export const DECOR: Record<DecorKind, DecorSpec> = {
   stand: { width: 0.44, height: 1.34, strength: 1 },
   plant: { width: 0.6, height: 1.25, strength: 2 },
   cooler: { width: 0.38, height: 1.3, strength: 2 },
   aquarium: { width: 0.95, height: 1.22, strength: 2 },
-  shelf: { width: 0.9, height: 1.75, strength: 3 },
+  shelf: { width: 0.9, height: 1.75, strength: 3, sheds: 'paper' },
+  bookcase: { width: 1.16, height: 2.2, strength: 5, sheds: 'paper' },
+  globe: { width: 0.56, height: 1.13, strength: 1 },
+  desk: { width: 1.2, height: 1.14, strength: 3, sheds: 'paper' },
+  vending: { width: 0.8, height: 1.85, strength: 4 },
+  armchair: { width: 0.9, height: 0.95, strength: 3 },
+  rack: { width: 0.7, height: 2.1, strength: 4, sheds: 'sparks' },
+  console: { width: 0.8, height: 1.2, strength: 2, sheds: 'sparks' },
+  machine: { width: 1.3, height: 1.6, strength: 5, sheds: 'sparks' },
+  barrels: { width: 0.9, height: 1.42, strength: 3 },
+  bench: { width: 1.2, height: 1.24, strength: 2 },
+  stove: { width: 0.7, height: 1.16, strength: 3 },
+  fridge: { width: 0.7, height: 1.82, strength: 4 },
+  tallClock: { width: 0.48, height: 2, strength: 3 },
+  statue: { width: 0.5, height: 1.58, strength: 2 },
   picture: { width: 0.72, height: 0.56, strength: 2, hangs: 1.25 },
   clock: { width: 0.42, height: 0.42, strength: 1, hangs: 1.75 },
-  screen: { width: 0.95, height: 0.56, strength: 2, hangs: 1.35 },
+  screen: { width: 0.95, height: 0.56, strength: 2, hangs: 1.35, sheds: 'sparks' },
+  pipes: { width: 1.2, height: 0.53, strength: 2, hangs: 1.9, sheds: 'steam' },
+  fusebox: { width: 0.5, height: 0.65, strength: 2, hangs: 1.2, sheds: 'sparks' },
+  cupboard: { width: 0.9, height: 0.6, strength: 2, hangs: 1.5 },
   extinguisher: { width: 0.3, height: 0.72, strength: 1, hangs: 0.8 },
 };
 
@@ -36,6 +56,7 @@ export class Decor {
   // which way it was hit the last time, and how long ago
   direction: 1 | -1 = 1;
   sinceHit = Infinity;
+  hits = 0;
   private strength: number;
   private readonly felt = new WeakSet<object>();
 
@@ -74,6 +95,7 @@ export class Decor {
     this.strength -= power;
     this.direction = direction < 0 ? -1 : 1;
     this.sinceHit = 0;
+    this.hits++;
     return this.broken = this.strength <= 0;
   }
 }

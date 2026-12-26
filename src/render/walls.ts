@@ -1,0 +1,135 @@
+import { Brush, type Corner, type Paint, WHITE } from './brush.ts';
+import type { Interior } from '../sim/level.ts';
+import type { Theme } from '../sim/rooms.ts';
+
+// What is behind it all: the walls of the rooms, and what can be seen far away outdoors. Pale, so that he stands out.
+
+interface Wall { brush: Brush; from: number; to: number; high: number; style: number }
+
+const every = (from: number, to: number, apart: number, draw: (x: number, i: number) => void): void => {
+  for (let i = 1, x = from + apart; x < to - 0.02; x = from + ++i * apart) draw(x, i);
+};
+const between = (at: number, from: number, to: number): number => Math.max(from, Math.min(to, at));
+const grid = ({ brush, from, to }: Wall, low: number, top: number, wide: number, tall: number, colour: number): void => {
+  every(from, to, wide, x => brush.line([[x, low], [x, top]], colour, 1));
+  every(low, top, tall, y => brush.line([[from, y], [to, y]], colour, 1));
+};
+
+const PAPERS = [0xf7efdc, 0xe9f0f4, 0xf1e9f3, 0xe8f0e2, 0xf6e8e2];
+const INKS = [0xeadcb8, 0xd3e0e8, 0xe0d0e4, 0xd2e0c6, 0xebd0c6];
+
+// stripes, diamonds, sprigs or panels
+const PATTERNS: ((wall: Wall, ink: number) => void)[] = [
+  ({ brush, from, to, high }, ink) => every(from, to, 0.5, x => brush.box(x - 0.09, 0, Math.min(to, x + 0.09), high, ink, null)),
+  ({ brush, from, to, high }, ink) => every(from, to, 0.55, (x, i) => {
+    for (let y = i % 2 ? 0.35 : 0.72; y < high - 0.1; y += 0.74) brush.shape([[x - 0.1, y], [x, y - 0.17], [between(x + 0.1, from, to), y], [x, y + 0.17]], ink, null);
+  }),
+  ({ brush, from, to, high }, ink) => every(from, to, 0.48, (x, i) => {
+    for (let y = i % 2 ? 0.4 : 0.75; y < high - 0.15; y += 0.7) brush.line([[x, y - 0.1], [x, y + 0.08]], ink, 2).line([[x - 0.07, y + 0.05], [x, y - 0.02], [x + 0.07, y + 0.05]], ink, 2);
+  }),
+  ({ brush, from, to, high }, ink) => {
+    brush.box(from, 0, to, 1.05, ink, null);
+    every(from, to, 0.7, x => brush.line([[x, 0.1], [x, 1]], WHITE, 2));
+    brush.box(from, 1.05, to, 1.12, WHITE, null).box(from, high - 0.12, to, high, WHITE, null);
+  },
+];
+
+const papered = (wall: Wall): void => {
+  const { brush, from, to, high, style } = wall;
+  brush.box(from, 0, to, high, PAPERS[style % PAPERS.length]!, null);
+  PATTERNS[style % PATTERNS.length]!(wall, INKS[style % INKS.length]!);
+  brush.box(from, 0, to, 0.1, 0xd8d2c6, null);
+};
+
+const WALLS: Record<Theme, (wall: Wall) => void> = {
+  bare: ({ brush, from, to, high }) => void brush.box(from, 0, to, high, WHITE, null).box(from, 0, to, 0.1, 0xe4e4e4, null),
+  office: papered,
+  lounge: papered,
+  // tiles as high as the cupboards
+  kitchen: wall => {
+    const { brush, from, to, high, style } = wall;
+    brush.box(from, 0, to, high, 0xfbf6e6, null).box(from, 0, to, 1.5, WHITE, null);
+    grid(wall, 0, 1.5, 0.25, 0.25, 0xd9e2e4);
+    brush.box(from, 1.42, to, 1.52, [0x9cc3cf, 0xd9a58c, 0xa9c79a][style % 3]!, null);
+  },
+  // wooden panels, and a gallery nobody can reach
+  library: ({ brush, from, to, high }) => {
+    brush.box(from, 0, to, high, 0xf0e2c8, null).box(from, 0, to, 0.16, 0xc9ad80, null).box(from, high - 0.2, to, high, 0xd9c199, null);
+    every(from, to, 0.9, x => brush.box(x - 0.05, 0.16, Math.min(to, x + 0.05), high - 0.2, 0xe2cda5, null).line([[x - 0.05, 0.16], [x - 0.05, high - 0.2]], 0xc9ad80, 1));
+  },
+  // steel, a tray of cables under the ceiling, and a floor that is all vents
+  servers: ({ brush, from, to, high, style }) => {
+    brush.box(from, 0, to, high, 0xe6ecf0, null);
+    every(from, to, 1.2, x => brush.line([[x, 0], [x, high]], 0xc8d2d9, 1.5));
+    for (const [i, colour] of [0x7fa8c9, 0xd8a24a, 0x86b58a].entries()) brush.line(Array.from({ length: 13 }, (_, n) => [from + (to - from) * n / 12, high - 0.3 - i * 0.05 - (n % 2 ? 0.05 + (n * 7 + style + i) % 4 * 0.015 : 0)] as const), colour, 2.5);
+    brush.box(from, high - 0.26, to, high - 0.2, 0xb5c0c8, null).box(from, 0, to, 0.12, 0xc3ced6, null);
+    every(from, to, 0.16, x => brush.line([[x, 0.03], [x, 0.09]], 0x8d9aa4, 1.5));
+  },
+  // bricks here and there, girders, and yellow and black where somebody might trip
+  factory: ({ brush, from, to, high, style }) => {
+    brush.box(from, 0, to, high, 0xece7e0, null);
+    for (let i = 0; i < (to - from) * 3; i++) {
+      const x = between(from + (i * 0.618 + style * 0.13) % 1 * (to - from), from, to - 0.24), y = 0.2 + (i * 5 + style) % 17 * 0.15;
+      brush.box(x, y, x + 0.24, y + 0.1, 0xe0cfc2, 0xd2bdae, 1);
+    }
+    brush.box(from, high - 0.3, to, high - 0.24, 0xb9bec2, null).box(from, high - 0.08, to, high, 0xb9bec2, null);
+    every(from, to, 0.4, (x, i) => brush.line([[x - 0.4, i % 2 ? high - 0.24 : high - 0.08], [x, i % 2 ? high - 0.08 : high - 0.24]], 0xb9bec2, 2.5));
+    brush.box(from, 0, to, 0.12, 0xf0cf50, null);
+    every(from, to, 0.24, x => brush.shape([[x - 0.12, 0], [x - 0.02, 0], [Math.min(to, x + 0.08), 0.12], [x - 0.02, 0.12]], 0x555555, null));
+  },
+  laboratory: wall => {
+    const { brush, from, to, high } = wall;
+    brush.box(from, 0, to, high, 0xf4faf9, null);
+    grid(wall, 0, high, 0.6, 0.5, 0xdbe9e7);
+    brush.box(from, 1, to, 1.12, 0x9fd3cb, null).box(from, 0, to, 0.08, 0xc4d8d5, null);
+  },
+};
+
+export function interiorShape({ from, to, y, top, style, theme }: Interior): Paint[] {
+  const brush = new Brush({ x: 0, y });
+  WALLS[theme]({ brush, from, to, high: top - y, style });
+  return brush.paints;
+}
+
+// how far it is between two kinds of view, and how much slower than him they go by
+const VISTA = { apart: 70, drift: 0.65, begins: 40, wide: 2.6 };
+const FAINT = 0xeef1f3, FAINTER = 0xf6f8f9;
+const noise = (i: number, salt: number): number => Math.abs(Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453) % 1;
+
+const VISTAS: ((brush: Brush, x: number, i: number, low: number) => void)[] = [
+  // hills
+  (brush, x, i, low) => {
+    const high = 2.5 + noise(i, 1) * 3, crest = Array.from({ length: 9 }, (_, n): Corner => [x + (n - 4) * 0.9, high * Math.cos((n - 4) * Math.PI / 9) ** 2]);
+    brush.shape([[x - 3.6, low], ...crest, [x + 3.6, low]], i % 2 ? FAINT : FAINTER, null);
+  },
+  // a town, with some of its windows lit
+  (brush, x, i, low) => {
+    const high = 3 + noise(i, 2) * 5, half = 0.8 + noise(i, 3) * 0.5;
+    brush.box(x - half, low, x + half, high, i % 2 ? FAINT : FAINTER, null);
+    for (let y = high - 0.6; y > 0.5; y -= 0.75) for (const across of [-0.45, 0.1]) if (noise(i * 7 + Math.round(y * 4), across) > 0.45) brush.box(x + across, y, x + across + 0.3, y + 0.35, 0xe0e7eb, null);
+  },
+  // chimneys and saw-toothed roofs
+  (brush, x, i, low) => {
+    if (i % 3 === 0) brush.shape([[x - 0.35, low], [x + 0.35, low], [x + 0.22, 6 + noise(i, 4) * 2.5], [x - 0.22, 6 + noise(i, 4) * 2.5]], FAINT, null);
+    const high = 2.2 + noise(i, 5);
+    brush.shape([[x - 1.3, low], [x + 1.3, low], [x + 1.3, high], [x + 0.45, high + 0.8], [x + 0.45, high], [x - 0.42, high + 0.8], [x - 0.42, high], [x - 1.3, high + 0.8]], FAINTER, null);
+  },
+  // firs
+  (brush, x, i, low) => {
+    for (const [off, salt] of [[-0.7, 6], [0.6, 7]] as const) {
+      const high = 2.4 + noise(i, salt) * 2.6, at = x + off;
+      brush.box(at - 0.08, low, at + 0.08, 0.6, FAINT, null);
+      for (const share of [0, 0.28, 0.54]) brush.shape([[at - 0.85 * (1 - share), 0.4 + high * share], [at + 0.85 * (1 - share), 0.4 + high * share], [at, 0.4 + high * Math.min(1, share + 0.5)]], salt === 6 ? FAINT : FAINTER, null);
+    }
+  },
+];
+
+// what he sees between here and there, standing on a floor that high. nothing at first
+export function vista(from: number, to: number, floor: number, low: number): Paint[] {
+  const middle = (from + to) / 2, shift = middle * VISTA.drift, brush = new Brush({ x: shift, y: floor * VISTA.drift });
+  for (let i = Math.floor((from - shift) / VISTA.wide) - 2; i <= (to - shift) / VISTA.wide + 2; i++) {
+    const x = i * VISTA.wide, there = x / (1 - VISTA.drift);
+    if (there > VISTA.begins) VISTAS[Math.floor(there / VISTA.apart) % VISTAS.length]!(brush, x, i, low - floor * VISTA.drift);
+  }
+  return brush.paints;
+}

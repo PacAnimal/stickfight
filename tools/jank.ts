@@ -129,16 +129,18 @@ export class JankWatch {
   }
 
   private blows(sim: Simulation, hero: Stickman): void {
-    const { attack, ragdoll } = hero, duel = attack?.duel ?? this.duel, { events } = sim;
+    const { attack } = hero, duel = attack?.duel ?? this.duel, { events } = sim;
     if (attack?.duel && attack.duel !== this.duel) this.parted = false;
     this.duel = attack?.duel ?? null;
     // some only come apart a moment after the cut
     if (duel) this.parted ||= this.meets(hero.holding, duel.foe.ragdoll.waist());
-    const limbs = (['nearForearm', 'farForearm', 'nearFoot', 'farFoot', 'nearShin', 'farShin', 'head'] as const).flatMap(bone => [ragdoll.end(bone, 'start'), ragdoll.end(bone, 'end')]);
+    const reach = (figure: Stickman, at: Point): number => Math.min(...(['nearForearm', 'farForearm', 'nearFoot', 'farFoot', 'nearShin', 'farShin', 'head'] as const).flatMap(bone => [figure.ragdoll.end(bone, 'start'), figure.ragdoll.end(bone, 'end')]).map(limb => distance(limb, at)));
+    // somebody else may be kicking a crate at the same time
+    const others = sim.crew.map(({ figure }) => figure).filter(figure => figure.attack?.phase === 'strike');
     for (const event of events) {
       if (event.kind === 'hit' && duel && event.weapon === null && hero.action !== 'hurt') {
-        const near = Math.min(...limbs.map(limb => distance(limb, event)));
-        if (near > REACH) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
+        const near = reach(hero, event);
+        if (near > REACH && !others.some(other => other.attack!.kind === event.attack && reach(other, event) < REACH)) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
       }
       if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel && !duel.plan.gory) {
         const met = event.bone === 'torso' ? this.parted || this.meets(hero.holding, event) : this.meets(hero.holding, this.before.get(duel.foe)?.neck);

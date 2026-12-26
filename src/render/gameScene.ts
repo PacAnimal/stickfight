@@ -8,7 +8,10 @@ import { MAX_HEALTH, NO_INPUT, type Control } from '../sim/stickman.ts';
 import type { Point } from '../sim/ragdoll.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
 import { cueFor, layersOf, SOUNDS } from './sounds.ts';
-import { canisterArt, DARK, doorArt, darkness, decorShape, interiorShape, inTheDark, ladderShape, lampShape, lightCone, paneArt, printerArt, wallShape } from './world.ts';
+import { canisterArt, decorShape } from './furniture.ts';
+import { SHEDDING_SECONDS, shedding } from './shedding.ts';
+import { interiorShape, vista } from './walls.ts';
+import { DARK, doorArt, darkness, inTheDark, ladderShape, lampShape, lightCone, paneArt, printerArt, wallShape } from './world.ts';
 import type { Paint } from './brush.ts';
 import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, fallingHat, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, itemShapes, LABEL_OFFSET, muzzleFlash, propShape, shards, SHATTER_SECONDS, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
 
@@ -330,19 +333,26 @@ export class GameScene extends Phaser.Scene {
     return Math.abs(x - camera.midPoint.x / PIXELS_PER_METRE) < camera.width / camera.zoom / PIXELS_PER_METRE / 2 + margin;
   }
 
-  private roomsInView(): Interior[] {
+  private across(): { left: number; right: number } {
     const camera = this.cameras.main, half = camera.width / camera.zoom / PIXELS_PER_METRE / 2, x = camera.midPoint.x / PIXELS_PER_METRE;
-    return this.sim.level?.interiors.filter(({ from, to }) => to > x - half && from < x + half) ?? [];
+    return { left: x - half, right: x + half };
+  }
+
+  private roomsInView(): Interior[] {
+    const { left, right } = this.across();
+    return this.sim.level?.interiors.filter(({ from, to }) => to > left && from < right) ?? [];
   }
 
   private drawRooms(): void {
+    const { left, right } = this.across();
+    if (this.sim.level) this.paint(vista(left, right, this.view.y, this.view.y - this.view.height));
     for (const room of this.roomsInView()) this.paint(interiorShape(room));
   }
 
   // what is behind everybody, and the walls between the rooms
   private drawFurniture(): void {
     const { decor, lamps, level } = this.sim;
-    for (const thing of decor) if (this.inView(thing.x)) this.paint(decorShape(thing));
+    for (const thing of decor) if (this.inView(thing.x)) this.paint(decorShape(thing, this.sim.time));
     for (const canister of this.sim.canisters) this.paint(canisterArt(canister));
     for (const ladder of level?.ladders ?? []) if (this.inView(ladder.x)) this.paint(ladderShape(ladder));
     for (const lamp of lamps) {
@@ -431,7 +441,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawEffects(): void {
-    this.effects = this.effects.filter(({ event, born }) => this.sim.time - born < (['shatter', 'smash', 'wreck', 'hat', 'door'].includes(event.kind) ? SHATTER_SECONDS : event.kind === 'smoke' ? SMOKE_SECONDS : event.kind === 'foam' ? FOAM_SECONDS : BLOOD_SECONDS));
+    this.effects = this.effects.filter(({ event, born }) => this.sim.time - born < (['shatter', 'smash', 'wreck', 'hat', 'door'].includes(event.kind) ? SHATTER_SECONDS : event.kind === 'smoke' ? SMOKE_SECONDS : event.kind === 'foam' ? FOAM_SECONDS : event.kind === 'shed' ? SHEDDING_SECONDS[event.what] : BLOOD_SECONDS));
     for (const { event, born, floor } of this.effects) {
       const time = this.sim.time - born, age = time / EFFECT_SECONDS;
       for (const speck of bloodSpecks(event, time, floor)) this.capsule(speck, 0xd00000);
@@ -439,6 +449,7 @@ export class GameScene extends Phaser.Scene {
       for (const { shape, colour } of fallingHat(event, time, floor)) this.capsule(shape, colour);
       for (const { puff, opacity } of smokeWisps(event, time)) this.capsule(puff, 0x999999, opacity);
       for (const { puff, opacity } of foamPuffs(event, time)) this.capsule(puff, 0xdfe6ea, opacity);
+      this.paint(shedding(event, time, floor));
       for (const { outline, opacity, colour } of shards(event, time, floor)) {
         this.pen.fillStyle(colour, opacity).lineStyle(1.5, colour === 0 ? 0xffffff : 0x000000, opacity);
         this.fill(outline);

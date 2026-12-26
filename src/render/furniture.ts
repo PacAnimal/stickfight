@@ -1,0 +1,313 @@
+import { BLACK, Brush, GLOW, GREY, LEAF, PALE, WATER, WHITE, type Paint } from './brush.ts';
+import { PICTURES } from './pictures.ts';
+import { CANISTER, type Canister } from '../sim/canister.ts';
+import type { SimEvent } from '../sim/events.ts';
+import { DECOR, type Decor, type DecorKind } from '../sim/scenery.ts';
+
+// What stands about, whole and broken, and the pieces that fly.
+
+// how it still shakes from the last blow
+const WOBBLE = { most: 0.13, speed: 17, fading: 3.5 };
+const wobble = ({ sinceHit, direction }: Decor): number => sinceHit > 2 ? 0 : -direction * WOBBLE.most * Math.exp(-WOBBLE.fading * sinceHit) * Math.cos(WOBBLE.speed * sinceHit);
+
+const FRAMES = [0x8a6a3a, 0x3a3a3a, 0xb8923f, 0x5d4030, 0xd9d4c8];
+// rows of them side by side, the more gaps the more often they have been hit
+const BOOKS = [0x9b4a4a, 0x4a6a9b, 0x5a8a5a, 0xc9a24a, 0x555555, 0x7a5a8a];
+function books(brush: Brush, left: number, right: number, low: number, seed: number, gone = 0): void {
+  for (let x = left, i = 0; x < right - 0.1; i++) {
+    const wide = 0.05 + (seed + i * 5) % 3 * 0.02, tall = 0.28 + (seed * 3 + i * 7) % 5 * 0.035;
+    if ((i * 7 + seed) % 5 >= gone) brush.box(x, low, x + wide, low + tall, BOOKS[(seed + i) % BOOKS.length]!, BLACK, 1);
+    x += wide;
+  }
+}
+
+// little lights that go on and off, each at its own pace
+const blinks = (i: number, time: number): boolean => Math.sin(time * (3 + i * 7 % 5) + i * 2.4) > -0.2;
+const LIGHTS = [0x40c060, 0xe0b840, 0x40c060, 0x4aa0e0, 0xd05040];
+const lights = (brush: Brush, x: number, y: number, count: number, seed: number, time: number, apart = 0.06): void => {
+  for (let i = 0; i < count; i++) brush.box(x + i * apart, y, x + i * apart + 0.03, y + 0.03, blinks(i + seed, time) ? LIGHTS[(i + seed) % LIGHTS.length]! : 0x444a50, null);
+};
+const dial = (brush: Brush, x: number, y: number, radius: number, time: number, seed: number): void => {
+  const angle = Math.sin(time * 1.7 + seed) * 0.5 + 0.4;
+  brush.round(x, y, radius, WHITE).line([[x, y], [x + Math.sin(angle) * radius * 0.75, y + Math.cos(angle) * radius * 0.75]], 0xd04030, 2);
+};
+const cog = (brush: Brush, x: number, y: number, radius: number, turned: number): void => {
+  brush.shape(Array.from({ length: 32 }, (_, i) => {
+    const angle = turned + i * Math.PI / 16, far = radius * (i % 4 < 2 ? 1 : 0.78);
+    return [x + Math.cos(angle) * far, y + Math.sin(angle) * far] as const;
+  }), 0xa9b0b5).round(x, y, radius * 0.3, WHITE);
+};
+const barrel = (brush: Brush, x: number, y: number, colour: number): void => {
+  brush.box(x - 0.21, y, x + 0.21, y + 0.7, colour);
+  for (const up of [0.03, 0.24, 0.45, 0.66]) brush.line([[x - 0.22, y + up], [x + 0.22, y + up]], BLACK, 2.5);
+};
+const flask = (brush: Brush, x: number, y: number, colour: number): void => void brush.shape([[x - 0.09, y], [x + 0.09, y], [x + 0.03, y + 0.15], [x + 0.03, y + 0.24], [x - 0.03, y + 0.24], [x - 0.03, y + 0.15]], WHITE, BLACK, 1.2).shape([[x - 0.08, y + 0.01], [x + 0.08, y + 0.01], [x + 0.05, y + 0.1], [x - 0.05, y + 0.1]], colour, null);
+const OAK = 0x9c7448, BIRCH = 0xe3cfae, STEEL = 0xc3ccd2, MARBLE = 0xe9e7e1;
+
+// hits is how often it has been hit, for what can lose something and still stand
+const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time: number) => void> = {
+  stand: (brush, serial) => {
+    brush.box(-0.2, 0, 0.2, 0.85, WHITE).box(-0.22, 0.85, 0.22, 0.92, WHITE);
+    const colour = [0x7c9fc4, 0xc98a5a, 0x9a7fb8][serial % 3]!;
+    brush.shape([[-0.06, 0.92], [0.06, 0.92], [0.13, 1.1], [0.05, 1.24], [0.08, 1.34], [-0.08, 1.34], [-0.05, 1.24], [-0.13, 1.1]], colour);
+  },
+  plant: (brush, serial) => {
+    for (let i = 0; i < 7; i++) {
+      const lean = (i - 3) * 0.32 + (serial * (i + 3) % 5 - 2) * 0.03, long = 0.62 + (serial + i * 3) % 4 * 0.07, x = Math.sin(lean) * long * 0.62, y = 0.36 + Math.cos(lean) * long;
+      brush.shape([[-0.02, 0.36], [x * 0.5 - 0.05, 0.36 + (y - 0.36) * 0.62], [x, y], [x * 0.5 + 0.05, 0.36 + (y - 0.36) * 0.55], [0.02, 0.36]], LEAF, BLACK, 1);
+    }
+    brush.shape([[-0.15, 0], [0.15, 0], [0.21, 0.38], [-0.21, 0.38]], 0xc4714a);
+  },
+  cooler: brush => {
+    brush.box(-0.17, 0, 0.17, 0.85, WHITE).box(-0.1, 0.5, 0.1, 0.72, PALE);
+    brush.shape([[-0.07, 0.85], [0.07, 0.85], [0.17, 0.95], [0.17, 1.27], [0.13, 1.3], [-0.13, 1.3], [-0.17, 1.27], [-0.17, 0.95]], WATER);
+  },
+  aquarium: (brush, serial) => {
+    brush.box(-0.46, 0, 0.46, 0.6, WHITE).box(-0.45, 0.6, 0.45, 1.22, WHITE).box(-0.45, 0.6, 0.45, 1.12, WATER);
+    for (const [i, colour] of [0xe58a2f, 0xd9534f].entries()) {
+      const x = -0.2 + i * 0.36, y = 0.76 + (serial + i) % 3 * 0.09;
+      brush.shape([[x - 0.07, y], [x, y + 0.04], [x + 0.06, y], [x + 0.11, y + 0.04], [x + 0.11, y - 0.04], [x + 0.06, y], [x, y - 0.04]], colour, BLACK, 1);
+    }
+  },
+  shelf: (brush, serial, hits) => {
+    brush.box(-0.45, 0, 0.45, 1.75, 0xe3cfae);
+    for (const [row, low] of [0.08, 0.63, 1.18].entries()) {
+      brush.box(-0.41, low, 0.41, low + 0.49, WHITE, BLACK, 1);
+      books(brush, -0.39, 0.34 + (serial + row) % 3 * 0.05, low, serial + row * 2, hits);
+    }
+  },
+  picture: (brush, serial) => {
+    brush.box(-0.36, 0, 0.36, 0.56, FRAMES[serial % FRAMES.length]!);
+    PICTURES[serial % PICTURES.length]!(brush);
+    brush.line([[-0.31, 0.05], [0.31, 0.05], [0.31, 0.51], [-0.31, 0.51], [-0.31, 0.05]], BLACK, 1);
+  },
+  clock: (brush, serial) => {
+    const hour = serial % 12 * Math.PI / 6, minute = serial % 60 * Math.PI / 30;
+    brush.round(0, 0.21, 0.21, WHITE).line([[0, 0.21], [Math.sin(hour) * 0.1, 0.21 + Math.cos(hour) * 0.1]], BLACK, 3).line([[0, 0.21], [Math.sin(minute) * 0.16, 0.21 + Math.cos(minute) * 0.16]]);
+  },
+  screen: (brush, serial) => {
+    brush.box(-0.47, 0, 0.47, 0.56, 0x222222).box(-0.43, 0.04, 0.43, 0.52, 0x35506b, null);
+    brush.line(Array.from({ length: 7 }, (_, i) => [-0.36 + i * 0.12, 0.14 + (serial * (i + 2) % 7) * 0.045] as const), 0x9fe0a8, 2);
+  },
+  extinguisher: brush => {
+    brush.box(-0.13, 0, 0.13, 0.54, 0xd02020).box(-0.055, 0.54, 0.055, 0.66, 0x333333).line([[0.055, 0.62], [0.19, 0.52], [0.175, 0.23]], BLACK, 3.5).line([[-0.05, 0.69], [0.09, 0.71]], BLACK, 3.5).box(-0.075, 0.2, 0.075, 0.37, WHITE, null);
+  },
+  bookcase: (brush, serial, hits) => {
+    brush.box(-0.55, 0, 0.55, 2.12, OAK).box(-0.58, 2.12, 0.58, 2.2, OAK);
+    for (let row = 0; row < 4; row++) {
+      const low = 0.1 + row * 0.5;
+      brush.box(-0.5, low, 0.5, low + 0.45, 0x5e4630, BLACK, 1);
+      books(brush, -0.49, 0.5, low, serial + row * 4, hits);
+    }
+  },
+  globe: (brush, serial) => {
+    brush.line([[-0.2, 0], [0, 0.3], [0.2, 0]], OAK, 5).line([[0, 0.3], [0, 0.6]], OAK, 5).round(0, 0.85, 0.24, 0x8fc1dc);
+    const turned = serial % 5 * 0.03 - 0.06;
+    brush.shape([[-0.14 + turned, 0.92], [-0.04 + turned, 1.02], [0.06 + turned, 0.95], [0, 0.86], [0.03 + turned, 0.74], [-0.05, 0.68], [-0.08 + turned, 0.82]], 0x7fae6a, null).shape([[0.1, 0.8], [0.18, 0.88], [0.17, 0.75]], 0x7fae6a, null);
+    brush.line(Array.from({ length: 9 }, (_, i) => { const angle = -1.3 + i * 0.36; return [Math.cos(angle) * 0.28, 0.85 + Math.sin(angle) * 0.28] as const; }), 0xb8923f, 3);
+  },
+  desk: (brush, serial, hits) => {
+    brush.box(-0.55, 0, -0.5, 0.7, GREY).box(0.14, 0.05, 0.54, 0.7, WHITE).box(-0.6, 0.7, 0.6, 0.76, BIRCH);
+    for (const low of [0.1, 0.3, 0.5]) brush.box(0.18, low, 0.5, low + 0.16, WHITE, BLACK, 1).line([[0.3, low + 0.09], [0.38, low + 0.09]], BLACK, 2);
+    brush.box(-0.06, 0.76, 0.06, 0.82, 0x444444).box(-0.24, 0.82, 0.24, 1.14, 0x222222).box(-0.21, 0.85, 0.21, 1.11, [0x35506b, 0x3f6b58, 0x6b5a3f][serial % 3]!, null);
+    for (let i = 0; i < 6 - hits * 2; i++) brush.box(-0.54 + i % 2 * 0.02, 0.76 + i * 0.025, -0.32 + i % 2 * 0.02, 0.785 + i * 0.025, WHITE, BLACK, 1);
+    brush.line([[0.5, 0.76], [0.42, 0.98], [0.32, 1.02]], 0x444444, 3).shape([[0.36, 1.06], [0.29, 1.07], [0.24, 0.96], [0.36, 0.95]], 0xd05040);
+  },
+  vending: (brush, serial, hits, time) => {
+    const colour = [0xc23b3b, 0x2f6fa8, 0x3a8a5c][serial % 3]!;
+    brush.box(-0.4, 0, 0.4, 1.85, colour).box(-0.35, 0.5, 0.18, 1.6, 0xe9f4f8).box(-0.32, 0.12, 0.15, 0.36, 0x222222);
+    for (let row = 0; row < 4; row++) {
+      brush.line([[-0.35, 0.56 + row * 0.26], [0.18, 0.56 + row * 0.26]], BLACK, 1.2);
+      for (let i = 0; i < 5; i++) if ((i * 3 + row + serial) % 4 >= hits) brush.box(-0.32 + i * 0.1, 0.56 + row * 0.26, -0.25 + i * 0.1, 0.7 + row * 0.26, [0xe0b840, 0xd05040, 0x4a8a5a, 0x4a6a9b][(i + row * 2 + serial) % 4]!, BLACK, 1);
+    }
+    brush.box(0.23, 1, 0.35, 1.3, 0x333333).box(-0.35, 1.66, 0.35, 1.79, WHITE, BLACK, 1);
+    lights(brush, 0.255, 1.2, 2, serial, time, 0.05);
+  },
+  armchair: (brush, serial) => {
+    const colour = [0x8f3f3f, 0x3f6f5f, 0xb8863f, 0x54588c][serial % 4]!;
+    for (const x of [-0.34, 0.34]) brush.box(x - 0.03, 0, x + 0.03, 0.12, OAK);
+    brush.shape([[-0.32, 0.12], [0.32, 0.12], [0.32, 0.85], [0.24, 0.95], [-0.24, 0.95], [-0.32, 0.85]], colour).box(-0.28, 0.36, 0.28, 0.5, colour);
+    for (const x of [-0.36, 0.36]) brush.box(x - 0.09, 0.1, x + 0.09, 0.58, colour).round(x, 0.58, 0.095, colour);
+    for (const [x, y] of [[-0.14, 0.76], [0.14, 0.76], [0, 0.64]] as const) brush.round(x, y, 0.012, BLACK);
+  },
+  rack: (brush, serial, hits, time) => {
+    brush.box(-0.35, 0, 0.35, 2.1, 0x2b3036).box(-0.3, 0.08, 0.3, 2.02, 0x3a4149, BLACK, 1);
+    for (let row = 0; row < 11; row++) {
+      const y = 0.12 + row * 0.17, kind = (serial + row * 3) % 4;
+      brush.box(-0.28, y, 0.28, y + 0.14, kind === 0 ? 0x4d565f : 0x59636d, BLACK, 1);
+      if (kind === 0) for (let x = -0.24; x < 0.25; x += 0.06) brush.line([[x, y + 0.03], [x, y + 0.11]], 0x2b3036, 1.5);
+      else if ((row + serial) % 4 >= hits) lights(brush, -0.24, y + 0.055, kind + 3, serial + row * 2, time);
+      if (kind === 2 && row > 1) brush.line([[0.2, y + 0.07], [0.31, y - 0.04], [0.3, y - 0.2]], LIGHTS[(serial + row) % LIGHTS.length]!, 2);
+    }
+  },
+  console: (brush, serial, _, time) => {
+    brush.shape([[-0.36, 0], [0.36, 0], [0.36, 0.72], [0.4, 0.8], [0.3, 0.98], [0.3, 1.2], [-0.3, 1.2], [-0.3, 0.98], [-0.4, 0.8], [-0.36, 0.72]], STEEL).box(-0.25, 0.99, 0.25, 1.16, 0x1f3a30, BLACK, 1);
+    brush.line(Array.from({ length: 11 }, (_unused, i) => [-0.22 + i * 0.044, 1.075 + Math.sin(i * 1.1 + time * 4 + serial) * 0.05] as const), 0x7fe0a0, 1.5);
+    lights(brush, -0.29, 0.86, 9, serial, time, 0.065);
+    brush.box(-0.28, 0.1, 0.28, 0.62, 0xb2bcc3, BLACK, 1);
+    dial(brush, -0.12, 0.38, 0.09, time, serial);
+    dial(brush, 0.12, 0.38, 0.09, time, serial + 2);
+  },
+  machine: (brush, serial, _, time) => {
+    const colour = [0x6f9a86, 0xc99a3f, 0x7a90a8][serial % 3]!, stroke = Math.max(0, Math.sin(time * 2.4 + serial)) * 0.18;
+    brush.box(-0.65, 0, 0.65, 0.14, 0x555b60).box(-0.6, 0.14, 0.12, 1.25, colour).shape([[-0.55, 1.6], [-0.05, 1.6], [-0.17, 1.25], [-0.43, 1.25]], STEEL);
+    brush.box(0.12, 0.14, 0.6, 0.42, colour).box(0.12, 1.12, 0.6, 1.4, colour).box(0.53, 0.42, 0.59, 1.12, STEEL);
+    brush.box(0.27, 0.8 - stroke, 0.39, 1.12, 0xdfe4e7).box(0.2, 0.66 - stroke, 0.46, 0.8 - stroke, 0x555b60);
+    cog(brush, -0.32, 0.55, 0.23, time * 1.3 + serial);
+    cog(brush, -0.02, 0.36, 0.14, -time * 2.1 + serial);
+    dial(brush, -0.42, 1, 0.1, time, serial);
+    lights(brush, -0.22, 0.98, 4, serial, time, 0.075);
+  },
+  barrels: (brush, serial) => {
+    const colours = [0x3f7fae, 0xc9803a, 0x5a8a5a, 0xb04a42];
+    barrel(brush, -0.23, 0, colours[serial % 4]!);
+    barrel(brush, 0.23, 0, colours[(serial + 1) % 4]!);
+    barrel(brush, serial % 2 ? -0.05 : 0.05, 0.72, colours[(serial + 3) % 4]!);
+  },
+  bench: (brush, serial, hits) => {
+    brush.box(-0.55, 0.05, 0.55, 0.82, WHITE).box(-0.6, 0.82, 0.6, 0.88, 0x3c464c).line([[0, 0.05], [0, 0.82]], BLACK, 1);
+    for (const x of [-0.06, 0.06]) brush.line([[x, 0.4], [x, 0.52]], BLACK, 2.5);
+    for (const [i, x] of [-0.45, -0.22, 0.42].entries()) if (i >= hits) flask(brush, x, 0.88, [0x6fd08a, 0xc77fd6, 0xf0a04a, 0x6fb6e0][(serial + i) % 4]!);
+    brush.line([[0.04, 0.9], [0.24, 0.9]], 0x333333, 5).line([[0.21, 0.9], [0.22, 1.08], [0.12, 1.16]], 0x333333, 4).line([[0.08, 1.24], [0.15, 1.02]], 0x555b60, 6);
+  },
+  stove: (brush, serial, _, time) => {
+    brush.box(-0.35, 0, 0.35, 0.88, WHITE).box(-0.27, 0.12, 0.27, 0.56, 0x3a3a3a).line([[-0.24, 0.62], [0.24, 0.62]], GREY, 3).box(-0.35, 0.86, 0.35, 0.91, 0x333333);
+    for (const x of [-0.24, -0.08, 0.08, 0.24]) brush.round(x, 0.76, 0.035, 0x555555);
+    brush.box(-0.26, 0.91, 0.02, 1.13, [0xc23b3b, 0x4a7fa0, 0xb0b8bd][serial % 3]!).line([[0.02, 1.07], [0.16, 1.09]], BLACK, 3.5);
+    brush.line([[-0.28, 1.14 + Math.abs(Math.sin(time * 9 + serial)) * 0.02], [0.04, 1.14 + Math.abs(Math.sin(time * 9 + serial + 0.6)) * 0.02]], BLACK, 3).round(0.2, 0.96, 0.05, 0xd0d6da);
+  },
+  fridge: (brush, serial) => {
+    const colour = [WHITE, 0xbfd8d2, 0xe8b8a8, 0xc3ccd2][serial % 4]!;
+    brush.box(-0.35, 0.04, 0.35, 1.82, colour).line([[-0.35, 1.2], [0.35, 1.2]]).line([[-0.27, 0.7], [-0.27, 1.05]], GREY, 4).line([[-0.27, 1.32], [-0.27, 1.55]], GREY, 4);
+    for (const [i, tint] of [0xd05040, 0x4aa0e0, 0xe0b840].entries()) if ((serial + i) % 3) brush.box(-0.08 + i * 0.12, 1.36 + (serial + i * 2) % 3 * 0.09, -0.02 + i * 0.12, 1.42 + (serial + i * 2) % 3 * 0.09, tint, BLACK, 1);
+    if (serial % 2) brush.box(-0.05, 0.88, 0.14, 1.1, 0xfdf6d0, BLACK, 1);
+  },
+  tallClock: (brush, serial, _, time) => {
+    const hour = serial % 12 * Math.PI / 6, minute = serial % 60 * Math.PI / 30, swing = Math.sin(time * Math.PI) * 0.09;
+    brush.box(-0.23, 0, 0.23, 0.4, 0x7c5233).box(-0.18, 0.4, 0.18, 1.35, 0x7c5233).box(-0.12, 0.48, 0.12, 1.27, 0xf1e6cf, BLACK, 1);
+    brush.line([[0, 1.26], [swing, 0.68]], 0xb8923f, 2.5).round(swing, 0.66, 0.05, 0xe0b840);
+    brush.shape([[-0.24, 1.35], [0.24, 1.35], [0.24, 1.82], [0.1, 1.9], [0, 2], [-0.1, 1.9], [-0.24, 1.82]], 0x7c5233).round(0, 1.6, 0.17, WHITE);
+    brush.line([[0, 1.6], [Math.sin(hour) * 0.08, 1.6 + Math.cos(hour) * 0.08]], BLACK, 3).line([[0, 1.6], [Math.sin(minute) * 0.13, 1.6 + Math.cos(minute) * 0.13]]);
+  },
+  // somebody who once did something, with a round head like everybody else
+  statue: (brush, serial) => {
+    brush.box(-0.25, 0, 0.25, 0.1, MARBLE).box(-0.19, 0.1, 0.19, 0.72, MARBLE).box(-0.23, 0.72, 0.23, 0.8, MARBLE).line([[-0.1, 0.42], [0.1, 0.42]], GREY, 2).line([[-0.07, 0.36], [0.07, 0.36]], GREY, 2);
+    brush.shape([[-0.12, 0.8], [0.12, 0.8], [0.22, 1.12], [0.06, 1.22], [-0.06, 1.22], [-0.22, 1.12]], MARBLE).round(0, 1.38, 0.16, MARBLE);
+    if (serial % 3 === 0) brush.shape([[-0.17, 1.44], [0.17, 1.44], [0.1, 1.58], [-0.1, 1.58]], MARBLE);
+    else if (serial % 3 === 1) brush.line([[-0.15, 1.45], [0, 1.5], [0.15, 1.45]], 0x8fa05a, 4);
+  },
+  pipes: (brush, serial, _, time) => {
+    brush.box(-0.6, 0.36, 0.6, 0.5, 0xb87a4a).box(-0.6, 0.12, 0.1, 0.22, STEEL).box(0.1, 0, 0.2, 0.22, STEEL);
+    for (const x of [-0.5, 0.5]) brush.box(x - 0.04, 0.33, x + 0.04, 0.53, 0x8a5a36);
+    brush.box(-0.17, 0.22, -0.13, 0.31, 0x555b60).round(-0.15, 0.31, 0.075, 0xc23b3b, BLACK, 0.03);
+    dial(brush, 0.25, 0.43, 0.09, time, serial);
+  },
+  fusebox: (brush, serial, hits, time) => {
+    brush.box(-0.25, 0, 0.25, 0.5, 0x8d989f).box(-0.2, 0.05, 0.2, 0.45, 0xb8c2c8, BLACK, 1).line([[-0.12, 0.5], [-0.12, 0.65]], 0x555b60, 4).line([[0.1, 0.5], [0.1, 0.65]], 0x555b60, 4);
+    brush.shape([[0, 0.4], [-0.09, 0.22], [-0.01, 0.22], [-0.03, 0.09], [0.09, 0.28], [0.01, 0.28]], 0xf0cf50);
+    if (hits === 0) lights(brush, -0.16, 0.38, 2, serial, time, 0.27);
+  },
+  cupboard: (brush, serial) => {
+    const colour = [0xdfe8ea, 0xe8d2b8, 0xc9dcc0][serial % 3]!;
+    brush.box(-0.45, 0, 0.45, 0.6, colour);
+    for (const x of [-0.42, 0.02]) brush.box(x, 0.04, x + 0.4, 0.56, colour, BLACK, 1);
+    for (const x of [-0.07, 0.07]) brush.line([[x, 0.12], [x, 0.24]], BLACK, 3);
+  },
+};
+
+// what stays where it stood
+const REMAINS: Partial<Record<DecorKind, (brush: Brush) => void>> = {
+  stand: brush => brush.shape([[-0.2, 0], [0.2, 0], [0.2, 0.62], [0.08, 0.7], [0.02, 0.6], [-0.09, 0.74], [-0.2, 0.66]], WHITE),
+  plant: brush => brush.shape([[-0.15, 0], [0.15, 0], [0.17, 0.12], [0.05, 0.2], [-0.03, 0.11], [-0.18, 0.19]], 0xc4714a),
+  cooler: brush => brush.box(-0.17, 0, 0.17, 0.85, WHITE).box(-0.1, 0.5, 0.1, 0.72, PALE),
+  aquarium: brush => brush.box(-0.46, 0, 0.46, 0.6, WHITE).shape([[-0.45, 0.6], [0.45, 0.6], [0.45, 0.78], [0.36, 0.66], [0.1, 0.64], [-0.3, 0.68], [-0.45, 0.86]], WHITE),
+  shelf: brush => brush.shape([[-0.45, 0], [0.45, 0], [0.45, 0.7], [0.2, 0.62], [-0.1, 0.85], [-0.45, 0.75]], 0xe3cfae).box(-0.41, 0.08, 0.41, 0.5, WHITE, BLACK, 1),
+  picture: brush => brush.round(0, 0.5, 0.012, BLACK),
+  clock: brush => brush.round(0, 0.34, 0.012, BLACK),
+  screen: brush => brush.box(-0.06, 0.22, 0.06, 0.34, 0x444444).line([[0, 0.24], [0.05, 0.08], [0.02, -0.02]], BLACK, 2),
+  extinguisher: brush => brush.box(-0.09, 0.42, 0.09, 0.48, 0x444444),
+  bookcase: brush => brush.shape([[-0.55, 0], [0.55, 0], [0.55, 0.5], [0.3, 0.42], [0.1, 0.66], [-0.2, 0.55], [-0.35, 0.95], [-0.55, 0.88]], OAK).box(-0.5, 0.1, 0.5, 0.4, 0x5e4630, BLACK, 1).box(-0.3, 0.1, 0.05, 0.17, BOOKS[1]!, BLACK, 1).box(-0.22, 0.17, 0.1, 0.23, BOOKS[0]!, BLACK, 1),
+  globe: brush => brush.line([[-0.2, 0], [0, 0.3], [0.2, 0]], OAK, 5).line([[0, 0.3], [0.03, 0.52]], OAK, 5),
+  desk: brush => brush.box(0.14, 0.05, 0.54, 0.5, WHITE).shape([[-0.6, 0], [-0.55, 0.05], [0.18, 0.56], [0.14, 0.6], [-0.62, 0.06]], BIRCH).box(0.18, 0.1, 0.5, 0.26, WHITE, BLACK, 1),
+  vending: brush => brush.shape([[-0.4, 0], [0.4, 0], [0.4, 1.62], [0.22, 1.7], [0.05, 1.55], [-0.2, 1.72], [-0.4, 1.6]], 0x7d868c).box(-0.35, 0.5, 0.18, 1.45, 0x2b3036).line([[-0.35, 0.82], [0.1, 0.74]], GREY, 2).line([[-0.35, 1.1], [0.18, 1.14]], GREY, 2),
+  armchair: brush => brush.shape([[-0.42, 0.05], [0.42, 0.05], [0.44, 0.4], [0.28, 0.3], [0.1, 0.44], [-0.12, 0.32], [-0.26, 0.6], [-0.42, 0.5]], 0xd8cdb8).line([[0, 0.34], [0.05, 0.46], [-0.02, 0.52], [0.06, 0.62]], GREY, 2),
+  rack: brush => brush.shape([[-0.35, 0], [0.35, 0], [0.35, 1.5], [0.2, 1.38], [0.02, 1.62], [-0.18, 1.45], [-0.35, 1.7]], 0x2b3036).box(-0.28, 0.1, 0.28, 1.25, 0x1c2024).line([[-0.2, 1.2], [-0.05, 0.8], [-0.16, 0.5]], 0xe0b840, 2).line([[0.1, 1.22], [0.2, 0.9], [0.05, 0.6]], 0x4aa0e0, 2).box(-0.26, 0.3, 0.24, 0.42, 0x4d565f, BLACK, 1),
+  console: brush => brush.shape([[-0.36, 0], [0.36, 0], [0.36, 0.55], [0.18, 0.7], [0.02, 0.52], [-0.2, 0.74], [-0.36, 0.6]], STEEL).line([[-0.05, 0.56], [0.04, 0.8], [0.12, 0.72]], 0xd05040, 2),
+  machine: brush => brush.box(-0.65, 0, 0.65, 0.14, 0x555b60).shape([[-0.6, 0.14], [0.6, 0.14], [0.6, 0.4], [0.3, 0.34], [0.12, 0.62], [-0.1, 0.5], [-0.3, 0.86], [-0.6, 0.72]], 0x8a9298).line([[-0.2, 0.6], [-0.05, 0.95]], 0x555b60, 5),
+  barrels: brush => brush.shape([[-0.44, 0], [-0.02, 0], [-0.04, 0.3], [-0.18, 0.22], [-0.3, 0.36], [-0.44, 0.28]], 0x7f8a91).shape([[0.05, 0.0], [0.5, 0.0], [0.5, 0.03], [0.05, 0.03]], 0x6a5a3a, null),
+  bench: brush => brush.box(-0.55, 0.05, 0.55, 0.6, WHITE).shape([[-0.6, 0.6], [0.1, 0.72], [0.12, 0.78], [-0.6, 0.66]], 0x3c464c).line([[0, 0.05], [0, 0.6]], BLACK, 1),
+  stove: brush => brush.shape([[-0.35, 0], [0.35, 0], [0.35, 0.7], [0.1, 0.62], [-0.1, 0.78], [-0.35, 0.66]], WHITE).box(-0.27, 0.12, 0.27, 0.5, 0x222222),
+  fridge: brush => brush.shape([[-0.35, 0.04], [0.35, 0.04], [0.35, 1.3], [0.12, 1.2], [-0.08, 1.42], [-0.35, 1.28]], 0xc3ccd2).box(-0.28, 0.12, 0.28, 1.1, 0xf4fafc, BLACK, 1).line([[-0.28, 0.45], [0.28, 0.4]], GREY, 2).line([[-0.28, 0.76], [0.24, 0.8]], GREY, 2),
+  tallClock: brush => brush.box(-0.23, 0, 0.23, 0.4, 0x7c5233).shape([[-0.18, 0.4], [0.18, 0.4], [0.16, 0.62], [0.05, 0.52], [-0.06, 0.8], [-0.18, 0.66]], 0x7c5233),
+  statue: brush => brush.box(-0.25, 0, 0.25, 0.1, MARBLE).box(-0.19, 0.1, 0.19, 0.72, MARBLE).shape([[-0.12, 0.72], [0.12, 0.72], [0.1, 0.84], [0.02, 0.8], [-0.06, 0.9]], MARBLE),
+  pipes: brush => brush.shape([[-0.6, 0.36], [-0.3, 0.36], [-0.22, 0.32], [-0.26, 0.5], [-0.6, 0.5]], 0xb87a4a).shape([[0.6, 0.36], [0.34, 0.36], [0.28, 0.42], [0.36, 0.5], [0.6, 0.5]], 0xb87a4a),
+  fusebox: brush => brush.box(-0.25, 0, 0.25, 0.5, 0x33383c).line([[-0.12, 0.5], [-0.06, 0.3], [-0.16, 0.12]], 0xd05040, 2.5).line([[0.1, 0.5], [0.02, 0.28], [0.1, 0.05]], 0x4aa0e0, 2.5),
+  cupboard: brush => brush.shape([[-0.45, 0.12], [-0.2, 0.2], [0.05, 0.1], [0.45, 0.22], [0.45, 0.6], [-0.45, 0.6]], 0xcfc4b2),
+};
+
+export function decorShape(decor: Decor, time = 0): Paint[] {
+  const { kind, x, y, serial, broken } = decor, hangs = DECOR[kind].hangs !== undefined;
+  // what stands shakes about its foot, what hangs about its nail
+  const angle = broken ? 0 : hangs && decor.sinceHit < Infinity ? wobble(decor) - decor.direction * 0.12 : wobble(decor), nail = hangs ? DECOR[kind].height : 0;
+  const brush = new Brush({ x: x + Math.sin(angle) * nail, y: y + nail - Math.cos(angle) * nail }, angle);
+  if (broken) REMAINS[kind]?.(brush);
+  else WHOLE[kind](brush, serial, decor.hits, time);
+  return brush.paints;
+}
+
+// off the wall and on its way
+export function canisterArt({ body }: Canister): Paint[] {
+  const { x, y } = body.getPosition(), angle = body.getAngle(), low = CANISTER.height / 2, brush = new Brush({ x: x + Math.sin(angle) * low, y: y - Math.cos(angle) * low }, angle);
+  WHOLE.extinguisher(brush, 0, 0, 0);
+  return brush.paints;
+}
+
+// what flies when something breaks: how many pieces, how big, and in which colours
+const DEBRIS: Record<DecorKind | 'pane' | 'lamp', { pieces: number; size: number; colours: number[] }> = {
+  stand: { pieces: 12, size: 0.09, colours: [WHITE, 0x7c9fc4, WHITE] },
+  plant: { pieces: 16, size: 0.1, colours: [LEAF, 0xc4714a, 0x5b4030] },
+  cooler: { pieces: 18, size: 0.07, colours: [WATER, WATER, WHITE] },
+  aquarium: { pieces: 26, size: 0.08, colours: [WATER, WHITE, WATER, 0xe58a2f] },
+  shelf: { pieces: 20, size: 0.13, colours: [0x9b4a4a, 0xe3cfae, 0x4a6a9b, WHITE] },
+  picture: { pieces: 9, size: 0.13, colours: [0x8a6a3a, WHITE, WHITE] },
+  clock: { pieces: 8, size: 0.09, colours: [WHITE, BLACK] },
+  screen: { pieces: 14, size: 0.09, colours: [0x222222, 0x35506b] },
+  extinguisher: { pieces: 6, size: 0.05, colours: [WHITE, 0x333333] },
+  bookcase: { pieces: 34, size: 0.14, colours: [0x9b4a4a, OAK, 0x4a6a9b, WHITE, 0x5a8a5a, 0xc9a24a] },
+  globe: { pieces: 12, size: 0.1, colours: [0x8fc1dc, 0x7fae6a, 0xb8923f] },
+  desk: { pieces: 24, size: 0.12, colours: [BIRCH, WHITE, 0x222222, WHITE] },
+  vending: { pieces: 34, size: 0.09, colours: [WATER, 0xe0b840, 0xd05040, WHITE, 0x4a8a5a] },
+  armchair: { pieces: 18, size: 0.12, colours: [WHITE, 0x8f3f3f, 0xf3ead6] },
+  rack: { pieces: 28, size: 0.09, colours: [0x3a4149, 0x59636d, 0x40c060, 0x2b3036] },
+  console: { pieces: 20, size: 0.09, colours: [STEEL, 0x1f3a30, 0xd05040] },
+  machine: { pieces: 34, size: 0.12, colours: [0xa9b0b5, 0x555b60, STEEL, 0x7a90a8] },
+  barrels: { pieces: 24, size: 0.12, colours: [0x3f7fae, 0xc9803a, 0x555b60] },
+  bench: { pieces: 24, size: 0.08, colours: [WATER, WHITE, 0x6fd08a, 0xc77fd6] },
+  stove: { pieces: 20, size: 0.1, colours: [WHITE, 0x333333, GREY] },
+  fridge: { pieces: 24, size: 0.11, colours: [WHITE, 0xd05040, 0x7fae6a, 0xc3ccd2] },
+  tallClock: { pieces: 24, size: 0.12, colours: [0x7c5233, WHITE, 0xe0b840] },
+  statue: { pieces: 22, size: 0.13, colours: [MARBLE, MARBLE, 0xcfccc3] },
+  pipes: { pieces: 12, size: 0.1, colours: [0xb87a4a, STEEL] },
+  fusebox: { pieces: 10, size: 0.08, colours: [0x8d989f, 0xf0cf50, 0x333333] },
+  cupboard: { pieces: 26, size: 0.09, colours: [WHITE, 0xe8d2b8, WHITE, 0x9cc3cf] },
+  pane: { pieces: 34, size: 0.13, colours: [WATER, WHITE] },
+  lamp: { pieces: 8, size: 0.05, colours: [GLOW, WHITE] },
+};
+
+export interface Debris { corners: number[][]; colour: number }
+
+// jagged bits from all over it, the same ones every time it is drawn
+export function debris(event: SimEvent): Debris[] {
+  if (event.kind === 'smash' && event.printer) return bits(24, 0.15, [WHITE, WHITE, 0xe9e9e6, 0xcfd2d4, 0x35506b], event.size, event.size, 3);
+  if (event.kind === 'door' && event.blasted) return bits(34, 0.1, [0xd9b98c, 0x9b7444, 0xe3cfae], 0.1, 0.8, 5);
+  if (event.kind !== 'wreck') return [];
+  const { pieces, size, colours } = DEBRIS[event.what];
+  return bits(pieces, size, colours, event.width, event.height, event.serial);
+}
+
+function bits(pieces: number, size: number, colours: number[], width: number, height: number, serial: number): Debris[] {
+  return Array.from({ length: pieces }, (_, i) => {
+    const share = (step: number): number => (serial * 13 + i * step) % 17 / 16 - 0.5, x = share(5) * width, y = ((i + 0.5) / pieces - 0.5) * height, big = size * (0.7 + (i * 3 + serial) % 5 * 0.15);
+    return { corners: [[x - big / 2, y - big * 0.3], [x + big * 0.5, y - big * 0.1], [x + big * 0.2, y + big * 0.5]], colour: colours[i % colours.length]! };
+  });
+}

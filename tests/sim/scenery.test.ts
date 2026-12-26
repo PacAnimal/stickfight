@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Brush } from '../../src/render/brush.ts';
 import { PICTURES } from '../../src/render/pictures.ts';
-import { darkness, debris, decorShape, inTheDark } from '../../src/render/world.ts';
+import { debris, decorShape } from '../../src/render/furniture.ts';
+import { shedding, SHEDDING_SECONDS } from '../../src/render/shedding.ts';
+import { interiorShape, vista } from '../../src/render/walls.ts';
+import { darkness, inTheDark } from '../../src/render/world.ts';
+import { ROOMS, type Theme } from '../../src/sim/rooms.ts';
 import type { Interior } from '../../src/sim/level.ts';
 import type { Point } from '../../src/sim/ragdoll.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
@@ -9,7 +13,7 @@ import { eventsOf } from './helpers.ts';
 import { crosses, Decor, DECOR, Lamp, type DecorKind } from '../../src/sim/scenery.ts';
 
 const KINDS = Object.keys(DECOR) as DecorKind[];
-const ROOM: Interior = { from: 0, to: 8, y: 0, top: 3, dark: true, style: 0 };
+const ROOM: Interior = { from: 0, to: 8, y: 0, top: 3, dark: true, style: 0, theme: 'bare' };
 
 const area = (points: Point[]): number => Math.abs(points.reduce((sum, { x, y }, i) => sum + x * points[(i + 1) % points.length]!.y - points[(i + 1) % points.length]!.x * y, 0)) / 2;
 const dark = (lamps: Lamp[]): number => darkness(ROOM, lamps).reduce((sum, shape) => sum + area(shape), 0);
@@ -33,6 +37,88 @@ describe('what stands about', () => {
     thing.take(9, 1);
     expect(decorShape(thing)).not.toEqual(whole);
     expect(debris({ kind: 'wreck', what: kind, x: 2, y: 1, strength: 1, direction: 1, width, height, serial: 5 }).length).toBeGreaterThan(5);
+  });
+});
+
+describe('what comes out of things as they are hit', () => {
+  const SHEDS = KINDS.filter(kind => DECOR[kind].sheds);
+
+  // a kind of thing right behind where his blows land
+  const kicked = (kind: DecorKind): Playtester => {
+    const player = new Playtester({ props: false });
+    player.sim.build({ fittings: [{ kind, x: 0.7, y: 0 }] });
+    player.wait(0.3);
+    player.play('lightKick, wait 0.7, lightKick, wait 0.7');
+    return player;
+  };
+
+  it('sends paper flying off a bookcase with every kick, long before it falls', () => {
+    const player = kicked('bookcase'), papers = eventsOf(player.frames, 'shed');
+    expect(papers).toHaveLength(2);
+    for (const { what, direction } of papers) expect({ what, direction }).toEqual({ what: 'paper', direction: 1 });
+    expect(player.sim.decor[0]!.broken).toBe(false);
+    expect(eventsOf(player.frames, 'wreck')).toEqual([]);
+  });
+
+  it('sends paper flying out of a printer', () => {
+    const player = new Playtester({ props: false });
+    player.sim.build({ things: [{ kind: 'printer', x: 1.1, y: 0 }] });
+    player.wait(0.3);
+    player.play('heavyKick, wait 0.8');
+    expect(eventsOf(player.frames, 'shed').map(({ what }) => what)).toContain('paper');
+  });
+
+  it('leaves everything else alone', () => {
+    expect(eventsOf(kicked('statue').frames, 'shed')).toEqual([]);
+  });
+
+  it.each(SHEDS)('a %s sheds the last time too', kind => {
+    const { strength, sheds } = DECOR[kind], player = new Playtester({ props: false }), { sim } = player;
+    sim.build({ fittings: [{ kind, x: 3, y: 0 }] });
+    const { x, y } = sim.decor[0]!.middle;
+    for (let i = 0; i < strength; i++) {
+      sim.emit({ kind: 'shot', weapon: 'shotgun', x: x - 2, y, to: { x: x + 2, y }, others: [{ x: x + 2, y: y + 9 }], strength: 1 });
+      (sim as unknown as { wreck(): void }).wreck();
+    }
+    expect(sim.decor[0]!.broken).toBe(true);
+    expect(sim.events.filter(event => event.kind === 'shed' && event.what === sheds)).toHaveLength(strength);
+  });
+
+  it.each(Object.keys(SHEDDING_SECONDS) as (keyof typeof SHEDDING_SECONDS)[])('%s is gone in the end, and never under the floor', what => {
+    const event = { kind: 'shed', what, x: 0, y: 1.1, strength: 1, direction: 1, width: 1, height: 2, serial: 7 } as const, seconds = SHEDDING_SECONDS[what];
+    expect(shedding(event, 0.1, 0).length).toBeGreaterThan(1);
+    for (let time = 0; time < seconds; time += 0.05) for (const { points } of shedding(event, time, 0)) for (const { x, y } of points) expect(y > -0.12 && Math.abs(x) < 4).toBe(true);
+    expect(shedding(event, seconds, 0)).toEqual([]);
+  });
+
+  it('paper takes its time on the way down, and never jumps', () => {
+    const event = { kind: 'shed', what: 'paper', x: 0, y: 1.1, strength: 1, direction: 1, width: 1, height: 2, serial: 7 } as const;
+    const high = (time: number): number => shedding(event, time, 0).filter(({ points }) => points[0]!.y > 0.1).length;
+    expect(high(1)).toBeGreaterThan(8);
+    expect(high(SHEDDING_SECONDS.paper - 0.1)).toBeLessThan(4);
+    for (let time = 0.02; time < 3.9; time += 0.02) {
+      const before = shedding(event, time - 0.02, 0), after = shedding(event, time, 0), middle = ({ points }: { points: Point[] }): Point => ({ x: (points[0]!.x + points[2]!.x) / 2, y: (points[0]!.y + points[2]!.y) / 2 });
+      for (const [i, sheet] of after.entries()) expect(Math.hypot(middle(sheet).x - middle(before[i]!).x, middle(sheet).y - middle(before[i]!).y)).toBeLessThan(0.16);
+    }
+  });
+});
+
+describe('what is behind it all', () => {
+  const room = (theme: Theme, style = 3): string => JSON.stringify(interiorShape({ ...ROOM, theme, style }));
+
+  it('no two kinds of room look alike but offices and lounges, which have wallpaper to choose from', () => {
+    const themes = (Object.keys(ROOMS) as Theme[]).filter(theme => theme !== 'office');
+    expect(new Set(themes.map(theme => room(theme))).size).toBe(themes.length);
+    expect(new Set(Array.from({ length: 20 }, (_, style) => room('lounge', style))).size).toBe(20);
+  });
+
+  it.each(Object.keys(ROOMS) as Theme[])('the walls of a %s stay between its floor and its ceiling', theme => {
+    for (let style = 0; style < 20; style++) for (const { points } of interiorShape({ ...ROOM, theme, style })) for (const { x, y } of points) expect(x >= -0.001 && x <= 8.001 && y >= -0.001 && y <= 3.001, `style ${style}: ${x}, ${y}`).toBe(true);
+  });
+
+  it('there is nothing far away at the start, and something later on', () => {
+    expect(vista(-4, 10, 0, -5)).toEqual([]);
+    for (const x of [60, 130, 200, 270, 900]) expect(vista(x, x + 14, 0, -5).length).toBeGreaterThan(3);
   });
 });
 

@@ -305,6 +305,7 @@ export class Simulation implements Surroundings {
     if (!crate || !breaks(crate)) return;
     crate.strength -= damage;
     crate.pushed = direction;
+    if (crate.kind === 'crate' && crate.printer) this.emit({ kind: 'shed', what: 'paper', ...point(body.getPosition()), width: crate.size, height: crate.size, direction, serial: crate.serial + this.steps, strength: damage });
   }
 
   // once nothing in the step needs them any more
@@ -898,9 +899,12 @@ export class Simulation implements Surroundings {
     }
   }
 
-  private wrecked({ kind, middle, direction, serial }: Decor, strength: number): void {
-    const { width, height } = DECOR[kind];
-    this.emit({ kind: 'wreck', what: kind, ...middle, width, height, direction, serial, strength });
+  // whether that was the end of it
+  private strike(thing: Decor, strength: number, way: number, blow?: object): boolean {
+    const { kind, hits, middle, serial } = thing, ended = thing.take(strength, way, blow), { direction } = thing, { width, height, sheds } = DECOR[kind];
+    if (sheds && thing.hits > hits) this.emit({ kind: 'shed', what: sheds, ...middle, width, height, direction, serial: serial + hits, strength });
+    if (ended) this.emit({ kind: 'wreck', what: kind, ...middle, width, height, direction, serial, strength });
+    return ended;
   }
 
   private stepCanisters(): void {
@@ -913,7 +917,7 @@ export class Simulation implements Surroundings {
         victim.hurt(ROCKETED, way, this, y);
         this.emit({ kind: 'thud', x, y, strength: 7, material: 'flesh' });
       }
-      if (canister.burning) for (const thing of this.decor) if (thing.kind !== PUNCTURED && thing.near({ x, y }, 0) && thing.take(WRECKING.heavy, way, canister)) this.wrecked(thing, WRECKING.heavy);
+      if (canister.burning) for (const thing of this.decor) if (thing.kind !== PUNCTURED && thing.near({ x, y }, 0)) this.strike(thing, WRECKING.heavy, way, canister);
     }
   }
 
@@ -943,9 +947,8 @@ export class Simulation implements Surroundings {
     const { decor, lamps } = this;
     if (decor.length === 0 && lamps.length === 0 && !this.props.some(({ kind }) => kind === 'pane')) return;
     const hero = this.stickman.ragdoll.centre(), take = (thing: Decor, power: number, direction: number, blow?: object, sharp = false): void => {
-      if (!thing.take(thing.kind === PUNCTURED && !sharp ? 0 : power, direction, blow)) return;
-      this.wrecked(thing, power);
-      if (thing.kind === PUNCTURED) this.canisters.push(new Canister(this.world, thing.middle, thing.direction, thing.serial));
+      const ended = this.strike(thing, thing.kind === PUNCTURED && !sharp ? 0 : power, direction, blow);
+      if (ended && thing.kind === PUNCTURED) this.canisters.push(new Canister(this.world, thing.middle, thing.direction, thing.serial));
     };
     for (const event of this.events) {
       if (event.kind === 'hit') {
