@@ -578,7 +578,7 @@ export class Simulation implements Surroundings {
       // uneven, or they would look like a rake
       const angle = pellets > 1 ? spread * Math.PI / 180 * (2 * i / (pellets - 1) - 1 + 0.3 * Math.sin(i * 2.7 + this.steps)) : 0;
       const direction = new Vec2(x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle));
-      return this.trace(from, muzzle, direction, aim ? mark.figure : null, enemy, dodgeable, pierces);
+      return this.trace(from, muzzle, direction, aim ? mark.figure : null, enemy, dodgeable, pierces, pellets > 1);
     });
     this.emit({ kind: 'shot', weapon: gun.kind, x: muzzle.x, y: muzzle.y, to: point(hits[0]!.to), others: hits.slice(1).map(({ to }) => point(to)), strength: 1 });
     const struck = new Map<Stickman, { spot: Spot; body: Body }[]>();
@@ -612,12 +612,14 @@ export class Simulation implements Surroundings {
   }
 
   // how far one bullet gets, and what stops it
-  private trace(from: Vec2, muzzle: Vec2, direction: Vec2, meant: Stickman | null, enemy: boolean, dodgeable: boolean, pierces: boolean): { to: Vec2; body: Body | null; direction: Vec2; through: { door: Door; at: Vec2 }[] } {
+  private trace(from: Vec2, muzzle: Vec2, direction: Vec2, meant: Stickman | null, enemy: boolean, dodgeable: boolean, pierces: boolean, blasts: boolean): { to: Vec2; body: Body | null; direction: Vec2; through: { door: Door; at: Vec2 }[] } {
     const doors: { door: Door; at: Vec2; fraction: number }[] = [];
     let to = from.clone().add(direction.clone().mul(BULLET_RANGE)), body: Body | null = null, reached = 1;
     this.world.rayCast(from, to.clone(), (fixture, at, _normal, fraction) => {
-      const door = pierces && this.doors.find(it => !it.open && it.body === fixture.getBody());
-      if (door) {
+      const door = this.doors.find(it => !it.open && it.body === fixture.getBody());
+      // a shotgun close by takes the whole door
+      if (door?.shattered && door.inGlass(at.y - door.y) && !(blasts && Vec2.distance(at, muzzle) < BLASTING_REACH)) return -1;
+      if (door && pierces) {
         doors.push({ door, at: at.clone(), fraction });
         return -1;
       }

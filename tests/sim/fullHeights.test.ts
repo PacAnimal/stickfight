@@ -15,7 +15,7 @@ const SLIPS = { hand: 0.15, toe: 0.25 };
 // for the muscles to catch up with the drawing
 const SETTLING = 0.07;
 // what a limb may dip into the corner on its way round it, and for how long
-const DIPS = { depth: 0.1, seconds: 0.15 };
+const DIPS = { depth: 0.1, seconds: 0.06 };
 
 interface Climber { hold: { climb: Ascent | null; tempo: number } | null; actionTime: number; ragdoll: Stickman['ragdoll']; pickTop(start: Start, ...rest: unknown[]): Ascent }
 const climber = (figure: Stickman): Climber => figure as unknown as Climber;
@@ -81,7 +81,8 @@ class Watch {
       if (slipped > (arm ? SLIPS.hand : SLIPS.toe)) this.slips.push(`${keys[i]} slips ${slipped.toFixed(2)} m`);
     });
     for (const bone of BONE_NAMES) {
-      const { x, y } = ragdoll.end(bone, 'end'), deep = Math.min(x - EDGE, this.height - y) > DIPS.depth && x < EDGE + 1;
+      const start = ragdoll.end(bone, 'start'), end = ragdoll.end(bone, 'end');
+      const deep = [0, 0.25, 0.5, 0.75, 1].some(t => Math.min(start.x + (end.x - start.x) * t - EDGE, this.height - start.y - (end.y - start.y) * t) > DIPS.depth);
       this.inside.set(bone, deep ? (this.inside.get(bone) ?? 0) + 1 / 120 : 0);
       if (this.inside.get(bone)! > DIPS.seconds) this.dips.push(`${bone} is in the wall at ${time.toFixed(2)}`);
     }

@@ -4,6 +4,7 @@ import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import type { Rise } from '../../src/sim/rises.ts';
 import { RISES, risingAt } from '../../src/sim/rises.ts';
 import { describe as say, JankWatch } from '../../tools/jank.ts';
+import { BONE_NAMES } from '../../src/sim/skeleton.ts';
 import { expectIntact, expectStanding } from './helpers.ts';
 
 const STEP = 1 / 120;
@@ -11,10 +12,9 @@ const EDGE = 3;
 // a foot has this long to come to rest, and may be this far off
 const SETTLING_STEPS = 8;
 const PLANTED = 0.14;
-// a sole or a knee that brushes the corner is nobody's business
-const BRUSHES = 0.2;
+// a sole or a hand that brushes the corner is nobody's business
+const BRUSHES = 0.12;
 const NEAR_IT = { before: 0.6, after: 1.6 };
-const TRUNK_AND_LEGS = ['torso', 'nearThigh', 'nearShin', 'nearFoot', 'farThigh', 'farShin', 'farFoot'] as const;
 type Way = 'right' | 'left';
 type Watched = Playtester & { watch: JankWatch; seen: Set<string>; slowest: number; crossing: number; deepest: number; slid: number };
 
@@ -46,7 +46,7 @@ function hold(player: Watched, keys: Key[], seconds: number, height: number, unt
       player.slowest = Math.min(player.slowest, side * velocity.x);
       player.crossing += STEP;
     }
-    for (const bone of TRUNK_AND_LEGS) for (const end of ['start', 'end'] as const) player.deepest = Math.max(player.deepest, Math.min(side * joints[bone][end].x - EDGE, height - joints[bone][end].y));
+    for (const bone of BONE_NAMES) for (const end of ['start', 'end'] as const) player.deepest = Math.max(player.deepest, Math.min(side * joints[bone][end].x - EDGE, height - joints[bone][end].y));
     if (!rising) continue;
     player.seen.add(rising.course.rise.name);
     const at = risingAt(rising.course, figure['actionTime']);

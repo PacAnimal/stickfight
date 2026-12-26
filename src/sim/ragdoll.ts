@@ -1,3 +1,4 @@
+import type { Limb as Holding } from './ascents.ts';
 import { AABB, Box, Circle, RevoluteJoint, testOverlap, Transform, Vec2, type Body, type World } from 'planck';
 import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName, type Limb } from './skeleton.ts';
 import { madeOf, materialOf, type Material } from './events.ts';
@@ -33,6 +34,8 @@ const STRAINED_GAP = 0.06;
 const PLANT_STIFFNESS = 260;
 const PLANT_DAMPING = 9;
 const PLANT_MOST = 26;
+// how fast an arm or a leg slides out of a corner by how deep it is, and at most, how many times its own weight it takes, how near its middle may come, and how many places along it are looked at
+const ROUNDING = { rate: 30, most: 3, heft: 3, clear: 0.02, looks: 6 };
 // a foot with further to go than this is picked up
 export const SKIP_DISTANCE = 0.06;
 const SKIP_HEIGHT = 0.05;
@@ -75,6 +78,8 @@ const DEEPEST_NUDGES = 20;
 const SLIP = 0.02;
 const WALL_CLEARANCE = 0.3;
 const LEGS = BONE_NAMES.filter(name => /Thigh|Shin|Foot/.test(name));
+const LIMBS = BONE_NAMES.filter(name => name !== 'torso' && name !== 'head');
+const LIMB_OF = Object.fromEntries(LIMBS.map(name => [name, `${name.startsWith('near') ? 'near' : 'far'}${LEGS.includes(name) ? 'Leg' : 'Arm'}`])) as Partial<Record<BoneName, Holding>>;
 
 // how far a bone is turned from the one it hangs from
 export const bendOf = (pose: Pose, name: BoneName): number => {
@@ -450,6 +455,26 @@ export class Ragdoll {
     const heel = this.end(foot, 'start'), body = this.bodies[foot], v = body.getLinearVelocity();
     const pull = (off: number, speed: number): number => this.mass * share * Math.max(-PLANT_MOST, Math.min(PLANT_MOST, off * PLANT_STIFFNESS - speed * PLANT_DAMPING));
     body.applyForce(new Vec2(at.x === undefined ? 0 : pull(at.x - heel.x, v.x), pull(at.y - heel.y, v.y)), body.getWorldCenter(), true);
+  }
+
+  // while he goes through things: arms and legs go round the corner, out of whichever side of it is nearer. those that hold on to it only go up
+  roundCorner({ x: edge, y: top }: Point, side: number, holding: Holding[]): void {
+    for (const name of LIMBS) {
+      const holds = holding.includes(LIMB_OF[name]!);
+      const start = this.end(name, 'start'), end = this.end(name, 'end'), body = this.bodies[name];
+      let deepest = 0, at: Point | null = null, out = new Vec2(0, 0);
+      for (let i = 0; i <= ROUNDING.looks; i++) {
+        const t = i / ROUNDING.looks, x = start.x + (end.x - start.x) * t, y = start.y + (end.y - start.y) * t, ahead = side * (x - edge) + ROUNDING.clear, below = top - y + ROUNDING.clear, deep = Math.min(ahead, below);
+        if (deep <= deepest || (holds && ahead < below)) continue;
+        [deepest, at, out] = [deep, { x, y }, ahead < below ? new Vec2(-side, 0) : new Vec2(0, 1)];
+      }
+      if (!at) continue;
+      // only what it takes to stop it going further in and slide it out, so it is never thrown
+      const spot = new Vec2(at.x, at.y), short = Math.min(ROUNDING.most, deepest * ROUNDING.rate) - Vec2.dot(body.getLinearVelocityFromWorldPoint(spot), out);
+      if (short <= 0) continue;
+      const lever = Vec2.crossVec2Vec2(Vec2.sub(spot, body.getWorldCenter()), out);
+      body.applyLinearImpulse(out.mul(ROUNDING.heft * short / (1 / body.getMass() + lever * lever / (body.getInertia() - body.getMass() * body.getLocalCenter().lengthSquared()))), spot, true);
+    }
   }
 
   private collide(name: BoneName, maskBits: number): void {

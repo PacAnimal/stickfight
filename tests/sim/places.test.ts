@@ -145,6 +145,28 @@ describe('a door', () => {
       expect(it!.open).toBe(false);
     });
 
+    // the glass is as high as a man's chest and head
+    it.each(['gun', 'rifle', 'shotgun'] as const)('%s rounds go through where the glass was, and leave the door alone', kind => {
+      const player = door(false, 6.9), foe = player.sim.sendIn({ x: 8.4, fights: false, alert: false }), [it] = player.sim.doors;
+      expect(it!.glazed).toBe(true);
+      it!.shattered = true;
+      player.sim.build({ things: [{ kind, x: 0, y: 0 }] });
+      player.sim.stickman.take(player.sim.items.at(-1)!);
+      player.play('wait 0.3, lightPunch, wait 1');
+      expect(foe.health).toBeLessThan(100);
+      expect(it!.holes).toEqual([]);
+      expect(it!.open).toBe(false);
+    });
+
+    it('a shotgun close by takes the door with it, glass or no glass', () => {
+      const player = door(false, 1.5), [it] = player.sim.doors;
+      it!.shattered = true;
+      player.sim.build({ things: [{ kind: 'shotgun', x: 0, y: 0 }] });
+      player.sim.stickman.take(player.sim.items.at(-1)!);
+      player.play('wait 0.3, lightPunch, wait 1');
+      expect(it!.open).toBe(true);
+    });
+
     // every third door has glass in it, by where it stands
     it.each([[1.5, true], [8.1, false]] as const)('at %s has no glass left after a shotgun, and is open: %s', (x, open) => {
       const { player, frames } = shoot('shotgun', x), [it] = player.sim.doors;

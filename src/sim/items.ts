@@ -431,6 +431,11 @@ export class Door {
     return this.shattered = true;
   }
 
+  // the way is clear through where its glass was, from one side to the other
+  gapBetween(from: Point, to: Point): boolean {
+    return this.shattered && this.inGlass(from.y + (to.y - from.y) * (this.x - from.x) / (to.x - from.x) - this.y);
+  }
+
   // that high up there is glass, or was
   inGlass(up: number): boolean {
     return this.glazed && up > Door.glass.low * Door.height && up < Door.glass.high * Door.height;

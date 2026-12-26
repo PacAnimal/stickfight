@@ -2113,9 +2113,15 @@ export class Stickman {
       // swung low over the edge, and it would go through it
       else if (sole.some(({ x, y }) => x > -LIMB_RADIUS && y < LIMB_RADIUS && y > -WITHIN_STEP)) this.ragdoll.pinHeel(foot, { y: ledge.y + STEP_HEIGHT }, LIFTING);
     }
+    this.ragdoll.roundCorner(ledge, ledge.side, [...at.planted.map(side => `${side}Leg` as const), ...(['near', 'far'] as const).filter(side => at.hands[side] && this.gripping(side, this.fromCorner(ledge, at.hands[side], true))).map(side => `${side}Arm` as const)]);
     if (this.rising!.landed || !at.planted.some(side => at.feet[side]!.x > 0)) return;
     this.rising!.landed = true;
     around.emit({ kind: 'step', x: hips.x, y: ledge.y, strength: Math.max(2, course.speed), material: this.ragdoll.floor().material });
+  }
+
+  private gripping(side: 'near' | 'far', at: Point): boolean {
+    const { x, y } = this.ragdoll.end(`${side}Forearm`, 'end');
+    return Math.hypot(at.x - x, at.y - y) < TOUCHES;
   }
 
   private arrive(onwards: boolean): void {
@@ -2193,6 +2199,7 @@ export class Stickman {
     this.move(dt);
     const at = this.clung();
     this.hoist(at);
+    if (this.hold?.ledge.wall) this.ragdoll.roundCorner(this.hold.ledge, this.hold.ledge.side, this.onTop());
     // the hoist takes his weight off them
     for (const { foot, at: { x } } of at.feet) this.ragdoll.plant(`${foot}Foot`, x);
   }
@@ -2342,6 +2349,12 @@ export class Stickman {
     return this.hold !== null && this.hold.ledge.wall && (this.action === 'hang' || (this.hold.climb !== null && 'moments' in this.hold.climb));
   }
 
+  // the hands and feet that hold on up there by now
+  private onTop(): Holding[] {
+    const { climb, tempo } = this.hold!, { holds } = climb && 'moments' in climb ? ascending(climb, this.actionTime / tempo) : bracing(this.actionTime);
+    return (Object.entries(holds) as [Holding, object][]).filter(([, hold]) => 'top' in hold || 'elbow' in hold).map(([limb]) => limb);
+  }
+
   // what he holds points up as long as the wall is in the way, and lies down on top under his hand as he comes up
   private wristOnWall(): number | null {
     const { climb, tempo, ledge } = this.hold!, { holds } = climb && 'moments' in climb ? ascending(climb, this.actionTime / tempo) : bracing(this.actionTime), { y } = this.fromEdge(ledge);
@@ -2390,10 +2403,20 @@ export class Stickman {
 
   // his hands and feet where they have hold of something, whatever the rest of him does
   private holdingOn(climbing: Climbing): Pose {
-    const pose = this.reachingOut(climbing), lag = pose.torso - this.ragdoll.pose().torso, behind = { ...pose };
+    const pose = this.upInFront(this.reachingOut(climbing), climbing.holds), lag = pose.torso - this.ragdoll.pose().torso, behind = { ...pose };
     // his limbs hang from the back he has, not the one in the drawing
     for (const bone of BONE_NAMES) if (bone !== 'torso' && bone !== 'head') behind[bone] += lag;
     return behind;
+  }
+
+  // a hand on its way over the edge goes up in front of the wall first
+  private upInFront(aimed: Pose, holds: Climbing['holds']): Pose {
+    const { ledge, touched = {} } = this.hold!, leans = (hold?: object): boolean => hold !== undefined && 'elbow' in hold;
+    return (['near', 'far'] as const).filter(side => !touched[`${side}Arm`] && !leans(holds[`${side}Arm`])).reduce((p, side) => {
+      const [upper, lower] = [`${side}UpperArm`, `${side}Forearm`] as const, hand = this.fromEdge(ledge, this.ragdoll.end(lower, 'end')), root = this.fromEdge(ledge, this.ragdoll.end(upper, 'start'));
+      const x = root.x + [upper, lower].reduce((sum, bone) => sum + Math.sin(p[bone] * Math.PI / 180) * SKELETON[bone].length, 0);
+      return hand.y < 0 && x > -LIMB_RADIUS && root.x < 0 ? reachFor(p, this.ragdoll, side, 'arm', this.fromCorner(ledge, { x: -LIMB_RADIUS, y: LIMB_RADIUS + CLEARANCE }, true)) : p;
+    }, aimed);
   }
 
   private reachingOut({ drawing, holds }: Climbing): Pose {
@@ -3186,7 +3209,14 @@ export class Stickman {
     if (!figure) return null;
     if (this.guard) return { figure, spot: 'chest', ...(this.sights && { at: this.sights }) };
     if (this.drill?.figure !== figure || this.drill.idle > DRILL_SECONDS) this.drill = { figure, spots: this.planShots(figure), hits: 0, idle: 0 };
-    return { figure, spot: this.drill.spots[this.drill.hits % this.drill.spots.length]! };
+    const spot = this.drill.spots[this.drill.hits % this.drill.spots.length]!;
+    return { figure, spot: this.throughGap(figure, spot, around) };
+  }
+
+  // whatever of him can be hit through a door without its glass, if there is one in between
+  private throughGap(figure: Stickman, spot: Spot, { doors }: Surroundings): Spot {
+    const from = this.holding!.position(), far = figure.ragdoll.centre().x, door = doors.find(it => !it.open && it.shattered && (it.x - from.x) * (it.x - far) < 0 && from.y > it.y && from.y < it.y + Door.height);
+    return door ? ([spot, 'chest', 'head'] as const).find(one => door.gapBetween(from, figure.aimPoint(one))) ?? spot : spot;
   }
 
   // the arm swings past its mark first. he waits for that, but not for ever

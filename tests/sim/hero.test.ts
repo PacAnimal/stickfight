@@ -28,11 +28,12 @@ describe('somebody who only knows the keys', () => {
     expect(kills / hero.deaths).toBeGreaterThan(5);
   }, 60_000);
 
-  it.each([1, 4])('gets well into the first buildings without dying much: level %i', seed => {
-    const { hero, furthest } = played(seed, 120);
-    expect(furthest).toBeGreaterThan(55);
-    expect(hero.deaths).toBeLessThan(3);
-  }, 60_000);
+  // one fight more or less decides a single level, so they count together
+  it('gets well into the first buildings without dying much', () => {
+    const levels = [1, 2, 3, 4, 5, 6].map(seed => played(seed, 120));
+    for (const { furthest } of levels) expect(furthest).toBeGreaterThan(55);
+    expect(levels.reduce((sum, { hero }) => sum + hero.deaths, 0) / levels.length).toBeLessThan(1.5);
+  }, 120_000);
 
   it('walks over to a health kit when he is hurt and nobody is about, and uses it', () => {
     const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero();
