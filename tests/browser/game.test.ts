@@ -217,6 +217,19 @@ test('g pulls the pin, and letting go throws the grenade', async ({ game }) => {
   expect(await game.page.evaluate(() => window.__game!.sim.grenades.length)).toBe(0);
 });
 
+test('stays dead until any key is pressed, and says so', async ({ game }) => {
+  const state = (): Promise<{ dead: boolean; prompt: string | null }> => game.page.evaluate(() => ({ dead: window.__game!.sim.stickman.dead, prompt: window.__game!.prompt }));
+  await game.open();
+  await game.advance(0.2);
+  expect(await state()).toEqual({ dead: false, prompt: null });
+  await game.page.evaluate(() => { const { sim } = window.__game!; sim.stickman.hurt({ damage: 500, launch: [0, 0], spin: 0, knockdown: true }, -1, sim); });
+  await game.advance(8);
+  expect(await state()).toEqual({ dead: true, prompt: 'Press any key to resurrect' });
+  await game.page.keyboard.press('Enter');
+  await game.advance(0.7);
+  expect(await state()).toEqual({ dead: false, prompt: null });
+});
+
 test('runs by itself in real time', async ({ game }) => {
   await game.open('');
   await game.page.keyboard.down('ArrowRight');

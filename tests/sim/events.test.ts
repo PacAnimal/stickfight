@@ -123,9 +123,9 @@ describe('sounds', () => {
   });
 });
 
-it('brings him back with five kinds of hallelujah, never the same twice in a row', () => {
+it('brings him back with ten kinds of hallelujah, never the same twice in a row', () => {
   const back = cueFor({ kind: 'revived', x: 0, y: 0, strength: 0 })!;
-  expect(back.sounds).toHaveLength(5);
+  expect(back.sounds).toHaveLength(10);
   expect(fresh(back, [])).toEqual(back.sounds);
   for (const last of back.sounds) expect(fresh(back, [last, 'step'])).toEqual(back.sounds.filter(name => name !== last));
   expect(fresh({ ...back, sounds: ['hallelujah'] }, ['hallelujah'])).toEqual(['hallelujah']);

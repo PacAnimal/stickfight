@@ -16,6 +16,8 @@ const NOWHERE = 90;
 const PATIENCE = 500;
 // steps without getting any further before he tries a ladder
 const LOST = 1500;
+// steps before he has read that he can come back
+const READS = 60;
 
 // Plays the player as somebody would who knows the keys but not much more: goes where the level leads, hits what is in the way, and patches himself up.
 export class Hero {
@@ -26,6 +28,7 @@ export class Hero {
   private blows = 0;
   private way: Way | null = null;
   private dead = false;
+  private waited = 0;
   private mending = false;
   private last = 0;
   private rises = false;
@@ -37,9 +40,12 @@ export class Hero {
   press(sim: Simulation): Input {
     const { stickman } = sim, tap = this.steps++ % PRESSING === 0;
     if (stickman.dead && !this.dead) this.deaths++;
+    this.waited = sim.departed ? this.waited + 1 : 0;
+    if (this.waited > READS) sim.resurrect();
     if (stickman.mending && !this.mending) this.kits++;
     this.dead = stickman.dead;
     this.mending = stickman.mending;
+    if (this.dead) return NO_INPUT;
     const { x, y } = stickman.ragdoll.centre(), towards = (at: number): Input => ({ ...NO_INPUT, [at > x ? 'right' : 'left']: true });
     this.arrive(sim, y);
     if (stickman.rung) return { ...NO_INPUT, [this.rises ? 'up' : 'down']: true };

@@ -4,7 +4,8 @@ import type { GunKind, ItemKind } from '../sim/items.ts';
 import type { Shed } from '../sim/scenery.ts';
 
 export const SOUNDS = [
-  'slowDown', 'speedUp', 'hallelujah', 'hallelujahPreacher', 'hallelujahGospel', 'hallelujahTenor', 'hallelujahMonks', 'explosion', 'grenadePin', 'fuse', 'grenadeDrop',
+  'slowDown', 'speedUp', 'hallelujah', 'hallelujahPreacher', 'hallelujahGospel', 'hallelujahTenor', 'hallelujahMonks',
+  'hallelujahDiva', 'hallelujahChildren', 'hallelujahBarbershop', 'hallelujahMetal', 'hallelujahDrunk', 'explosion', 'grenadePin', 'fuse', 'grenadeDrop',
   'stepFloor1', 'stepFloor2', 'stepWood', 'leap', 'land', 'skid', 'punchSwing', 'kickSwing', 'spinSwing',
   'punchHit1', 'punchHit2', 'jabHit', 'kickHit', 'bodyHit', 'headHit', 'clonk', 'finisher', 'haymaker', 'groinHit', 'groinCry', 'bodyFall',
   'swordSwing', 'swordSlice', 'swordCut', 'swordPickup', 'swordDraw', 'gunPickup', 'rifleRack', 'shotgunPump', 'weaponDrop', 'pistolWhip', 'batSwing', 'batThud', 'batCrack', 'tankBonk',
@@ -42,6 +43,7 @@ const cue = (sounds: SoundName | SoundName[], volume: number, spread = 1.5, pitc
 
 const after = (delay: number, late: Cue): Cue => ({ ...late, delay });
 const layered = (first: Cue, ...layers: Cue[]): Cue => ({ ...first, layers });
+const HALLELUJAHS = SOUNDS.filter(name => name.startsWith('hallelujah'));
 // not the same one twice in a row, unless there are too few of them to notice anything but the pattern
 export const fresh = ({ sounds }: Cue, heard: readonly string[]): SoundName[] => {
   const last = heard.findLast(name => (sounds as string[]).includes(name));
@@ -220,7 +222,7 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'idle': return IDLING[event.does];
     case 'kit': return KIT[event.does];
     case 'bulletTime': return cue(event.does === 'slow' ? 'slowDown' : 'speedUp', 0.8, 0.3);
-    case 'revived': return cue(['hallelujah', 'hallelujahPreacher', 'hallelujahGospel', 'hallelujahTenor', 'hallelujahMonks'], 1, 0.1);
+    case 'revived': return cue(HALLELUJAHS, 1, 0.1);
     case 'explosion': return layered(cue('explosion', 1, 1), cue('doorBlast', 0.7, 1, -6));
     case 'grenade': return event.does === 'bounce' ? cue('grenadeDrop', force(strength, 4), 2) : event.does === 'pin' ? layered(cue('grenadePin', 1, 0.5), after(0.1, cue('fuse', 0.7, 0.2))) : event.does === 'take' ? cue('gunPickup', 0.7, 1.5, 3) : cue('batSwing', 0.4, 1.5, 4);
     case 'hoop': return event.does === 'basket' ? cue('netSwish', 0.8, 1) : cue('hoopClang', 0.5 * force(event.strength, 5), 1.5);

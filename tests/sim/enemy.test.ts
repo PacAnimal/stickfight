@@ -101,7 +101,8 @@ describe('fighting back', () => {
   it('beats him down, and he gets back in the ring', () => {
     const player = brawl(40);
     expect(Math.min(...player.frames.map(f => f.health))).toBe(0);
-    const died = player.frames.findIndex(f => f.health === 0);
+    const died = player.frames.length;
+    player.play('taunt 0.05, wait 2');
     expect(player.frames.slice(died).some(f => f.health === MAX_HEALTH)).toBe(true);
     expectIntact(player.frames);
   });

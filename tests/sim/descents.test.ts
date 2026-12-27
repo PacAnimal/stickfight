@@ -61,7 +61,10 @@ it.each(DESCENTS.filter(({ move }) => move.halves).map(plan => [plan.name, plan]
   expect(hero.dead).toBe(true);
   expect(hero.ragdoll.lost).toEqual(expect.arrayContaining(['nearThigh', 'farThigh']));
   expect(foe.dead).toBe(false);
-  for (let i = 0; i < 6 / STEP; i++) sim.step(NO_INPUT);
+  for (let i = 0; i < 6 / STEP; i++) {
+    sim.resurrect();
+    sim.step(NO_INPUT);
+  }
   expect(sim.stickman).not.toBe(hero);
 });
 

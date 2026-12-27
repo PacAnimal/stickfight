@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Interior } from '../../src/sim/level.ts';
 import { Simulation, STEP } from '../../src/sim/simulation.ts';
 import { NO_INPUT, type Input } from '../../src/sim/stickman.ts';
 import { alone } from './helpers.ts';
@@ -20,9 +21,9 @@ const put = ({ ragdoll }: Simulation['stickman'], x: number, floor: number): voi
 };
 
 describe('a room full of people', () => {
-  it('all come for him, but only fight a few at a time', () => {
-    let crowded = 0;
-    for (let seed = 1; seed <= 80 && crowded < 3; seed++) {
+  type Crowded = { seed: number; sim: Simulation; room: Interior; everybody: number };
+  function* crowded(): Generator<Crowded, undefined> {
+    for (let seed = 1; seed <= 80; seed++) {
       const sim = new Simulation({ level: true, seed, buildings: 0 }), level = sim.level!;
       for (let x = 0; !level.complex; x += 12) {
         put(sim.stickman, x, level.pathAt(x));
@@ -33,32 +34,34 @@ describe('a room full of people', () => {
         put(sim.stickman, level.complex!.from + 3, level.complex!.y - down);
         sim.step(NO_INPUT);
       }
-      const waiting = ({ from, to, y, top }: { from: number; to: number; y: number; top: number }): number => posts.filter(post => post.x > from && post.x < to && post.y > y - 0.1 && post.y < top).length;
+      const waiting = ({ from, to, y, top }: Interior): number => posts.filter(post => post.x > from && post.x < to && post.y > y - 0.1 && post.y < top).length;
       const room = level.interiors.filter(({ top }) => top < level.complex!.y).find(one => waiting(one) >= 7);
-      if (!room) continue;
-      crowded++;
-      const everybody = waiting(room);
-      put(sim.stickman, (room.from + room.to) / 2, room.y);
-      const there = () => sim.crew.filter(({ figure, asleep }) => {
-        const { x, y } = figure.ragdoll.centre();
-        return !asleep && x > room.from && x < room.to && y > room.y && y < room.top;
-      });
-      let most = 0, fighting = 0;
-      const met = new Set<number>();
-      for (let i = 0; i < 28 / STEP && (i < 14 / STEP || met.size < everybody - 1); i++) {
-        const { stickman } = sim, at = stickman.ragdoll.centre().x;
-        stickman.health = 100;
-        sim.step(NO_INPUT);
-        most = Math.max(most, there().length);
-        fighting = Math.max(fighting, there().filter(({ figure }) => figure.attack).length);
-        for (const { figure } of there()) if (Math.abs(figure.ragdoll.centre().x - at) < 4) met.add(figure.number);
-      }
-      expect(most, `seed ${seed}`).toBeGreaterThanOrEqual(everybody);
-      expect(met.size, `seed ${seed}`).toBeGreaterThanOrEqual(everybody - 1);
-      expect(fighting).toBeLessThan(5);
+      if (room) yield { seed, sim, room, everybody: waiting(room) };
     }
-    expect(crowded).toBe(3);
-  }, 60000);
+  }
+  const rooms = crowded();
+
+  it.each(['first', 'second', 'third'])('all come for him, but only fight a few at a time: the %s of them', () => {
+    const { seed, sim, room, everybody } = rooms.next().value!;
+    put(sim.stickman, (room.from + room.to) / 2, room.y);
+    const there = () => sim.crew.filter(({ figure, asleep }) => {
+      const { x, y } = figure.ragdoll.centre();
+      return !asleep && x > room.from && x < room.to && y > room.y && y < room.top;
+    });
+    let most = 0, fighting = 0;
+    const met = new Set<number>();
+    for (let i = 0; i < 28 / STEP && (i < 14 / STEP || met.size < everybody - 1); i++) {
+      const { stickman } = sim, at = stickman.ragdoll.centre().x;
+      stickman.health = 100;
+      sim.step(NO_INPUT);
+      most = Math.max(most, there().length);
+      fighting = Math.max(fighting, there().filter(({ figure }) => figure.attack).length);
+      for (const { figure } of there()) if (Math.abs(figure.ragdoll.centre().x - at) < 4) met.add(figure.number);
+    }
+    expect(most, `seed ${seed}`).toBeGreaterThanOrEqual(everybody);
+    expect(met.size, `seed ${seed}`).toBeGreaterThanOrEqual(everybody - 1);
+    expect(fighting).toBeLessThan(5);
+  }, 120_000);
 });
 
 describe('a hole in the floor', () => {

@@ -465,14 +465,38 @@ const ARROW_PARTS = { shaft: 0.09, head: ARROW.height / 2, neck: 0.1 };
 const CRACKS = [-0.55, -0.44, -0.29, -0.2, -0.05, 0.1, 0.19, 0.3, 0.4, 0.55];
 export const SHATTER_SECONDS = 1.6;
 const SHARD_FADE_SECONDS = 0.5;
+// further down than anybody sees
+const DEEPEST = 30;
 
 // what is left of an arrow, a crate, or whatever else was in the way
-export function shards(event: SimEvent, time: number, floor = 0): Shard[] {
-  if (time > SHATTER_SECONDS) return [];
-  if (event.kind === 'shatter') return scattered(turned(arrowPieces(), event.angle ?? 0), event.middle, event.direction, time, floor).map(shard => ({ ...shard, colour: 0x000000 }));
-  const pieces = debris(event);
-  if (pieces.length > 0) return scattered(pieces.map(({ corners }) => corners), event, 'direction' in event ? event.direction ?? 1 : 1, time, floor).map((shard, i) => ({ ...shard, colour: pieces[i]!.colour }));
-  return event.kind === 'smash' ? scattered(planks(event.size, event.angle), event, event.direction, time, floor).map(shard => ({ ...shard, colour: 0xffffff })) : [];
+export function shards(event: SimEvent, time: number, floors: number | readonly number[] = 0, lasts = SHATTER_SECONDS): Shard[] {
+  const whole = time > lasts ? null : broken(event);
+  return whole?.pieces.map((corners, n) => {
+    const floor = typeof floors === 'number' ? floors : floors[n]!, { cx, cy, vx, vy, from } = thrown(whole, n);
+    const flown = Math.min(time, airborne(vy, from.y - floor)), angle = flown * ((n * 3 % 7) - 3) * 4, flat = flown < time ? 0.2 : 1;
+    const at = { x: from.x + vx * flown, y: from.y + vy * flown - GRAVITY * flown * flown / 2 };
+    const outline = corners.map(([x, y]) => ({ x: at.x + (x! - cx) * Math.cos(angle) - (y! - cy) * Math.sin(angle), y: Math.max(floor, at.y + flat * ((x! - cx) * Math.sin(angle) + (y! - cy) * Math.cos(angle))) }));
+    return { outline, opacity: Math.min(1, (lasts - time) / SHARD_FADE_SECONDS), colour: whole.colour(n) };
+  }) ?? [];
+}
+
+// The floor each piece ends up on, further down for those that go over an edge or out of a window, and how long they are there to see
+export function landings(event: SimEvent, floor: number, { open, floorAt }: { open: (from: Point, to: Point) => boolean; floorAt: (x: number, y: number) => number }): { floors: number[]; lasts: number } {
+  const whole = broken(event);
+  let longest = 0;
+  const floors = whole?.pieces.map((_, n) => {
+    const { vx, vy, from } = thrown(whole, n), y = Math.max(from.y, floor + 0.1);
+    let lowest = floor;
+    // the further down it goes, the further out it gets
+    for (let i = 0; i < 4; i++) {
+      const x = from.x + vx * airborne(vy, from.y - lowest), under = open({ x: from.x, y }, { x, y }) ? Math.max(floorAt(x, y), from.y - DEEPEST) : lowest;
+      if (under > lowest - 0.01) break;
+      lowest = under;
+    }
+    if (lowest < floor) longest = Math.max(longest, airborne(vy, from.y - lowest));
+    return lowest;
+  }) ?? [];
+  return { floors, lasts: SHATTER_SECONDS + longest };
 }
 
 export interface Shard { outline: Point[]; opacity: number; colour: number }
@@ -501,17 +525,21 @@ function arrowPieces(): number[][][] {
   });
 }
 
-// thrown the way it was hit, spinning, then lying on the floor until they fade
-function scattered(pieces: number[][][], middle: Point, direction: number, time: number, floor: number): Omit<Shard, 'colour'>[] {
-  return pieces.map((corners, n) => {
-    const cx = corners.reduce((sum, [x]) => sum + x!, 0) / corners.length, cy = corners.reduce((sum, [, y]) => sum + y!, 0) / corners.length;
-    const vx = direction * (0.8 + (n * 7 % 11) * 0.32) + cx * 1.5, vy = 0.4 + (n * 5 % 9) * 0.3 + cy * 4, drop = Math.max(0, middle.y + cy - floor - 0.03);
-    const flown = Math.min(time, (vy + Math.sqrt(vy * vy + 2 * GRAVITY * drop)) / GRAVITY), angle = flown * ((n * 3 % 7) - 3) * 4, flat = flown < time ? 0.2 : 1;
-    const at = { x: middle.x + cx + vx * flown, y: middle.y + cy + vy * flown - GRAVITY * flown * flown / 2 };
-    const outline = corners.map(([x, y]) => ({ x: at.x + (x! - cx) * Math.cos(angle) - (y! - cy) * Math.sin(angle), y: Math.max(floor, at.y + flat * ((x! - cx) * Math.sin(angle) + (y! - cy) * Math.cos(angle))) }));
-    return { outline, opacity: Math.min(1, (SHATTER_SECONDS - time) / SHARD_FADE_SECONDS) };
-  });
+interface Broken { pieces: number[][][]; middle: Point; direction: number; colour: (n: number) => number }
+
+function broken(event: SimEvent): Broken | null {
+  if (event.kind === 'shatter') return { pieces: turned(arrowPieces(), event.angle ?? 0), middle: event.middle, direction: event.direction, colour: () => 0x000000 };
+  const pieces = debris(event);
+  if (pieces.length > 0) return { pieces: pieces.map(({ corners }) => corners), middle: event, direction: 'direction' in event ? event.direction ?? 1 : 1, colour: n => pieces[n]!.colour };
+  return event.kind === 'smash' ? { pieces: planks(event.size, event.angle), middle: event, direction: event.direction, colour: () => 0xffffff } : null;
 }
+
+// the way it was hit, spinning, then lying on the floor until they fade
+function thrown({ pieces, middle, direction }: Broken, n: number): { cx: number; cy: number; vx: number; vy: number; from: Point } {
+  const corners = pieces[n]!, cx = corners.reduce((sum, [x]) => sum + x!, 0) / corners.length, cy = corners.reduce((sum, [, y]) => sum + y!, 0) / corners.length;
+  return { cx, cy, vx: direction * (0.8 + (n * 7 % 11) * 0.32) + cx * 1.5, vy: 0.4 + (n * 5 % 9) * 0.3 + cy * 4, from: { x: middle.x + cx, y: middle.y + cy } };
+}
+const airborne = (vy: number, drop: number): number => (vy + Math.sqrt(vy * vy + 2 * GRAVITY * Math.max(0, drop - 0.03))) / GRAVITY;
 
 // pink first, then the gang
 const ENEMY_COLOURS = [0xe6005c, 0x7b00ff, 0x0a4a10, 0x0e0a50, 0x5a5a00, 0x7a0a1e];

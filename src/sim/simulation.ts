@@ -91,6 +91,9 @@ const STAGGER_MOMENTUM = 30;
 const FLOOR_MOMENTUM = 55;
 const NECK_HEIGHT = 1.375;
 const NEXT_ENEMY_SECONDS = 3;
+// how long he lies there before he can be called back, and lights up before he moves
+const PASSING_SECONDS = 1.5;
+export const KINDLING_SECONDS = 0.6;
 const NEXT_ENEMY_DISTANCE = 8;
 const MAX_FALLEN = 4;
 const DROPPED_FROM = 4;
@@ -210,6 +213,9 @@ export class Simulation implements Surroundings {
   private readonly frozen = new Set<Stickman>();
   private readonly seed: number;
   private deadSeconds = 0;
+  private called = false;
+  private kindled = 0;
+  private pressed: Input = NO_INPUT;
   private touches: Touch[] = [];
   private readonly lastThud = new Map<Body, number>();
 
@@ -282,6 +288,8 @@ export class Simulation implements Surroundings {
   step(input: Input): void {
     this.events = [];
     this.touches = [];
+    if (this.departed && (Object.keys(input) as (keyof Input)[]).some(key => input[key] && !this.pressed[key])) this.called = true;
+    this.pressed = input;
     this.stickman.update(input, STEP, this);
     const turns = this.turns();
     for (const { figure, mind, asleep } of this.crew) if (!asleep) figure.update(mind?.think(figure, this.stickman, this, STEP, turns.has(figure)) ?? NO_INPUT, STEP, this);
@@ -443,10 +451,24 @@ export class Simulation implements Surroundings {
     }
   }
 
-  // he gets another go, they send somebody else
+  // dead, and waiting for somebody to press a key
+  get departed(): boolean {
+    return this.deadSeconds > PASSING_SECONDS && !this.called;
+  }
+
+  // a key pressed since he died does it too
+  resurrect(): void {
+    this.called ||= this.departed;
+  }
+
+  // he gets another go when he asks for it, they send somebody else
   private replaceDead(): void {
     this.deadSeconds = this.stickman.dead && !this.stickman.doomed ? this.deadSeconds + STEP : 0;
-    if (this.deadSeconds > NEXT_ENEMY_SECONDS) this.bringBack();
+    if (this.called) {
+      if (this.kindled === 0) this.emit({ kind: 'revived', ...point(this.stickman.ragdoll.centre()), strength: 0 });
+      this.kindled += STEP;
+      if (this.kindled > KINDLING_SECONDS) this.bringBack();
+    }
     for (const member of this.crew) member.deadSeconds = member.figure.dead && member.figure.action !== 'held' ? member.deadSeconds + STEP : 0;
     for (const figure of this.fallen) {
       if (this.frozen.has(figure) || figure.ragdoll.stirring(AT_REST_SPEED)) continue;
@@ -475,14 +497,12 @@ export class Simulation implements Surroundings {
   // somebody in one piece gets up again. otherwise he drops in anew, next to what is left of him
   private bringBack(): void {
     const { stickman } = this;
-    if (stickman.ragdoll.lost.length === 0) {
-      stickman.revive();
-      return this.emit({ kind: 'revived', ...point(stickman.ragdoll.centre()), strength: 0 });
-    }
+    this.called = false;
+    this.kindled = this.deadSeconds = 0;
+    if (stickman.ragdoll.lost.length === 0) return stickman.revive();
     this.fallen.push(stickman);
     this.stickman = new Stickman(this.world, this.comingBackAt(stickman.ragdoll.centre()), { seed: this.seed + this.met });
     if (this.crowded) this.stickman.ragdoll.joinCrowd();
-    this.emit({ kind: 'revived', ...point(this.stickman.ragdoll.centre()), strength: 0 });
   }
 
   private comingBackAt({ x, y }: Point): Point {

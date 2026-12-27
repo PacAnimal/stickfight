@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { blessing } from './blessing.ts';
+import { blessing, glow, lit } from './blessing.ts';
 import { explosion, EXPLOSION_SECONDS, OLIVE } from './explosion.ts';
 import { Showdown } from '../sim/showdown.ts';
 import { LEVEL_START, START_WALL, type Interior } from '../sim/level.ts';
@@ -18,7 +18,7 @@ import { SHEDDING_SECONDS, shedding } from './shedding.ts';
 import { interiorShape, vista } from './walls.ts';
 import { DARK, doorArt, darkness, inTheDark, ladderShape, lampShape, lightCone, paneArt, wallShape } from './world.ts';
 import { Brush, type Paint } from './brush.ts';
-import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, grenadeShape, itemShapes, keepsakeShape, LABEL_OFFSET, muzzleFlash, propShape, shards, SHATTER_SECONDS, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
+import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, grenadeShape, itemShapes, keepsakeShape, LABEL_OFFSET, landings, muzzleFlash, propShape, shards, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
 
 const PIXELS_PER_METRE = 100;
 // of a floor with a ladder through it
@@ -47,6 +47,8 @@ const ROUND = { width: 0.05, height: 0.2, gap: 0.035, above: 0.1 };
 const BAR = { width: 2.4, height: 0.12, margin: 0.25, gap: 0.2, row: 0.2 };
 // all of it, with room to spare. shrinks to fit a narrow window
 // the last man in the fight scene. a share of the height of the picture, and seconds
+// over him while he is dead, in metres, bobbing up and down
+const PROMPT = { text: 'Press any key to resurrect', above: 1.1, bob: 0.06, pace: 2.5, margin: 0.2 };
 const TITLE = { name: 'THE DOORMAN', at: 0.7, band: 0.16, opens: 0.12, seconds: 1.8 };
 // metres on the screen, and how many metres of the world go into one of them. large is a share of the picture
 const MAP = {
@@ -77,6 +79,7 @@ export interface GameHandle {
   readonly arrow: Point | null;
   // who is being introduced
   readonly title: string | null;
+  readonly prompt: string | null;
   // what the map shows, and whether it is the large one
   readonly map: { lines: MapLine[]; large: boolean } | null;
   // the angles that shift+W writes beside the joints
@@ -102,6 +105,7 @@ export class GameScene extends Phaser.Scene {
   private pen!: Phaser.GameObjects.Graphics;
   private ammo!: Phaser.GameObjects.Text;
   private title!: Phaser.GameObjects.Text;
+  private prompt!: Phaser.GameObjects.Text;
   private skeletons = false;
   private seen = new Seen();
   private largeMap = false;
@@ -112,8 +116,10 @@ export class GameScene extends Phaser.Scene {
   private stopped = 0;
   private slowness = 1;
   // when he was last brought back
-  private blessed = -Infinity;
-  private effects: { event: SimEvent; born: number; floor: number }[] = [];
+  private blessed = Infinity;
+  // on his feet since then
+  private risen: number | null = null;
+  private effects: { event: SimEvent; born: number; floor: number; floors: number[]; lasts: number }[] = [];
   private readonly heard: string[] = [];
 
   preload(): void {
@@ -124,19 +130,21 @@ export class GameScene extends Phaser.Scene {
     this.pen = this.add.graphics();
     this.ammo = this.add.text(0, 0, '', { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 28, color: '#000' }).setOrigin(0, 0.5).setVisible(false);
     this.title = this.add.text(0, 0, TITLE.name, { fontFamily: 'sans-serif', fontStyle: 'bold italic', fontSize: 64, color: '#fff', padding: { x: 12 } }).setOrigin(0.5).setVisible(false);
+    this.prompt = this.add.text(0, 0, PROMPT.text, { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 34, color: '#000', stroke: '#fff', strokeThickness: 8 }).setOrigin(0.5).setVisible(false);
     for (const [code, control] of Object.entries(KEYS)) {
       const key = this.input.keyboard!.addKey(code);
       key.on('down', () => { this.down.add(control); this.tapped.add(control); });
       key.on('up', () => this.down.delete(control));
     }
     this.input.keyboard!.on('keydown', ({ key, repeat }: KeyboardEvent) => {
+      if (!repeat) this.sim.resurrect();
       if (key === 'Q' && !repeat) this.play(this.show ? null : new Showdown(this.seed()));
       if (key === 'W' && !repeat) this.skeletons = !this.skeletons;
       if (key.toLowerCase() === 'm' && !repeat) this.largeMap = !this.largeMap;
       if (key === 'Escape' && this.show) this.play(null);
     });
     this.game.events.on(Phaser.Core.Events.BLUR, () => this.down.clear());
-    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
+    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, prompt: () => this.prompt.visible ? this.prompt.text : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
     window.__game = {
       get sim() { return current.sim(); },
       get show() { return current.show(); },
@@ -149,6 +157,7 @@ export class GameScene extends Phaser.Scene {
       heard: this.heard,
       get ammo() { return current.ammo(); },
       get title() { return current.title(); },
+      get prompt() { return current.prompt(); },
       get map() { return current.map(); },
       get bars() { return current.bars(); },
       get arrow() { return current.arrow(); },
@@ -194,7 +203,8 @@ export class GameScene extends Phaser.Scene {
     this.seen = new Seen();
     this.tapped.clear();
     this.pending = this.stopped = 0;
-    this.blessed = -Infinity;
+    this.blessed = Infinity;
+    this.risen = null;
     this.slowness = 1;
     this.view = this.shot = opening(this.sim);
   }
@@ -206,10 +216,16 @@ export class GameScene extends Phaser.Scene {
     else this.sim.step(input);
     this.healthBars.update(this.sim, STEP);
     this.tapped.clear();
+    const { stickman } = this.sim;
+    if (!stickman.dead && !stickman.helpless && stickman.action !== 'rise') this.risen ??= this.sim.time;
     for (const event of this.sim.events) {
-      this.effects.push({ event, born: this.sim.time, floor: Math.max(this.sim.floorAt(event.x, event.y + 0.2), event.y - VIEW_HEIGHT_METRES) });
+      const floor = Math.max(this.sim.floorAt(event.x, event.y + 0.2), event.y - VIEW_HEIGHT_METRES);
+      this.effects.push({ event, born: this.sim.time, floor, ...landings(event, floor, { open: (from, to) => this.sim.open(from, to), floorAt: (x, y) => this.sim.floorAt(x, y) }) });
       this.playSound(event);
-      if (event.kind === 'revived') this.blessed = this.sim.time;
+      if (event.kind === 'revived') {
+        this.blessed = this.sim.time;
+        this.risen = null;
+      }
       if ((event.kind === 'slam' || event.kind === 'explosion' || (event.kind === 'hit' && event.thrown)) && !this.manual) {
         const force = event.kind === 'explosion' ? 'blast' : event.kind === 'slam' || event.combo || event.weapon === 'bat' ? 'combo' : 'thrown';
         this.stopped = HIT_STOP_SECONDS[force];
@@ -328,8 +344,8 @@ export class GameScene extends Phaser.Scene {
     this.pen.lineStyle(2, 0x000000);
     for (const casing of casingShapes(this.sim)) this.polygon(casing, 0x000000);
     const dark = this.roomsInView().filter(room => room.dark), hidden = (at: Point): boolean => dark.some(room => inTheDark(room, this.sim.lamps, at));
-    const drawHim = (bones: Capsule[]): void => {
-      for (const bone of bones) this.capsule(bone, hidden(bone.to) ? DARK.him : this.skeletons ? faded(0x000000) : 0x000000);
+    const light = glow(this.sim.time - this.blessed, this.risen === null ? null : this.sim.time - this.risen), drawHim = (bones: Capsule[]): void => {
+      for (const bone of bones) this.capsule(bone, lit(hidden(bone.to) ? DARK.him : this.skeletons ? faded(0x000000) : 0x000000, light));
     };
     drawHim(buriedShape(stickman));
     for (const { figure, colour } of others) for (const bone of figureShape(figure)) this.capsule(bone, this.skeletons ? faded(colour) : colour);
@@ -355,11 +371,12 @@ export class GameScene extends Phaser.Scene {
     this.drawEffects();
     this.pen.lineStyle(2, 0x000000);
     const arrow = this.sim.signpost?.arrow;
-    if (arrow) this.polygon(arrowShape(arrow.at, arrow.angle), 0x000000, arrow.opacity);
+    if (arrow && !this.sim.departed) this.polygon(arrowShape(arrow.at, arrow.angle), 0x000000, arrow.opacity);
     if (this.show) this.letterbox();
     this.drawHud();
     this.drawMap();
     this.titleCard();
+    this.drawPrompt();
   }
 
   private inView(x: number, margin = 1): boolean {
@@ -483,8 +500,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawEffects(): void {
-    this.effects = this.effects.filter(({ event, born }) => this.sim.time - born < (['shatter', 'smash', 'wreck', 'chip', 'door'].includes(event.kind) ? SHATTER_SECONDS : event.kind === 'smoke' ? SMOKE_SECONDS : event.kind === 'explosion' ? EXPLOSION_SECONDS : event.kind === 'foam' ? FOAM_SECONDS : event.kind === 'shed' ? SHEDDING_SECONDS[event.what] : BLOOD_SECONDS));
-    for (const { event, born, floor } of this.effects) {
+    this.effects = this.effects.filter(({ event, born, lasts }) => this.sim.time - born < (['shatter', 'smash', 'wreck', 'chip', 'door'].includes(event.kind) ? lasts : event.kind === 'smoke' ? SMOKE_SECONDS : event.kind === 'explosion' ? EXPLOSION_SECONDS : event.kind === 'foam' ? FOAM_SECONDS : event.kind === 'shed' ? SHEDDING_SECONDS[event.what] : BLOOD_SECONDS));
+    for (const { event, born, floor, floors, lasts } of this.effects) {
       const time = this.sim.time - born, age = time / EFFECT_SECONDS;
       for (const speck of bloodSpecks(event, time, floor)) this.capsule(speck, 0xd00000);
       for (const speck of dustSpecks(event, time, floor)) this.capsule(speck, 0xbbbbbb);
@@ -492,7 +509,7 @@ export class GameScene extends Phaser.Scene {
       for (const { puff, opacity } of foamPuffs(event, time)) this.capsule(puff, 0xdfe6ea, opacity);
       this.paint(shedding(event, time, floor));
       this.paint(explosion(event, time));
-      for (const { outline, opacity, colour } of shards(event, time, floor)) {
+      for (const { outline, opacity, colour } of shards(event, time, floors, lasts)) {
         this.pen.fillStyle(colour, opacity).lineStyle(1.5, colour === 0 ? 0xffffff : 0x000000, opacity);
         this.fill(outline);
         this.pen.strokePoints(outline.map(toPixels), true, true);
@@ -510,6 +527,13 @@ export class GameScene extends Phaser.Scene {
     const x = camera.midPoint.x / PIXELS_PER_METRE - wide, floor = -this.floorMargin(), bar = height * FILM.bar;
     this.pen.fillStyle(0x000000);
     for (const y of [floor, floor + height - bar]) this.fill([{ x, y: y - (y === floor ? 1 : 0) }, { x: x + 2 * wide, y: y - (y === floor ? 1 : 0) }, { x: x + 2 * wide, y: y + bar + (y === floor ? 0 : 1) }, { x, y: y + bar + (y === floor ? 0 : 1) }]);
+  }
+
+  private drawPrompt(): void {
+    const { sim } = this, { left, right } = this.across(), { x, y } = sim.stickman.ragdoll.centre(), scale = this.view.height / VIEW_HEIGHT_METRES;
+    this.prompt.setVisible(sim.departed && !this.show).setScale(scale);
+    const half = this.prompt.displayWidth / PIXELS_PER_METRE / 2 + PROMPT.margin, up = PROMPT.above + PROMPT.bob * Math.sin(sim.time * PROMPT.pace);
+    this.prompt.setPosition(Phaser.Math.Clamp(x, left + half, Math.max(left + half, right - half)) * PIXELS_PER_METRE, -(y + up * scale) * PIXELS_PER_METRE);
   }
 
   // a name for the last one, slammed onto a black band that opens and shuts

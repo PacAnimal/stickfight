@@ -208,6 +208,7 @@ export class Showdown implements Stage {
     // the last one is hard to kill for a while, so he ends up on the floor alive
     else if (this.left === 1 && !this.stunt && (this.spared += STEP) < SPARED_SECONDS) for (const figure of this.standing()) figure.health = Math.max(figure.health, SPARED_HEALTH);
     this.corner();
+    sim.resurrect();
     sim.step(input);
     this.slow = Math.max(0, this.slow - STEP);
     if (this.left === 0 && !this.opening) this.next();

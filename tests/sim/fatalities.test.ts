@@ -29,7 +29,7 @@ describe('what he does to them, they do to him', () => {
       expect([...hero.ragdoll.lost].sort()).toEqual(lostTo(duel).sort());
       // nobody left to bother him while he gets up, or drops in anew
       foe.health = 0;
-      player.wait(8);
+      player.play('wait 2, taunt 0.05, wait 6');
       expect(sim.stickman === hero).toBe(lostTo(duel).length === 0);
       expect(player.now.health).toBe(100);
       expect(sim.stickman.ragdoll.lost).toEqual([]);
@@ -69,7 +69,7 @@ describe('what he does to them, they do to him', () => {
     player.wait(0.2);
     hero.hurt({ damage: 100, launch: [1, 1], spin: 1, knockdown: true }, 1, sim);
     hero.sever('head', 1, sim);
-    player.wait(6);
+    player.play('wait 2, taunt 0.05, wait 4');
     expect(sim.stickman).not.toBe(hero);
     expect(sim.fallen).toEqual([hero]);
     expect(player.now.health).toBe(100);

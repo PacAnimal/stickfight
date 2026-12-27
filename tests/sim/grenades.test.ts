@@ -183,7 +183,7 @@ describe('an enemy with grenades', () => {
 it('brings him back with a choir and some light', () => {
   const { player, him } = carrying(0);
   him.hurt({ damage: 500, launch: [1, 1], spin: 1, knockdown: true }, -1, player.sim);
-  for (let i = 0; i < 80 && him.dead; i++) player.wait(0.1);
+  player.play('wait 2, taunt 0.05, wait 1');
   expect(eventsOf(player.frames, 'revived')).toHaveLength(1);
   expect(player.sim.stickman.dead).toBe(false);
 });

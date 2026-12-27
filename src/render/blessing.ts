@@ -1,8 +1,14 @@
 import type { Point } from '../sim/ragdoll.ts';
+import { KINDLING_SECONDS } from '../sim/simulation.ts';
 import { Brush, type Paint } from './brush.ts';
 
 export const BLESSED_SECONDS = 2.8;
 const LIGHT = 0xffe066, RISING = 1.1;
+export const COOLING_SECONDS = 3;
+
+// how much of the light is in him, from when he was called back, and from when he was on his feet again, if he is
+export const glow = (called: number, risen: number | null): number => called < 0 ? 0 : Math.min(1, called / KINDLING_SECONDS) * (risen === null ? 1 : Math.max(0, 1 - risen / COOLING_SECONDS));
+export const lit = (colour: number, share: number): number => [16, 8, 0].reduce((sum, shift) => sum + (Math.round(((colour >> shift) & 0xff) * (1 - share) + ((LIGHT >> shift) & 0xff) * share) << shift), 0);
 
 // light from above on somebody who gets another go. at is where his feet are
 export function blessing(at: Point, time: number): Paint[] {
