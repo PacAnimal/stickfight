@@ -111,3 +111,15 @@ describe('somebody close on either side', () => {
     expect(pair.every(figure => figure['crowded']('heavyPunch').length === 0)).toBe(true);
   });
 });
+
+it('looks again at who is beside him when one of these goes straight into the next', () => {
+  const { player, pair } = between(0.8, 0.8, 'gun'), { stickman } = player.sim;
+  player.play('heavyPunch 0.02');
+  expect(stickman.attack?.strikes[0]!.move.touches).toBeDefined();
+  for (const figure of pair) figure.health = 0;
+  while (stickman.attack!.phase !== 'recover') player.play(`wait ${1 / 120}`);
+  // pressed at once, so there is no step without one
+  player.play(`heavyPunch ${1 / 120}`);
+  expect(stickman.attack?.phase).toBe('windUp');
+  expect(stickman.attack?.strikes[0]!.move.touches).toBeUndefined();
+});

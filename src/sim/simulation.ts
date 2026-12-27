@@ -135,7 +135,7 @@ const CLASH = { near: 0.13, level: 0.9, lower: 1.7 };
 const HIGH_GROUND = { least: 0.3, damage: 1.25 };
 const LAMP_SWUNG = { by: 1.6, within: 3.5 };
 // somebody on another floor who has heard nothing stands still until he is needed
-const ASLEEP = { height: 1.9, away: 9, heard: 8 };
+const ASLEEP = { height: 1.9, seen: 5, away: 9, heard: 8 };
 // besides those in the room with him, who all come
 const MOST_AWAKE = 5;
 // how near a blow has to be
@@ -407,7 +407,13 @@ export class Simulation implements Surroundings {
     const { x } = this.stickman.ragdoll.centre();
     const gap = (figure: Stickman): number => figure.ragdoll.centre().x - x;
     const ready = this.crew.map(({ figure }) => figure).filter(figure => !figure.helpless && !figure.clinging && this.sameFloor(figure, this.stickman)).sort((a, b) => Math.abs(gap(a)) - Math.abs(gap(b)));
-    return new Set([-1, 1].flatMap(side => ready.find(figure => gap(figure) * side >= 0) ?? []));
+    // and whoever has a gun and a clear view of him from another floor
+    const lookout = this.crew.map(({ figure }) => figure).filter(figure => this.overlooks(figure)).sort((a, b) => Math.abs(gap(a)) - Math.abs(gap(b))).slice(0, 1);
+    return new Set([...[-1, 1].flatMap(side => ready.find(figure => gap(figure) * side >= 0) ?? []), ...lookout]);
+  }
+
+  private overlooks(figure: Stickman): boolean {
+    return isGun(figure.holding?.kind) && !figure.holding!.spent && !figure.helpless && !figure.clinging && !this.sameFloor(figure, this.stickman) && this.sees(figure, this.stickman);
   }
 
   private keepCount(): void {
@@ -895,7 +901,8 @@ export class Simulation implements Surroundings {
       else {
         victim.hurt(dealt, facing, this, at.y);
         // the first of two only opens him up
-        if ((piece ?? homer) && (victim.dead || !move.twice || attacker.attack!.fired > 0)) victim.sever(piece ?? 'head', facing, this);
+        if (move.halves && victim.dead && victim.ragdoll.lost.length === 0) victim.halve(this);
+        else if ((piece ?? homer) && (victim.dead || !move.twice || attacker.attack!.fired > 0)) victim.sever(piece ?? 'head', facing, this);
       }
     }
     else {
@@ -1237,7 +1244,7 @@ export class Simulation implements Surroundings {
     let awake = this.crew.filter(({ asleep }) => !asleep).length;
     for (const member of this.crew.filter(({ asleep }) => asleep)) {
       const at = member.figure.ragdoll.centre(), heard = noise && Math.abs(at.x - x) < ASLEEP.heard;
-      if (!here(member) && (awake >= MOST_AWAKE || !(heard || (Math.abs(at.y - y) < ASLEEP.height && Math.abs(at.x - x) < ASLEEP.away)))) continue;
+      if (!here(member) && (awake >= MOST_AWAKE || !(heard || (Math.abs(at.x - x) < ASLEEP.away && (Math.abs(at.y - y) < ASLEEP.height || (Math.abs(at.y - y) < ASLEEP.seen && this.sees(member.figure, this.stickman))))))) continue;
       this.rouse(member, true);
       if (heard) member.mind?.startle();
       awake++;

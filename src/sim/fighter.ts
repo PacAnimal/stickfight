@@ -1,4 +1,5 @@
 import type { AttackKind } from './attacks.ts';
+import { descentsWith } from './descents.ts';
 import type { Ledge } from './climbs.ts';
 import { isGun, type Door, type Item, type ItemKind } from './items.ts';
 import type { Ladder } from './ladders.ts';
@@ -34,7 +35,7 @@ const COMMITTED_SECONDS = 0.28;
 const RELOADED_REST = 1.5;
 
 // what stands in his way, and how to get past it
-export interface Terrain { loot: readonly Item[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; floorAt(x: number, y: number): number }
+export interface Terrain { loot: readonly Item[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
 // how far he goes for a weapon, how long he looks at it first, and when he gives up on it
 const TEMPTING_DISTANCE = 4;
 const TEMPTED_SECONDS = 0.7;
@@ -68,11 +69,20 @@ const RUN_UP_TO_WALL = 0.5;
 const AT_THE_EDGE = 0.5;
 // leaves somebody who is on his way up room to get there
 const ROOM_AT_THE_TOP = 1.7;
-// how often he comes down with his foot first
-const DEATH_FROM_ABOVE = 3;
+// how often he does something to him on the way down, and how long before he gets there he starts
+const DEATH_FROM_ABOVE = 0.9;
+const DIVING_SECONDS = 0.42;
+// how far from the edge he has to be to be jumped at, or stepped down on
+const HUNTING = { jumps: 4, steps: 1.6 };
+// from another floor: how far he shoots, and how many times before he comes himself
+const SNIPING_DISTANCE = 8;
+const SNIPED = { least: 1, most: 3.99 };
+// what he needs over an edge to get past it, and to jump off it, metres
+const OVER_THE_EDGE = { out: 0.6, standing: 1.65, jumping: 2.6 };
 // no wall higher than this can be jumped at
 const HIGHEST_JUMP = 3.1;
 const AT_LADDER = 0.18;
+const ON_THE_BRINK = 1.5;
 // a hole in the floor that he can get across
 const HOLE_ACROSS = 1.8;
 // how far back he goes to get up speed for it, how fast that has to be, and the most steps he spends on it
@@ -81,7 +91,7 @@ const TAKE_OFF = { from: 1.5, speed: 1.9, steps: 240 };
 const WALKABLE = { step: 0.5, every: 0.28, farthest: 9 };
 // some do not bother with the handle
 const DOOR_KICKERS = 0.4;
-const DIVING_DISTANCE = 1.9;
+const DIVING_DISTANCE = 2.8;
 
 // Plays an enemy by pressing the same keys a person has.
 export class Fighter {
@@ -101,7 +111,10 @@ export class Fighter {
   private jumped = false;
   private backing = 0;
   private pressed = false;
-  private descents = 0;
+  // the key for what he does on this way down, if anything
+  private descent: AttackKind | null | undefined;
+  private sniped = 0;
+  private patience = 0;
   private heldUp = 0;
   private shoves = 0;
   private fetching: { item: Item; time: number; tempted: number } | null = null;
@@ -154,6 +167,7 @@ export class Fighter {
     const input = this.unblock(self, this.decide(self, foe, terrain, dt, turn), terrain, dt);
     this.jumped = input.up;
     this.pressed = input.interact;
+    self.hunting = Boolean(this.descent);
     if (self.sights !== this.sights) self.aim(this.sights);
     return input;
   }
@@ -189,6 +203,8 @@ export class Fighter {
     if (errand) return errand;
     const swagger = this.swagger(self, foe, Math.abs(gap));
     if (swagger) return swagger;
+    const snipes = shut ? null : this.snipe(self, foe, terrain, gap, aimed, dt, turn);
+    if (snipes) return snipes;
     const way = terrain.ledges.length > 0 && !shut ? this.travel(self, foe, terrain) : null;
     if (way) return way;
     const input = { ...NO_INPUT };
@@ -248,6 +264,8 @@ export class Fighter {
     const towards = (goal: number): Input => ({ ...NO_INPUT, [goal > x ? 'right' : 'left']: true });
     if (self.rung) return Math.abs(self.rung.ladder.to - his) < Math.abs(self.rung.ladder.from - his) ? { ...NO_INPUT, up: true } : { ...NO_INPUT, down: true };
     if (self.action === 'air') return this.dive(self, foe);
+    // with his toes over the edge
+    if (y - mine > ON_THE_BRINK && (self.action === 'idle' || self.action === 'walk')) return towards(x + self.ragdoll.facing);
     const near = terrain.ledges.filter(ledge => Math.abs(ledge.x - x) < LOOKING_ROUND), top = near.find(ledge => Math.abs(ledge.x - at.x) < 0.8 && Math.abs(ledge.y - mine) < 0.2);
     if (foe.clinging && top) return Math.abs(at.x - x) < ROOM_AT_THE_TOP ? { ...NO_INPUT, [side > 0 ? 'left' : 'right']: true } : NO_INPUT;
     // straight into a wall
@@ -272,10 +290,13 @@ export class Fighter {
       const gap = near.find(ledge => ledge.side === -side && side * (ledge.x - x) > -0.1 && side * (ledge.x - x) < TAKE_OFF.from && side * (at.x - ledge.x) > 0 && hole(ledge));
       return gap ? this.leap(self, side, side * (gap.x - x)) : null;
     }
-    const edge = near.filter(ledge => Math.abs(ledge.y - mine) < 0.2 && ledge.side * (x - ledge.x) > -0.1).sort((a, b) => Math.abs(a.x - x) + Math.abs(a.x - at.x) - Math.abs(b.x - x) - Math.abs(b.x - at.x))[0];
+    const clear = (ledge: Ledge, high: number): boolean => terrain.open({ x: ledge.x + ledge.side * 0.1, y: mine + 0.9 }, { x: ledge.x - ledge.side * OVER_THE_EDGE.out, y: mine + high });
+    const edge = near.filter(ledge => Math.abs(ledge.y - mine) < 0.2 && ledge.side * (x - ledge.x) > -0.1).sort((a, b) => Number(clear(b, OVER_THE_EDGE.standing)) - Number(clear(a, OVER_THE_EDGE.standing)) || Math.abs(a.x - x) + Math.abs(a.x - at.x) - Math.abs(b.x - x) - Math.abs(b.x - at.x))[0];
     if (!edge) return null;
-    const out = -edge.side;
-    return { ...towards(edge.x + out), up: !hole(edge) && out * (edge.x - x) < AT_THE_EDGE && self.ragdoll.facing === out && !this.jumped };
+    const out = -edge.side, beyond = out * (at.x - edge.x), jumps = !(beyond > -0.2 && beyond < HUNTING.steps);
+    if (out * (edge.x - x) > AT_THE_EDGE) this.descent = undefined;
+    else if (this.descent === undefined) this.descent = beyond > -0.2 && beyond < (isGun(self.holding?.kind) && !self.holding!.spent ? SNIPING_DISTANCE : HUNTING.jumps) ? this.plans(self) : null;
+    return { ...towards(edge.x + out), up: jumps && !hole(edge) && clear(edge, OVER_THE_EDGE.jumping) && out * (edge.x - x) < AT_THE_EDGE && self.ragdoll.facing === out && !this.jumped };
   }
 
   // across a hole that far ahead, at a run. from standing he would only drop into it
@@ -306,12 +327,35 @@ export class Fighter {
     return Math.abs(last - his) < WALKABLE.step;
   }
 
-  // feet first now and then, if there is somebody to land on
-  private dive({ ragdoll, attack }: Stickman, foe: Stickman): Input {
-    const { x, y } = ragdoll.centre(), at = foe.ragdoll.centre(), ahead = ragdoll.facing * (at.x - x);
-    if (attack || ahead < 0 || ahead > DIVING_DISTANCE || y - at.y < 0.3 || this.rest > 0) return NO_INPUT;
-    this.rest = FIRST_REST * this.caution;
-    return { ...NO_INPUT, heavyKick: this.descents++ % DEATH_FROM_ABOVE === 0 };
+  // with a gun and a clear view he has a few goes from up there first
+  private snipe(self: Stickman, foe: Stickman, terrain: Terrain, gap: number, aimed: number, dt: number, turn: boolean): Input | null {
+    const high = Math.abs(self.feet().y - foe.feet().y) > OTHER_FLOOR;
+    if (!high && self.action !== 'air') this.sniped = 0;
+    if (!high || !isGun(self.holding?.kind) || self.holding!.spent || self.clinging || self.action === 'air' || Math.abs(gap) > SNIPING_DISTANCE || !terrain.sees(self, foe)) return null;
+    if (this.sniped === 0) this.patience = Math.floor(this.between(SNIPED));
+    if (this.sniped > 0 && this.sniped >= this.patience) return null;
+    if (Math.abs(gap) > ON_TOP && self.ragdoll.facing !== Math.sign(gap)) return { ...NO_INPUT, [gap > 0 ? 'right' : 'left']: true };
+    const input = this.gunplay(self, foe, Math.max(REACH, Math.abs(gap)), aimed, dt, turn);
+    if (input.lightPunch) this.sniped++;
+    return input;
+  }
+
+  private plans({ holding, armless }: Stickman): AttackKind | null {
+    const ways = descentsWith(holding && !holding.spent ? holding.kind : null).filter(({ key }) => !armless || key === 'heavyKick');
+    return ways.length > 0 && this.roll() < DEATH_FROM_ABOVE ? ways[Math.floor(this.roll() * ways.length)]!.key : null;
+  }
+
+  // on him from above, if there is somebody to land on. a gun goes off as soon as he is over the edge
+  private dive(self: Stickman, foe: Stickman): Input {
+    const { ragdoll, attack } = self, { x } = ragdoll.centre(), at = foe.ragdoll.centre(), ahead = ragdoll.facing * (at.x - x);
+    if (attack || ahead < 0 || foe.dead || !this.descent) return NO_INPUT;
+    const shoots = this.descent === 'lightPunch';
+    this.sights = shoots ? foe.ragdoll.end('torso', 'start') : null;
+    if (!shoots && (ahead > DIVING_DISTANCE || self.dropTo(foe) > DIVING_SECONDS)) return NO_INPUT;
+    const key = this.descent;
+    this.descent = null;
+    this.rest = Math.max(this.rest, FIRST_REST * this.caution);
+    return { ...NO_INPUT, [key]: true };
   }
 
   // points it at him for everybody to see, and hits with it when he gets too close

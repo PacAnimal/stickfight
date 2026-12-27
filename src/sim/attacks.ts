@@ -38,6 +38,10 @@ export interface Move {
   lunge?: number;
   // only for the air, where he goes forwards at least this fast
   aloft?: number;
+  // comes down this far in front of whoever is below him, metres
+  lands?: number;
+  // if it kills, there are two of him
+  halves?: true;
   // hits with his elbow or knee instead of the end of the limb
   joint?: 'nearUpperArm' | 'nearThigh' | 'head';
   // how much nearer than usual he gets for it, metres
