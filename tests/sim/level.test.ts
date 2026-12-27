@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { shards, SHATTER_SECONDS } from '../../src/render/shapes.ts';
-import { Level, LEVEL_START, type Ground, type Stretch } from '../../src/sim/level.ts';
+import { Level, LEVEL_START, STANDING_ROOM, type Ground, type Stretch } from '../../src/sim/level.ts';
 import { HEALTH_KIT } from '../../src/sim/healthKit.ts';
 import { ROOMS, type Theme } from '../../src/sim/rooms.ts';
 import { DECOR } from '../../src/sim/scenery.ts';
@@ -29,6 +29,15 @@ function grown(seed: number): Stretch {
 }
 
 describe('a level', () => {
+  it('has no slab so low over another that nobody can stand under the end of it', () => {
+    for (const seed of SEEDS) {
+      const { platforms } = grown(seed);
+      for (const under of platforms) for (const { from, to, y, thickness } of platforms) {
+        if (y - thickness > under.y + 0.05 && from < under.to + 0.2 && to > under.from - 0.2) expect(y - thickness - under.y, `seed ${seed}, ${from.toFixed(1)}`).toBeGreaterThanOrEqual(STANDING_ROOM);
+      }
+    }
+  });
+
   it('is the same every time for the same seed, and another for another', () => {
     expect(grown(3)).toEqual(grown(3));
     expect(grown(3)).not.toEqual(grown(4));

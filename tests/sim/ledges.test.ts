@@ -4,6 +4,8 @@ import { RISES } from '../../src/sim/rises.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import type { Stretch } from '../../src/sim/level.ts';
 import { expectIntact, expectStanding, highest } from './helpers.ts';
+import { STEP } from '../../src/sim/simulation.ts';
+import { NO_INPUT } from '../../src/sim/stickman.ts';
 
 const WALL = 0.8;
 const HIGH = 2.5;
@@ -178,4 +180,22 @@ describe('under a platform', () => {
       expectIntact(player.frames);
     }
   });
+});
+
+it('nobody hangs in the air by his armpit over the edge of a slab', () => {
+  const { sim } = new Playtester({ props: false, level: true, seed: 1 }), floor = sim.stickman.ragdoll.floor().height, y = floor + 2.7;
+  (sim as unknown as { posts: unknown[] }).posts = [];
+  sim.crew.length = 0;
+  sim.build({ platforms: [{ from: 6, to: 9, y, thickness: 0.24 }], ledges: [{ x: 6, y, side: 1, wall: false }, { x: 9, y, side: -1, wall: false }] });
+  const foe = sim.sendIn({ x: 6.2, y: y + 0.8, fights: false });
+  foe['enter']('air', 0.1);
+  let still = 0, longest = 0;
+  for (let i = 0; i < 4 / STEP; i++) {
+    sim.step(NO_INPUT);
+    const { x, y: rising } = foe.ragdoll.velocity();
+    still = foe.action === 'air' && Math.hypot(x, rising) < 0.35 ? still + STEP : 0;
+    longest = Math.max(longest, still);
+  }
+  expect(longest).toBeLessThan(0.5);
+  expect(foe.action).toBe('idle');
 });

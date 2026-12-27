@@ -37,10 +37,10 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'doorFall'; way: number }
   // a crate to pieces, from its middle
   | { kind: 'smash'; direction: number; size: number; angle: number }
-  // something that stood there for show, or a window, from its middle
-  | { kind: 'wreck'; what: DecorKind | PartKind | 'pane'; direction: number; width: number; height: number; serial: number }
+  // something that stood there for show, or a window, from its middle, and the weapon that did it
+  | { kind: 'wreck'; what: DecorKind | PartKind | 'pane'; by?: ItemKind; direction: number; width: number; height: number; serial: number }
   // bits of it as it is hit, and whether something larger came off
-  | { kind: 'chip'; what: DecorKind | 'crate'; off: boolean; direction: number; width: number; height: number; serial: number }
+  | { kind: 'chip'; what: DecorKind | 'crate'; by?: ItemKind; off: boolean; direction: number; width: number; height: number; serial: number }
   // something catches fire, or has not gone out yet
   | { kind: 'fire'; what: 'catch' | 'crackle' }
   // what comes out of it as it is hit, from its middle, whether it breaks or not

@@ -51,6 +51,8 @@ it('nothing makes a noise while nothing happens', () => {
 describe('sounds', () => {
   const at = { x: 0, y: 0, strength: 3 };
   const materials: Material[] = ['concrete', 'wood', 'leather', 'rubber', 'steel', 'brass', 'glass'];
+  const ARMED = ['sword', 'bat', 'extinguisher'] as const;
+  const against = (weapon: ItemKind, material: Material): SimEvent & { kind: 'hit' } => ({ ...at, kind: 'hit', attack: 'lightPunch', weapon, material, thrown: false });
   const events: SimEvent[] = [
     ...materials.flatMap(material => (['step', 'land', 'impact', 'thud'] as const).map(kind => ({ ...at, kind, material }))),
     ...ATTACK_KINDS.flatMap(attack => ([null, 'sword'] as const).flatMap(weapon => [
@@ -72,6 +74,10 @@ describe('sounds', () => {
     ...(Object.keys(ITEMS) as ItemKind[]).map(item => ({ ...at, kind: 'thud' as const, material: 'steel' as const, item })), ...[1, 6].map(strength => ({ ...at, strength, kind: 'thud' as const, material: 'flesh' as const })),
     ...(Object.keys(GORE) as Gore[]).map(what => ({ ...at, kind: 'gore' as const, what })), { ...at, kind: 'sever', bone: 'nearThigh', torn: true },
     { ...at, kind: 'hit', attack: 'heavyPunch', weapon: null, material: 'flesh', thrown: false, clonks: true },
+    ...ARMED.flatMap(weapon => [
+      ...[...materials, 'flesh' as const].map(material => against(weapon, material)), ...(['lightPunch', 'heavyPunch'] as const).flatMap(attack => [true, false].flatMap(thrown => ([undefined, 'head', 'groin'] as const).map(spot => ({ ...at, kind: 'hit' as const, attack, weapon, material: 'flesh' as const, thrown, ...(spot && { spot }) })))),
+      ...(Object.keys(DECOR) as DecorKind[]).flatMap(what => [{ ...at, kind: 'chip' as const, what, by: weapon, off: true, direction: 1, width: 0.5, height: 0.5, serial: 3 }, { ...at, kind: 'wreck' as const, what, by: weapon, direction: 1, width: 0.5, height: 0.5, serial: 3 }]),
+    ]),
     { ...at, kind: 'hoop', does: 'basket' }, { ...at, kind: 'hoop', does: 'rim' }, { ...at, kind: 'doorFall', way: 1 }, { ...at, kind: 'lampOn' }, { ...at, kind: 'clash' }, { ...at, kind: 'print' },
     ...(['floor', 'carpet', 'parquet', 'tiles', 'grating', 'street', 'wet', 'stairs', 'rung', 'crate'] as Surface[]).flatMap(surface => (['step', 'land'] as const).map(kind => ({ ...at, kind, material: 'concrete' as const, surface }))),
     ...(['open', 'rummage', 'done'] as const).map(does => ({ ...at, kind: 'kit' as const, does })),
@@ -94,6 +100,19 @@ describe('sounds', () => {
 
   it('a door blasted off its hinges is more than one sound', () => {
     expect(layersOf(cueFor({ ...at, kind: 'door', open: true, kicked: true, torn: true, blasted: true })!).map(({ sounds }) => sounds[0])).toEqual(['doorBlast', 'doorHinge']);
+  });
+
+  it('a sword, a bat and an extinguisher sound different, and each of them different against everything', () => {
+    const heard = ARMED.flatMap(weapon => (['concrete', 'wood', 'leather', 'steel', 'glass', 'flesh'] as const).map(material => cueFor(against(weapon, material))!.sounds.join()));
+    expect(new Set(heard).size).toBe(heard.length);
+  });
+
+  it.each([['sword', 'locker', 'sliceSteel1'], ['bat', 'locker', 'batSteel'], ['extinguisher', 'cubicle', 'tankStone'], ['sword', 'armchair', 'sliceCloth']] as const)('a %s against a %s is heard as that', (weapon, what, sound) => {
+    const player = alone(), { sim } = player;
+    sim.stickman.take(sim['lay'](weapon, 0));
+    sim.build({ fittings: [{ kind: what, x: 0.7, y: 0 }] });
+    const chips = player.play('wait 0.3, lightPunch, wait 0.6, lightPunch, wait 1').flatMap(({ events: happened }) => happened).filter(({ kind }) => kind === 'chip' || kind === 'wreck');
+    expect(chips.flatMap(event => layersOf(cueFor(event)!).flatMap(({ sounds }) => sounds))).toContain(sound);
   });
 
   it('gets louder with force', () => {

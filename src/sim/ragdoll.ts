@@ -111,6 +111,8 @@ export class Ragdoll {
   dropping = false;
   // on his way up a wall, he touches nothing at all
   ghost = false;
+  // an arm or a leg is over the edge of something, and lets go until he is clear of it
+  snagged = false;
   // some of him may be inside a wall or the floor, after passing through it or turning
   private buried = false;
   private slippery = false;
@@ -291,7 +293,7 @@ export class Ragdoll {
   }
 
   // has his hold on the floor back
-  private steady(): void {
+  steady(): void {
     if (!this.slippery) return;
     this.slippery = false;
     for (const body of this.parts) rub(body, BONE_FRICTION);
@@ -380,6 +382,13 @@ export class Ragdoll {
     for (const name of deep) this.collide(name, 0);
   }
 
+  // nothing holds him up but an elbow or a knee
+  unhook(away: number): void {
+    this.snagged = true;
+    for (const name of LIMBS) if (this.own.includes(name)) this.collide(name, 0);
+    this.addVelocity(away - this.velocity().x, 0);
+  }
+
   // turning can leave a limb inside something, and the solver may pull it out on the wrong side.
   // such a limb only feels the floor until it is clear.
   untangle(): void {
@@ -387,6 +396,11 @@ export class Ragdoll {
       for (const name of this.own) this.collide(name, 0);
       this.buried = true;
       return;
+    }
+    if (this.snagged) {
+      this.snagged = this.own.some(name => this.sunk(name, 0, 0));
+      if (this.snagged) for (const name of LIMBS) if (this.own.includes(name)) this.collide(name, 0);
+      if (this.snagged) return;
     }
     if (this.buried && this.digOut()) return;
     this.slip();

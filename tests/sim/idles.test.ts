@@ -31,6 +31,17 @@ describe('what he gets up to', () => {
     expect(him.holding?.kind ?? null).toBe(weapon);
   });
 
+  it.each([undefined, 'sword', 'gun', 'shotgun', 'rifle', 'bat', 'extinguisher'] as const)('keeps finding something to do for minutes on end, with %s', weapon => {
+    const player = new Playtester({ props: false }), { sim } = player, him = sim.stickman;
+    if (weapon) him.take(sim['lay'](weapon, 0));
+    let times = 0;
+    for (let i = 0, was = false; i < 120 * 60; i++, was = him.taunting) {
+      player.wait(1 / 60);
+      if (him.taunting && !was) times++;
+    }
+    expect(times).toBeGreaterThan(2);
+  });
+
   it('sits on the floor to sleep, not above it', () => {
     const { player, him } = idling(called('Forty winks'));
     player.wait(4);

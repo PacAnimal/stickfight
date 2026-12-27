@@ -550,11 +550,18 @@ export class Simulation implements Surroundings {
     return !this.level || Math.abs(one.ragdoll.centre().y - other.ragdoll.centre().y) < OTHER_FLOOR;
   }
 
+  // a head over the edge of something is enough
   sees(one: Stickman, other: Stickman): boolean {
-    const from = one.ragdoll.end('torso', 'start'), to = other.ragdoll.end('torso', 'start');
+    const from = one.ragdoll.end('torso', 'start');
+    return this.open(from, other.ragdoll.end('torso', 'start')) || this.open(from, other.ragdoll.end('head', 'end'));
+  }
+
+  // nothing solid in between, or only a door without its glass
+  open(from: Point, to: Point): boolean {
     let clear = true;
-    this.world.rayCast(new Vec2(from.x, from.y), new Vec2(to.x, to.y), fixture => {
-      if (fixture.isSensor() || fixture.getBody().isDynamic()) return -1;
+    this.world.rayCast(new Vec2(from.x, from.y), new Vec2(to.x, to.y), (fixture, at) => {
+      const door = this.doors.find(({ body }) => body === fixture.getBody());
+      if (door ? door.open || (door.shattered && door.inGlass(at.y - door.y)) : fixture.isSensor() || fixture.getBody().isDynamic()) return -1;
       clear = false;
       return 0;
     });
@@ -995,12 +1002,12 @@ export class Simulation implements Surroundings {
   }
 
   // whether that was the end of it
-  private strike(thing: Decor, strength: number, way: number, blow?: object): boolean {
-    const { kind, hits, middle, serial, fallen: { length: pieces } } = thing, ended = thing.take(strength, way, blow), { direction } = thing, { width, height, sheds } = DECOR[kind];
+  private strike(thing: Decor, strength: number, way: number, blow?: object, weapon?: ItemKind | null): boolean {
+    const { kind, hits, middle, serial, fallen: { length: pieces } } = thing, ended = thing.take(strength, way, blow), { direction } = thing, { width, height, sheds } = DECOR[kind], by = weapon ? { by: weapon } : {};
     if (kind === POWERS && thing.hits > hits) this.power(thing);
     if (sheds && thing.hits > hits) this.emit({ kind: 'shed', what: sheds, ...middle, width, height, direction, serial: serial + hits, strength });
-    if (thing.hits > hits && !ended && strength > 0) this.emit({ kind: 'chip', what: kind, off: thing.fallen.length > pieces, ...middle, width, height, direction, serial: serial + hits, strength });
-    if (ended) this.emit({ kind: 'wreck', what: kind, ...middle, width, height, direction, serial, strength });
+    if (thing.hits > hits && !ended && strength > 0) this.emit({ kind: 'chip', what: kind, ...by, off: thing.fallen.length > pieces, ...middle, width, height, direction, serial: serial + hits, strength });
+    if (ended) this.emit({ kind: 'wreck', what: kind, ...by, ...middle, width, height, direction, serial, strength });
     return ended;
   }
 
@@ -1054,14 +1061,14 @@ export class Simulation implements Surroundings {
   private wreck(): void {
     const { decor, lamps } = this;
     if (decor.length === 0 && lamps.length === 0 && !this.props.some(({ kind }) => kind === 'pane')) return;
-    const hero = this.stickman.ragdoll.centre(), take = (thing: Decor, power: number, direction: number, blow?: object, sharp = false): void => {
-      const ended = this.strike(thing, thing.kind === PUNCTURED && !sharp ? 0 : power, direction, blow);
+    const hero = this.stickman.ragdoll.centre(), take = (thing: Decor, power: number, direction: number, blow?: object, sharp = false, by?: ItemKind | null): void => {
+      const ended = this.strike(thing, thing.kind === PUNCTURED && !sharp ? 0 : power, direction, blow, by);
       if (ended && thing.kind === PUNCTURED) this.canisters.push(new Canister(this.world, thing.middle, thing.direction, thing.serial));
     };
-    const hit = (thing: Decor, touches: Touches, power: number, direction: number, blow: object, sharp: boolean): void => {
+    const hit = (thing: Decor, touches: Touches, power: number, direction: number, blow: object, sharp: boolean, by?: ItemKind | null): void => {
       const { hits } = thing;
       this.breakOff(thing, direction, sharp, touches);
-      take(thing, power, direction, blow, sharp);
+      take(thing, power, direction, blow, sharp, by);
       if (thing.hits > hits && thing.catches(touches) && this.catchesFire(thing.serial)) {
         thing.ignite();
         this.emit({ kind: 'fire', what: 'catch', x: thing.fire!.x, y: thing.fire!.y, strength: 3 });
@@ -1070,7 +1077,7 @@ export class Simulation implements Surroundings {
     for (const event of this.events) {
       if (event.kind === 'hit') {
         const power = event.thrown ? WRECKING.thrown : event.attack.startsWith('heavy') || event.weapon ? WRECKING.heavy : WRECKING.light;
-        for (const thing of decor.filter(one => one.near(event))) hit(thing, touching(event), power, event.x - hero.x || 1, event, event.weapon === 'sword' && thing.kind !== PUNCTURED);
+        for (const thing of decor.filter(one => one.near(event))) hit(thing, touching(event), power, event.x - hero.x || 1, event, event.weapon === 'sword' && thing.kind !== PUNCTURED, event.weapon);
         if (event.thrown) for (const lamp of lamps) if (Math.hypot(lamp.x - event.x, lamp.y - event.y) < LAMP_SWUNG.within) lamp.push(LAMP_SWUNG.by * (Math.sign(event.x - hero.x) || 1));
       }
       if (event.kind === 'shot') for (const to of [event.to, ...event.others]) {
@@ -1094,7 +1101,7 @@ export class Simulation implements Surroundings {
         const half = strike.weapon === 'sword' ? ITEMS.sword.length / 2 : 0, hilt = limb.getWorldPoint(new Vec2(-half - SKELETON.nearForearm.length, 0)), point = limb.getWorldPoint(new Vec2(half, 0));
         for (const thing of decor) {
           if (half && thing.kind === PUNCTURED && thing.crossed(hilt, point)) take(thing, power, ragdoll.facing, limb, true);
-          else if (thing.near(at, 0)) hit(thing, touching(half > 0 ? point : at), power, ragdoll.facing, strike, half > 0 && thing.kind !== PUNCTURED);
+          else if (thing.near(at, 0)) hit(thing, touching(half > 0 ? point : at), power, ragdoll.facing, strike, half > 0 && thing.kind !== PUNCTURED, strike.weapon);
         }
         if (!strike.weapon) this.knockLamps(figure, strike, limb, 0);
       }

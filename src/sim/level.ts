@@ -397,7 +397,7 @@ export class Level {
       // over the end of the last one on the way up, clear of it on the way down
       const down = up > 3;
       left = right + (down ? this.between(0.3, 1) : -this.between(0.3, 0.9));
-      up = down ? this.between(...OVERHEAD) : up + this.between(1.6, 2.2);
+      up = down ? this.between(...OVERHEAD) : up + this.between(...GALLERY.next);
     }
     this.guards(from + 4, last);
   }

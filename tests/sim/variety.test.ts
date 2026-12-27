@@ -45,9 +45,9 @@ describe('with nobody about', () => {
   };
 
   it('he gets bored, a different way each time', () => {
-    const player = alone(), [first, second] = idles(player, 26);
-    expect(first!.time).toBeGreaterThan(6.5);
-    expect(second!.time - first!.time).toBeGreaterThan(9);
+    const player = alone(), [first, second] = idles(player, 56);
+    expect(first!.time).toBeGreaterThan(14);
+    expect(second!.time - first!.time).toBeGreaterThan(18);
     expect(looks([first!.target, second!.target])).toBe(2);
     expectIntact(player.frames);
     player.play('wait 3');
@@ -55,7 +55,7 @@ describe('with nobody about', () => {
   });
 
   it('not with an enemy near', () => {
-    expect(idles(new Playtester({ props: false, enemy: { x: 4, fights: false } }), 12)).toEqual([]);
+    expect(idles(new Playtester({ props: false, enemy: { x: 4, fights: false } }), 24)).toEqual([]);
   });
 });
 

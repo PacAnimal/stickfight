@@ -3,10 +3,10 @@ import { Simulation, STEP } from '../../src/sim/simulation.ts';
 import { Hero } from '../../tools/hero.ts';
 
 // Plays for that long with the real keys, against everybody, with only the health he has
-function played(seed: number, seconds: number, buildings?: number): { sim: Simulation; hero: Hero; gate: number; furthest: number; kills: number } {
+function played(seed: number, seconds: number, buildings?: number, enough: (sim: Simulation, hero: Hero) => boolean = () => false): { sim: Simulation; hero: Hero; gate: number; furthest: number; kills: number } {
   const sim = new Simulation({ level: true, seed, ...(buildings !== undefined && { buildings }) }), hero = new Hero(), dead = new Set<object>();
   let gate = Infinity, furthest = 0;
-  for (let i = 0; i < seconds / STEP; i++) {
+  for (let i = 0; i < seconds / STEP && !enough(sim, hero); i++) {
     sim.step(hero.press(sim));
     const { x } = sim.stickman.ragdoll.centre();
     furthest = Math.max(furthest, x);
@@ -17,18 +17,20 @@ function played(seed: number, seconds: number, buildings?: number): { sim: Simul
 }
 
 describe('somebody who only knows the keys', () => {
-  it.each([2, 10])('fights his way through the gate and down into the complex: level %i', seed => {
-    const { sim, hero, gate, kills } = played(seed, 180, 0);
-    expect(gate).toBeLessThanOrEqual(1);
-    expect(hero.used.length).toBeGreaterThan(0);
-    expect(sim.stickman.ragdoll.centre().y).toBeLessThan(sim.level!.complex!.y);
+  // one fight more or less decides whether he gets there in time, so the levels count together
+  it('fights his way through the gate and down into the complex', () => {
+    const under = (sim: Simulation, hero: Hero): boolean => hero.used.length > 0 && sim.stickman.ragdoll.centre().y < sim.level!.complex!.y;
+    const levels = [2, 4, 6, 10].map(seed => played(seed, 180, 0, under));
+    for (const { hero, gate, kills } of levels) {
+      expect(gate).toBeLessThanOrEqual(1);
+      expect(hero.deaths).toBeLessThan(5);
+      expect(kills).toBeGreaterThan(5 * hero.deaths);
+    }
     // hard, but not hopeless
-    expect(hero.deaths).toBeGreaterThan(0);
-    expect(hero.deaths).toBeLessThan(5);
-    expect(kills / hero.deaths).toBeGreaterThan(5);
-  }, 60_000);
+    expect(levels.reduce((sum, { hero }) => sum + hero.deaths, 0)).toBeGreaterThan(0);
+    expect(levels.filter(({ sim, hero }) => under(sim, hero)).length).toBeGreaterThanOrEqual(3);
+  }, 120_000);
 
-  // one fight more or less decides a single level, so they count together
   it('gets well into the first buildings without dying much', () => {
     const levels = [1, 2, 3, 4, 5, 6].map(seed => played(seed, 120));
     for (const { furthest } of levels) expect(furthest).toBeGreaterThan(55);

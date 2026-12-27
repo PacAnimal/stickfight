@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CRATE_DESIGNS, crateArt, shards, SHATTER_SECONDS } from '../../src/render/shapes.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
+import { NO_INPUT } from '../../src/sim/stickman.ts';
 import type { Key } from '../../src/sim/playtester.ts';
 import { eventsOf, expectIntact } from './helpers.ts';
 
@@ -131,5 +132,33 @@ describe('a crate', () => {
       expect(opacity).toBeLessThan(0.2);
       for (const { y } of outline) expect(y).toBeLessThan(0.2);
     }
+  });
+});
+
+describe('on top of a big crate, with somebody on his way up it', () => {
+  // fires so long after the other one's hair gets near the edge
+  const firesAt = (weapon: 'shotgun' | 'rifle' | 'gun', seed: number, steps: number): { hit: boolean; showed: boolean } => {
+    const { sim } = new Playtester({ props: false, level: true, seed }), { stickman: { ragdoll } } = sim, size = 1.6, top = ragdoll.floor().height + size, edge = 6 + size / 2;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    sim['addCargo'](6, top - size, size);
+    ragdoll['shift'](edge - 1.3 - ragdoll.end('torso', 'end').x, top + 0.02);
+    sim.stickman.take(sim['lay'](weapon, edge - 1.3, top));
+    for (let i = 0; i < 60; i++) sim.step(NO_INPUT);
+    const foe = sim.sendIn({ x: edge + 0.5, y: top - size + 1.35 }), over = (bone: 'torso' | 'head', at: 'start' | 'end'): number => foe.ragdoll.end(bone, at).y - top;
+    let pressed = -1;
+    for (let i = 0; i < 900; i++) {
+      if (pressed < 0 && foe.clinging && over('head', 'end') > -0.3) pressed = i + steps;
+      const showed = over('torso', 'start') > 0, { health } = foe;
+      sim.step({ ...NO_INPUT, lightPunch: pressed >= 0 && i >= pressed && i < pressed + 4 });
+      if (sim.events.some(({ kind }) => kind === 'shot')) return { hit: foe.health < health, showed };
+    }
+    throw new Error('never fired');
+  };
+
+  it.each(['shotgun', 'rifle', 'gun'] as const)('hits him with the %s as soon as his head is over the edge', weapon => {
+    const shots = [1, 2, 3, 4, 5, 6].flatMap(seed => [6, 12, 18].map(steps => firesAt(weapon, seed, steps))).filter(({ showed }) => showed);
+    expect(shots.length).toBeGreaterThan(3);
+    for (const { hit } of shots) expect(hit).toBe(true);
   });
 });

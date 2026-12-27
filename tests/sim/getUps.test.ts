@@ -3,7 +3,8 @@ import { place } from '../../src/sim/ragdoll.ts';
 import { describe, expect, it } from 'vitest';
 import { GET_UPS } from '../../src/sim/getUps.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
-import type { Stickman } from '../../src/sim/stickman.ts';
+import { STEP } from '../../src/sim/simulation.ts';
+import { NO_INPUT, type Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact, expectStanding, withProps } from './helpers.ts';
 
 const BLOW = { damage: 1, launch: [1.5, 3] as [number, number], spin: 4, knockdown: true };
@@ -176,4 +177,18 @@ it('hits nobody when he just gets up', () => {
   player.hold(side === 1 ? 'right' : 'left', 0.2);
   player.wait(1.5);
   expect(eventsOf(player.frames, 'hit')).toHaveLength(0);
+});
+
+it('somebody propped up on something does not glide off across the floor, and gets up in the end', () => {
+  const { sim } = new Playtester({ props: false, enemy: { x: 3, fights: false } }), { figure } = sim.crew[0]!, { ragdoll } = figure, { torso } = ragdoll.bodies, from = ragdoll.centre().x;
+  figure['fall']();
+  let furthest = 0;
+  for (let i = 0; i < 8 / STEP && (figure.action as string) !== 'idle'; i++) {
+    const { y } = torso.getPosition();
+    if (y < 0.9) torso.applyForceToCenter({ x: 0, y: 0.95 * ragdoll.mass * 9.81 * (y < 0.75 ? 1.2 : 1) }, true);
+    sim.step(NO_INPUT);
+    furthest = Math.max(furthest, Math.abs(ragdoll.centre().x - from));
+  }
+  expect(figure.action).toBe('idle');
+  expect(furthest).toBeLessThan(1.5);
 });
