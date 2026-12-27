@@ -7,7 +7,7 @@ import type { Stickman } from '../../src/sim/stickman.ts';
 import { JankWatch } from '../../tools/jank.ts';
 import { eventsOf, expectIntact } from './helpers.ts';
 
-const GUNS = ['gun', 'shotgun', 'rifle'] as const;
+const GUNS = ['gun', 'shotgun', 'rifle', 'sniper'] as const;
 const LONG_GUNS = ['shotgun', 'rifle'] as const;
 
 function armed(kind: ItemKind): Playtester {
@@ -138,6 +138,8 @@ it.each(LONG_GUNS)('looks down the sights of a %s at a distance, and has it at h
 it.each(GUNS)('is thrown up a little by every shot of a %s, and comes back down', kind => {
   const player = armed(kind), { stickman } = player.sim;
   player.sim.sendIn({ x: 4, fights: false, health: 1000 });
+  // or he blows the smoke off it after a shot that kills
+  if (kind === 'sniper') player.sim.sendIn({ x: 5.5, fights: false });
   player.wait(0.8);
   const up = (): number => Math.asin(stickman.holding!.direction().y) * 180 / Math.PI, level = up();
   let highest = -Infinity;

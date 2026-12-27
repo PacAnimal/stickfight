@@ -1,11 +1,10 @@
 import { treads, type Level } from '../sim/level.ts';
 import type { Point } from '../sim/ragdoll.ts';
+import type { Rect } from '../sim/simulation.ts';
 
 // metres. as fine as it needs to be, since a whole room is only a few pixels
 const CELL = 0.25;
 const cell = (metres: number): number => Math.floor(metres / CELL + 1e-6);
-
-export interface Rect { left: number; right: number; low: number; high: number }
 
 // Everywhere the picture has been, whether he was there or not.
 export class Seen {
@@ -29,6 +28,26 @@ export class Seen {
 
   has(x: number, y: number): boolean {
     return this.rows.get(cell(y))?.has(cell(x)) ?? false;
+  }
+
+  // everything within the window that has been in the picture, as few boxes as rows that are alike allow
+  areas({ left, right, low, high }: Rect): Rect[] {
+    const areas: Rect[] = [], from = cell(left), to = Math.ceil(right / CELL);
+    let open = new Map<string, Rect>();
+    for (let y = cell(low); y * CELL < high; y++) {
+      const row = this.rows.get(y), now = new Map<string, Rect>(), bottom = Math.max(low, y * CELL), top = Math.min(high, (y + 1) * CELL);
+      for (let x = from; row && x < to; x++) {
+        if (!row.has(x)) continue;
+        const start = x;
+        while (x < to && row.has(x)) x++;
+        const area = open.get(`${start} ${x}`) ?? { left: Math.max(left, start * CELL), right: Math.min(right, x * CELL), low: bottom, high: top };
+        if (area.low === bottom) areas.push(area);
+        area.high = top;
+        now.set(`${start} ${x}`, area);
+      }
+      open = now;
+    }
+    return areas;
   }
 
   // the parts of a level or upright line that have been in the picture

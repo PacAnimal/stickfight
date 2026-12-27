@@ -3,8 +3,10 @@ import { GRENADE } from './grenade.ts';
 import { DEEPER, SKIPPED, ZONES, type Zone } from './complex.ts';
 import { PIPE_KINDS, PIPES, isWired, type PipeKind, type Run } from './piping.ts';
 import { HEALTH_KIT } from './healthKit.ts';
+import { PAINKILLERS } from './painkillers.ts';
 import type { ItemKind } from './items.ts';
 import type { Ladder } from './ladders.ts';
+import type { Point } from './ragdoll.ts';
 import { ROOMS, type Theme } from './rooms.ts';
 import { DECOR, type DecorKind } from './scenery.ts';
 
@@ -32,7 +34,7 @@ export const treads = ({ from, to, low, high, up, steps }: Stairs): { left: numb
 export interface Wall { x: number; y: number; top: number }
 // what a room looks like behind him. in a dark one there is only what the lamps show
 export interface Interior { from: number; to: number; y: number; top: number; dark: boolean; style: number; theme: Theme }
-export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y: number; dark?: boolean; holds?: ItemKind; grenades?: number }
+export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y: number; dark?: boolean; holds?: ItemKind; grenades?: number; pills?: number }
 // a place on the way where it is not just straight ahead
 export interface Turn { x: number; y: number; go: 'up' | 'down' }
 // rock, or the wall at the end of it all. edge is the side of it that shows, if any
@@ -58,6 +60,8 @@ export const WINDOW = { sill: 0.95, high: 1.25 };
 // how many of them have a sill, and somebody with a gun behind them, at first and later on
 const SILLS = 0.7;
 const LOOKOUTS: [number, number] = [0.6, 0.75];
+// and how many of those have a sniper rifle
+const MARKSMEN: [number, number] = [0, 0.4];
 export const STOREY = CEILING + SLAB;
 const STEP = { rise: 0.18, run: 0.3 };
 // a wall with a ladder on it
@@ -76,17 +80,24 @@ const COURT_CHANCE = 0.3;
 const BY_LADDER = 0.35, BY_WALL = 0.3;
 // Rooms with something for the wounded, and with a gun in a cabinet. off is for those he does not have to go through, deepOff the same under the gate, where there are fewer
 const PATCHED_UP = { on: 0.1, off: 0.38, deepOff: 0.5 };
+// and with painkillers, which are nearly always there where people wash
+const MEDICATED = { on: 0.12, off: 0.3, deepOff: 0.4, washing: 0.9 };
+const WASHING: Theme[] = ['washroom', 'showers'];
 const ARMOURED = { on: 0.06, off: 0.32, deepOff: 0.45 };
 const WITH_GRENADES = 0.35;
 const LOCKED_UP: ItemKind[] = ['shotgun', 'shotgun', 'rifle', 'rifle', 'gun'];
 const INDOORS = 0.9;
 const ELBOW_ROOM = 0.4;
+// how many of them run at him, more of them the harder it is
+const RUNNERS = { least: 0.2, more: 0.65 };
 // walls lower than this are not worth climbing
 const LOWEST_LEDGE = 0.7;
 const HIGHEST = 9, DEEPEST = -9;
 const GUNS: ItemKind[] = ['gun', 'gun', 'shotgun', 'rifle', 'sword', 'sword'];
 // how far he has to go before it is as hard as it gets, metres
 const TOUGHEST_AT = 260;
+// how hard it has got by the gate, and how far under it nothing gets any harder, metres
+const HARDNESS = { street: 0.6, deepest: 45 };
 // and how far along that is when the first building stands there
 const OUTDOORS = 0.3;
 // how often a floor of the complex is a high one, and how high
@@ -148,7 +159,7 @@ export class Level {
   // floors over a cellar, which he walks across
   private readonly lids: Platform[] = [];
   private dice: number;
-  private other: number;
+  private readonly other: Record<'windows' | 'medicine' | 'marksmen', number>;
   private x = LEVEL_START;
   private y = 0;
   private last: Part = 'yard';
@@ -170,7 +181,7 @@ export class Level {
   constructor(seed: number, buildings = BUILDINGS.least + (seed * 7919 + 3) % (BUILDINGS.most - BUILDINGS.least + 1)) {
     this.wanted = buildings;
     this.dice = (seed * 16807 + 1234577) % 2147483646 + 1;
-    this.other = (seed * 69621 + 7654321) % 2147483646 + 1;
+    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1 };
     this.floor(14.5);
     this.thing('sword', 2.4);
     this.crate(5.4);
@@ -213,12 +224,13 @@ export class Level {
   }
 
   // with luck of its own, so that everything else stays where it is
-  private apart(does: () => void): void {
+  private apart<T>(luck: keyof Level['other'], does: () => T): T {
     const { dice } = this;
-    this.dice = this.other;
-    does();
-    this.other = this.dice;
+    this.dice = this.other[luck];
+    const outcome = does();
+    this.other[luck] = this.dice;
     this.dice = dice;
+    return outcome;
   }
 
   private between(least: number, most: number): number {
@@ -229,7 +241,13 @@ export class Level {
     return choices[Math.floor(this.roll() * choices.length)]!;
   }
 
-  // from 0 to 1
+  // from 0 at the start of the game to 1 where it is as hard as it gets
+  hardness({ x, y }: Point): number {
+    const { complex } = this, share = (part: number): number => Math.min(1, Math.max(0, part));
+    return complex && x > complex.from ? HARDNESS.street + (1 - HARDNESS.street) * share((complex.y - y) / HARDNESS.deepest) : HARDNESS.street * share(x / TOUGHEST_AT);
+  }
+
+  // from 0 to 1, for what is made next
   private get toughness(): number {
     return this.site || this.wanted === 0 ? 1 : Math.min(1, Math.max(0, this.at ?? this.x) / TOUGHEST_AT);
   }
@@ -343,8 +361,8 @@ export class Level {
   }
 
   private post(x: number, y = this.y, weapon?: ItemKind): void {
-    const armed = weapon ?? (this.site ? (this.roll() < 0.3 ? this.oneOf(['gun', 'gun', 'rifle', 'shotgun', 'bat'] as const) : undefined) : this.roll() < 0.12 + 0.16 * this.toughness ? this.oneOf(['gun', 'sword', 'sword', 'bat'] as const) : undefined);
-    this.stretch.posts.push({ ...this.clear(x, y), health: Math.round(38 + 27 * this.toughness + Math.min(35, 2 * (this.site?.depth ?? 0)) + this.between(0, 15)), runs: this.roll() < 0.4, ...(armed && { armed }) });
+    const armed = weapon ?? (this.site ? (this.roll() < 0.3 ? this.oneOf(['gun', 'gun', 'rifle', 'shotgun', 'bat', 'sniper'] as const) : undefined) : this.roll() < 0.12 + 0.16 * this.toughness ? this.oneOf(['gun', 'sword', 'sword', 'bat'] as const) : undefined);
+    this.stretch.posts.push({ ...this.clear(x, y), health: Math.round(38 + 27 * this.toughness + Math.min(35, 2 * (this.site?.depth ?? 0)) + this.between(0, 15)), runs: this.roll() < RUNNERS.least + RUNNERS.more * this.hardness({ x, y }), ...(armed && { armed }) });
   }
 
   // one, or two of them later on
@@ -521,7 +539,7 @@ export class Level {
   // whether they have, what way is left, and how much street that takes
   private barricade(): { by: 'sewer' | 'window'; street: number } | null {
     let found: { by: 'sewer' | 'window'; street: number } | null = null;
-    this.apart(() => {
+    this.apart('windows', () => {
       if (this.roll() < this.ramp(...BARRICADED)) found = this.roll() < 0.5 ? { by: 'sewer', street: this.between(...SEWER.under) } : { by: 'window', street: this.between(8, 10) };
     });
     return found;
@@ -529,7 +547,7 @@ export class Level {
 
   // down a manhole, along under the street, and up through the basement. that is the way on, the street only leads to the door
   private sewerInto(house: Lot): void {
-    this.apart(() => {
+    this.apart('windows', () => {
       const { y } = this, end = house.from + this.between(...SEWER.basement), { from, ladders: [down, up], lid } = this.sewers(end, house.from);
       this.lids.push({ ...lid, from: house.from });
       this.door(house.from, y - STOREY);
@@ -566,7 +584,7 @@ export class Level {
 
   // somewhere to jump from, as high as the floor behind the window
   private perch(house: number): void {
-    this.apart(() => {
+    this.apart('windows', () => {
       const right = house - this.between(...PERCH.gap), left = right - this.between(...PERCH.wide), y = this.y + STOREY;
       this.slab(left, right, y);
       this.ladderOutside(left, this.y, y, -1);
@@ -621,7 +639,7 @@ export class Level {
         else if (barred === 'window' && storey === 1 && x === from) this.window(x, y);
         else {
           const glazed = x === to || this.roll() < 0.5;
-          this.apart(() => { if (this.front(x, y, glazed)) manned.push(x + (x === to ? -1 : 1) * INDOORS); });
+          this.apart('windows', () => { if (this.front(x, y, glazed)) manned.push(x + (x === to ? -1 : 1) * INDOORS); });
         }
       }
       for (const [i, right] of bounds.slice(1).entries()) {
@@ -629,7 +647,10 @@ export class Level {
         this.furnish(bounds[i]!, right, y, [...below, ...(ladder === null ? [] : [ladder])].map(spot), here, this.roll() < ROOMS[here].dark * Math.min(1, this.ramp(-0.2, 2.6)), storey > 0);
       }
       // on top of whatever stands there by now
-      this.apart(() => { for (const x of manned) this.post(x, y, this.oneOf(['gun', 'rifle'] as const)); });
+      this.apart('windows', () => { for (const x of manned) {
+        const usual = this.oneOf(['gun', 'rifle'] as const);
+        this.post(x, y, this.apart('marksmen', () => this.roll() < this.ramp(...MARKSMEN)) ? 'sniper' : usual);
+      } });
       const linked = (x: number): boolean => links.some(link => link.x === x && link.storey === storey);
       this.slab(from - (top ? 0.3 : 0.05), to + (top ? 0.3 : 0.05), y + STOREY, top, { left: !linked(from), right: !linked(to) });
       if (ladder !== null) this.ladder(ladder, y, y + STOREY);
@@ -665,7 +686,7 @@ export class Level {
     const { from: inside, to: left } = this.floor(this.between(11, 15)), { y } = this;
     this.slab(inside + 2.5, inside + 5.5, y + 2.7);
     this.ladder(inside + 3.3, y, y + 2.7);
-    this.post(inside + 4.5, y + 2.7, 'rifle');
+    this.post(inside + 4.5, y + 2.7, 'sniper');
     this.guards(inside + 3, left - 1);
     this.guards(inside + 6, left - 1);
     this.stretch.fittings.push({ kind: 'sandbags', x: inside + 7.5, y });
@@ -858,7 +879,7 @@ export class Level {
   // what stands along the wall, closer together the further he gets, and what hangs above it. where the ball lies, if there is one
   private decorate(from: number, to: number, y: number, spans: Span[], theme: Theme, height: number, off: boolean): number | null {
     const { stands, hangs, rows, repeats } = ROOMS[theme], taken = spans.map(span => ({ from: span.from - BY_LADDER, to: span.to + BY_LADDER, high: CEILING })), had = new Set<DecorKind>();
-    const put = (kind: DecorKind, x: number, inside: Pick<Fitting, 'holds' | 'grenades'> = {}): boolean => {
+    const put = (kind: DecorKind, x: number, inside: Pick<Fitting, 'holds' | 'grenades' | 'pills'> = {}): boolean => {
       const { width, height, hangs: low = 0 } = DECOR[kind], left = x - width / 2, right = x + width / 2;
       if (left < from + BY_WALL || right > to - BY_WALL || taken.some(other => right > other.from && left < other.to && other.high > low)) return false;
       taken.push({ from: left, to: right, high: low ? CEILING : height });
@@ -881,9 +902,9 @@ export class Level {
         ball = spans.some(span => lies > span.from - 0.3 && lies < span.to + 0.3) ? x : lies;
       }
     }
+    const chance = !off ? 'on' : this.site ? 'deepOff' : 'off';
     // before the furniture, or there is no wall left for it, except where a whole row has to fit
     const reward = (): void => {
-      const chance = !off ? 'on' : this.site ? 'deepOff' : 'off';
       if (this.roll() < ARMOURED[chance]) {
         const [cabinet, inside] = this.roll() < WITH_GRENADES ? ['grenadeCabinet', { grenades: 1 + Math.floor(this.roll() * GRENADE.most) }] as const : ['gunCabinet', { holds: this.oneOf(LOCKED_UP) }] as const;
         for (let tries = 0; tries < 20 && !put(cabinet, this.between(from + 0.8, to - 0.8), inside); tries++);
@@ -905,6 +926,14 @@ export class Level {
       const kind = pick(hangs);
       if (kind) put(kind, x);
     }
+    // last, so that it changes nothing else
+    this.apart('medicine', () => {
+      if (this.roll() >= (WASHING.includes(theme) ? MEDICATED.washing : MEDICATED[chance])) return;
+      const pills = 1 + Math.floor(this.roll() * PAINKILLERS.most), mirrors = this.stretch.fittings.filter(one => one.kind === 'mirror' && one.y === y && one.x > from && one.x < to);
+      // over a sink, where there is one
+      if (mirrors.length > 0) Object.assign(this.oneOf(mirrors), { kind: 'medicineCabinet', pills });
+      else for (let tries = 0; tries < 40 && !put('medicineCabinet', this.between(from + 0.6, to - 0.6), { pills }); tries++);
+    });
     // whatever has wires in it gets them from the ceiling
     for (const { kind, x, y: floor } of this.stretch.fittings) if ((kind === 'fusebox' || kind === 'junction') && floor === y && x > from && x < to) this.runs.push({ kind: this.oneOf(CABLES), points: [{ x, y: y + DECOR[kind].hangs! + DECOR[kind].height }, { x, y: y + height }] });
     return ball;

@@ -315,6 +315,31 @@ test('the map grows with what has been in the picture, and M makes it large', as
   expect((await map()).large).toBe(true);
 });
 
+test('the corner says how hard it is', async ({ game }) => {
+  await game.open('?manual&buildings=0');
+  await game.advance(0.2);
+  const says = () => game.page.evaluate(() => window.__game!.difficulty);
+  expect(await says()).toBe('Difficulty 1');
+  await game.page.evaluate(() => Object.defineProperty(window.__game!.sim, 'hardness', { value: 1 }));
+  await game.advance(0.1);
+  expect(await says()).toBe('Difficulty 6');
+});
+
+test('he only aims at somebody who is in the picture', async ({ game }) => {
+  await game.open('?manual');
+  await game.advance(0.2);
+  const aims = (off: number) => game.page.evaluate(off => {
+    const { sim } = window.__game!, { x, y } = sim.stickman.ragdoll.centre();
+    sim.crew.length = 0;
+    sim.sendIn({ x: x + off, y: y + 0.5, fights: false });
+    const seen = sim.inSights(sim.stickman, 1) !== null;
+    sim.crew.length = 0;
+    return seen;
+  }, off);
+  expect(await aims(4)).toBe(true);
+  expect(await aims(9)).toBe(false);
+});
+
 test('the arena has no map', async ({ game }) => {
   await game.open('?arena&manual');
   expect(await game.page.evaluate(() => window.__game!.map)).toBeNull();

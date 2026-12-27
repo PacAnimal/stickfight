@@ -70,13 +70,13 @@ export const DESCENTS: Descent[] = [
     pose(6, 0, [70, -50, 20], [30, -80, 0], [-50, 20], [-40, 30]),
     [pose(0, -6, [66, -40, 30], [10, -76, 0], [30, 60], [30, 60]), pose(-14, -10, [60, -24, 60], [-26, -74, 0], [80, 86], [74, 80]), pose(-8, -8, [56, -22, 76], [-36, -70, 10], [120, 140], [112, 130])], [0.12, 0.42], { spins: [0, 0.28], late: 0.14, lands: 0.7, melee: true, throws: true, blade: [40, 88, 150], wrist: 120, blow: { damage: 32, launch: [4.6, 2.4], spin: 3, knockdown: true }, finish: { damage: 40, launch: [6, 3], spin: 5, knockdown: true } }) },
   // the stock first
-  { name: 'Butt plate', arms: ['rifle', 'shotgun'], key: 'heavyPunch', move: falling(
+  { name: 'Butt plate', arms: ['rifle', 'shotgun', 'sniper'], key: 'heavyPunch', move: falling(
     pose(12, 4, [90, -46, 20], [60, -74, 0], [140, 200], [120, 170]),
     [pose(0, -8, [88, -44, 20], [56, -74, 0], [110, 150], [100, 130]), pose(-28, -24, [64, -30, 50], [22, -70, 10], [66, 90], [70, 90])], [0.12, 0.42], { lands: 0.45, melee: true, blow: { damage: 26, launch: [2, 1.6], spin: 2, knockdown: true } }) },
   { name: 'Pistol, knees up', arms: ['gun'], key: 'lightPunch', move: falling(TUCKED, [TUCKED, TUCKED, LANDED], [0.05, 0.5], { lands: undefined }) },
   { name: 'Pistol, on one knee', arms: ['gun'], key: 'lightPunch', move: falling(KNEELING, [KNEELING, KNEELING, LANDED], [0.05, 0.5], { lands: undefined }) },
-  { name: 'Hip fire', arms: ['rifle', 'shotgun'], key: 'lightPunch', move: falling(STRADDLED, [STRADDLED, STRADDLED, LANDED], [0.05, 0.6], { lands: undefined }) },
-  { name: 'From the shoulder, knees up', arms: ['rifle', 'shotgun'], key: 'lightPunch', move: falling(TUCKED, [TUCKED, TUCKED, LANDED], [0.05, 0.6], { lands: undefined }) },
+  { name: 'Hip fire', arms: ['rifle', 'shotgun', 'sniper'], key: 'lightPunch', move: falling(STRADDLED, [STRADDLED, STRADDLED, LANDED], [0.05, 0.6], { lands: undefined }) },
+  { name: 'From the shoulder, knees up', arms: ['rifle', 'shotgun', 'sniper'], key: 'lightPunch', move: falling(TUCKED, [TUCKED, TUCKED, LANDED], [0.05, 0.6], { lands: undefined }) },
 ];
 
 export const descentsWith = (held: ItemKind | null): Descent[] => DESCENTS.filter(({ arms }) => held ? arms?.includes(held) : !arms);

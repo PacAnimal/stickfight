@@ -16,6 +16,9 @@ const LIFTED = 0.09;
 // from his hips. the lower foot is a rung below that, and has to reach
 const HANDS = 0.78, FEET = -0.42;
 
+const SIDE_ON = { hand: 0.17, foot: 0.08 };
+const SLIDING = { hands: 0.74, feet: -0.6, away: 0.7 };
+
 export const LADDER_POSE: Pose = pose(-3, 4, [60, -30, 70], [60, -30, 70], [70, 140], [70, 140]);
 
 // What he does from up there to whoever is in the way: down onto him with both boots, up through the floor with a fist, or out to one side
@@ -38,6 +41,16 @@ export function holdsOn({ from, to }: Ladder, hips: Point, facing: number): Hold
     const y = from + (rung - half + t * t * (3 - 2 * t)) * STRIDE + LIMB_RADIUS, most = to + (limb === 'arm' ? RAILS : LIMB_RADIUS);
     return { side, limb, at: { x: hips.x + facing * (ARMS_AWAY - LIFTED * Math.sin(Math.PI * t)), y: Math.max(from + LIMB_RADIUS, Math.min(most, y)) } };
   });
+}
+
+// sliding down it, both hands and both feet on the outside of the rails
+export function slidesOn({ x, y }: Point, facing: number): Hold[] {
+  return (['near', 'far'] as const).flatMap(side => ([['arm', SLIDING.hands], ['leg', SLIDING.feet]] as const).map(([limb, off]) => ({ side, limb, at: { x: x + facing * ARMS_AWAY * SLIDING.away, y: y + off } })));
+}
+
+// side on, with one hand on the rail and the other free
+export function hangsOff(ladder: Ladder, hips: Point, facing: number): Hold[] {
+  return holdsOn(ladder, hips, facing).map(hold => ({ ...hold, at: { x: ladder.x + facing * (hold.limb === 'arm' ? SIDE_ON.hand : SIDE_ON.foot), y: hold.at.y } }));
 }
 
 // how many times a hand or a foot has come down on the way to this height

@@ -1,0 +1,34 @@
+// What somebody is like to meet
+export interface Temper {
+  // how long he hesitates between blows and shots, 1 is a fair fight
+  caution: number;
+  // how long he aims before he fires, times the usual
+  aims: number;
+  // from how far off he sees somebody, metres
+  notices: number;
+  // from how far off he hears a shot, and a door kicked in
+  hears: { loud: number; quiet: number };
+  // how far he goes for a weapon, metres, and how likely he is to break into a cabinet
+  fetches: number;
+  raids: number;
+  // how likely he is to slide down a ladder, and to have a grenade on him
+  slides: number;
+  bombs: number;
+}
+
+export const ORDINARY: Temper = { caution: 1, aims: 1, notices: 7, hears: { loud: 8, quiet: 0 }, fetches: 4, raids: 0.25, slides: 0.35, bombs: 0 };
+
+// where the game is as hard as it gets
+const LEVELS = 6;
+
+// from the start of the game to the end of it, by how far he has come, from 0 to 1
+export function temperAt(hardness: number): Temper {
+  const ramp = (early: number, late: number): number => early + (late - early) * hardness;
+  return { caution: ramp(1.5, 0.5), aims: ramp(1.3, 0.5), notices: ramp(5, 11), hears: { loud: ramp(6, 20), quiet: ramp(0, 10) }, fetches: ramp(3, 7), raids: ramp(0.1, 0.6), slides: ramp(0.1, 0.75), bombs: Math.max(0, ramp(-0.12, 0.32)) };
+}
+
+// how many are awake and after him at a time
+export const mostAwake = (hardness: number): number => Math.round(4 + 4 * hardness);
+
+// 1 to 6
+export const levelOf = (hardness: number): number => Math.min(LEVELS, 1 + Math.floor(hardness * LEVELS));

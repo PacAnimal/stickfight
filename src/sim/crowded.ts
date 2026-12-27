@@ -81,7 +81,7 @@ export const CROWDED_MOVES: CrowdedMove[] = [
   { name: 'Boot, bang', key: 'heavyKick', apart: [0.36, 0.95], arms: ['gun'], move: move([pose(4, -8, [118, 10, 70], [0, -10, 88], [-20, 90], [50, 120])], [
     pose(12, -2, [100, 80, 150], [-10, -18, 84], [-30, 20], [70, 90]), pose(16, -4, [98, 90, 156], [-12, -20, 84], [-30, 10], [70, 80]), pose(16, -4, [98, 90, 156], [-12, -20, 84], [-30, 10], [70, 80]), pose(8, -6, [80, 0, 70], [-4, -14, 86], [-20, 50], [50, 100])],
     [0.13, 0.46, 0.16], [front(0.22, 'nearFoot', { spot: 'chest' }), back(0.52, 'shot', { spot: 'head' })], { wrist: -90, blade: [-60, -110, -110, 0] }) },
-  { name: 'Stock and barrel', key: 'heavyPunch', apart: [0.36, 0.7], arms: ['shotgun', 'rifle'], move: move([both(-12, -10, [20, 70], [50, 80])], [
+  { name: 'Stock and barrel', key: 'heavyPunch', apart: [0.36, 0.7], arms: ['shotgun', 'rifle', 'sniper'], move: move([both(-12, -10, [20, 70], [50, 80])], [
     both(8, 0, [-76, 10], [-10, 60]), both(8, 0, [-80, 10], [-10, 60]), both(8, 0, [-70, 60], [0, 80]), both(10, 2, [-70, 60], [0, 80]), both(10, 2, [-70, 64], [0, 80])],
     [0.09, 0.5, 0.2], [back(0.1, 'butt', { blow: SHOVED }), front(0.55, 'shot')], { wrist: -90, blade: [90] }) },
   // one fist each

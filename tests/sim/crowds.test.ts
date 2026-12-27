@@ -53,6 +53,8 @@ describe('a room full of people', () => {
     for (let i = 0; i < 28 / STEP && (i < 14 / STEP || met.size < everybody - 1); i++) {
       const { stickman } = sim, at = stickman.ragdoll.centre().x;
       stickman.health = 100;
+      // or they blow him out of the room
+      for (const { figure } of sim.crew) figure.grenades = 0;
       sim.step(NO_INPUT);
       most = Math.max(most, there().length);
       fighting = Math.max(fighting, there().filter(({ figure }) => figure.attack).length);

@@ -64,7 +64,7 @@ describe('a gunman at a window upstairs', () => {
       let manned = 0;
       for (let x = 10; x < 400; x += 10) {
         const stretch = level.grow(x, -20);
-        for (const { kind, x: at, y } of stretch?.things ?? []) if (kind === 'window' && stretch!.posts.some(post => (post.armed === 'gun' || post.armed === 'rifle') && post.y === y && Math.abs(post.x - at) < 1)) manned++;
+        for (const { kind, x: at, y } of stretch?.things ?? []) if (kind === 'window' && stretch!.posts.some(post => (post.armed === 'gun' || post.armed === 'rifle' || post.armed === 'sniper') && post.y === y && Math.abs(post.x - at) < 1)) manned++;
       }
       expect(manned, `seed ${seed}`).toBeGreaterThan(0);
     }

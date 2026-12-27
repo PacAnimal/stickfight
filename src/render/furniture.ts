@@ -6,6 +6,7 @@ import { PICTURES } from './pictures.ts';
 import { CANISTER, type Canister } from '../sim/canister.ts';
 import type { SimEvent } from '../sim/events.ts';
 import { HEALTH_KIT, type HealthKit } from '../sim/healthKit.ts';
+import type { Point } from '../sim/ragdoll.ts';
 import { BALL, RING } from '../sim/basketball.ts';
 import type { Prop } from '../sim/simulation.ts';
 import { DECOR, LEAKING_SECONDS, LEAKS, PRINTER, type Decor, type DecorKind, type PartKind, type PartName } from '../sim/scenery.ts';
@@ -92,6 +93,10 @@ function hands(brush: Brush, y: number, radius: number, hour: number): void {
   hand(hour, 0.76, 1.5);
 }
 
+// how tall one is, metres, and how high up in its cabinet they stand
+const PILL_BOTTLE = 0.2, SHELF = 0.08;
+const shelves = (brush: Brush): Brush => brush.box(-0.25, 0, 0.25, 0.46, 0xe6ebed).box(-0.21, 0.04, 0.21, 0.42, 0xc3ccd0, BLACK, 1).box(-0.21, 0.05, 0.21, SHELF, WHITE, BLACK, 1);
+
 const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time: number, gone: ReadonlySet<PartName>, way: 1 | -1, hour: number) => void> = {
   // the door stands ajar, and what is in there shows
   cubicle: (brush, serial) => {
@@ -105,6 +110,7 @@ const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time
     const drop = (time * 0.7 + serial * 0.37) % 1;
     if (serial % 3 === 0 && drop < 0.25) brush.round(0.1, 0.93 - drop * 0.25, 0.012, 0x7db7dc, null);
   },
+  medicineCabinet: shelves,
   mirror: brush => brush.box(-0.3, 0, 0.3, 0.72, 0xb9c3c9).box(-0.26, 0.04, 0.26, 0.68, 0xdcecf2, null).line([[-0.18, 0.2], [0.05, 0.6]], WHITE, 5).line([[-0.06, 0.14], [0.14, 0.48]], WHITE, 3),
   urinal: brush => brush.shape([[-0.2, 0.74], [0.2, 0.74], [0.2, 0.2], [0.12, 0.02], [-0.12, 0.02], [-0.2, 0.2]], WHITE).shape([[-0.13, 0.62], [0.13, 0.62], [0.13, 0.28], [0, 0.18], [-0.13, 0.28]], 0xe4ebed, BLACK, 1).line([[0, 0.74], [0, 0.9]], 0x8d989f, 4),
   // some of them somebody left running
@@ -455,6 +461,7 @@ const REMAINS: Partial<Record<DecorKind, (brush: Brush) => void>> = {
   fusebox: brush => brush.box(-0.25, 0, 0.25, 0.65, 0x33383c).line([[-0.12, 0.5], [-0.06, 0.3], [-0.16, 0.12]], 0xd05040, 2.5).line([[0.1, 0.5], [0.02, 0.28], [0.1, 0.05]], 0x4aa0e0, 2.5),
   cubicle: brush => brush.box(-0.58, 0.12, -0.5, 1.2, 0xb9c3c9).shape([[0.5, 0.12], [0.58, 0.12], [0.58, 0.8], [0.5, 0.66]], 0xb9c3c9).shape([[-0.14, 0], [0.14, 0], [0.12, 0.16], [0.2, 0.3], [0.05, 0.22], [-0.05, 0.34], [-0.16, 0.26]], WHITE).line([[0, 0.2], [0, 0.36]], 0x8d989f, 4),
   sink: brush => brush.shape([[-0.08, 0], [0.08, 0], [0.08, 0.4], [0, 0.34], [-0.08, 0.5]], WHITE).line([[0, 0.38], [0, 0.6]], 0x8d989f, 4),
+  medicineCabinet: brush => shelves(brush).shape([[-0.25, 0.46], [-0.25, 0.2], [-0.19, 0.3], [-0.13, 0.42]], 0xdcecf2, BLACK, 1).line([[0.25, 0.4], [0.31, 0.36]], 0x555b60, 2),
   mirror: brush => brush.box(-0.3, 0, 0.3, 0.72, 0xa9b3b9).shape([[-0.26, 0.04], [0.1, 0.04], [-0.05, 0.2], [-0.26, 0.3]], 0xdcecf2, BLACK, 1),
   urinal: brush => brush.shape([[-0.2, 0.74], [0.2, 0.74], [0.14, 0.56], [0.02, 0.64], [-0.1, 0.5]], WHITE).line([[0, 0.74], [0, 0.9]], 0x8d989f, 4),
   shower: brush => brush.box(-0.5, 0, 0.5, 0.07, WHITE).shape([[-0.5, 0.07], [0.5, 0.07], [0.5, 0.9], [0.24, 1.2], [0, 0.8], [-0.2, 1.7], [-0.5, 2]], 0xdcebee).line([[-0.32, 0.95], [-0.32, 1.98]], 0x8d989f, 4).line([[-0.52, 0], [-0.52, 2.2], [0.1, 2.2]], 0x8d989f, 5),
@@ -506,8 +513,30 @@ export function decorShape(decor: Decor, time = 0, hour = 0): Paint[] {
   return [...moved(scorched(broken ? remains.paints : [...behind.paints, ...rest], decor.charred), { x: x + Math.sin(angle) * nail, y: y + nail - Math.cos(angle) * nail }, angle), ...moved(pieces, { x, y: decor.floor }, 0)];
 }
 
-// the grenades in it, and the glass in front
-export function cabinetDoor({ kind, x, y, broken, grenades }: Decor): Paint[] {
+// Translucent, with the pills showing through it. The label is to the left, the black cap below and the white one on top. y is the foot of it
+export function pillBottle(at: Point, tall = PILL_BOTTLE, angle = 0): Paint[] {
+  const half = tall * 0.27, low = tall * 0.12, high = tall * 0.8, pills = new Brush(at, angle);
+  for (const [x, y] of [[-0.5, 0.2], [0.1, 0.19], [0.62, 0.21], [-0.2, 0.32], [0.42, 0.33], [0.66, 0.45], [0.15, 0.46], [0.5, 0.57]] as const) pills.round(x * half, y * tall, tall * 0.065, WHITE, null, tall * 0.045);
+  const [glass] = new Brush(at, angle).box(-half, low, half, high, 0xf07d1c, null).paints, rest = new Brush(at, angle);
+  rest.line([[-half, low], [-half, high], [half, high], [half, low], [-half, low]], 0x8a4208, 1);
+  rest.box(-half, tall * 0.28, half * 0.12, tall * 0.68, 0xf6f3ea, null).line([[-half * 0.8, tall * 0.57], [-half * 0.1, tall * 0.57]], 0xc03028, 1.5).line([[-half * 0.8, tall * 0.44], [-half * 0.15, tall * 0.44]], 0x777777, 1);
+  rest.box(-half * 1.1, 0, half * 1.1, low, 0x161616, null).box(-half * 1.12, high, half * 1.12, tall, WHITE, BLACK, 1);
+  return [{ points: glass!.points, fill: 0xe98a35 }, ...pills.paints, { ...glass!, opacity: 0.22 }, ...rest.paints];
+}
+
+// a mirror with a frame, or edge on once it is open
+function medicineDoor({ x, y, open, broken, pills }: Decor): Paint[] {
+  const { width, height } = DECOR.medicineCabinet, half = width / 2, inside = Array.from({ length: pills }, (_, i) => pillBottle({ x: x + (i - 1) * 0.14, y: y + SHELF }));
+  const front = new Brush({ x, y });
+  if (open && !broken) front.shape([[-half, 0], [-half - 0.13, -0.05], [-half - 0.13, height + 0.05], [-half, height]], 0xdfe7ea);
+  else if (!broken) front.box(-half, 0, half, height, 0xf4f6f7).box(-half + 0.04, 0.04, half - 0.04, height - 0.04, 0xcfe3ea, BLACK, 1).line([[-0.12, 0.1], [0.02, height - 0.1]], WHITE, 4).line([[-0.03, 0.1], [0.08, height - 0.14]], WHITE, 2).round(half - 0.02, height / 2, 0.014, 0x555b60, null).box(-0.025, height - 0.12, 0.025, height - 0.05, 0xc03028, null).box(-0.045, height - 0.0975, 0.045, height - 0.0725, 0xc03028, null);
+  return open || broken ? [...inside.flat(), ...front.paints] : front.paints;
+}
+
+// what is in it, and the glass in front
+export function cabinetDoor(decor: Decor): Paint[] {
+  const { kind, x, y, broken, grenades } = decor;
+  if (kind === 'medicineCabinet') return medicineDoor(decor);
   if (kind !== 'gunCabinet' && kind !== 'grenadeCabinet') return [];
   const inside = new Brush({ x, y });
   for (let i = 0; i < grenades; i++) inside.round((i - 1) * 0.145, 0.17, 0.055, OLIVE, BLACK, 0.07).box((i - 1) * 0.145 - 0.018, 0.24, (i - 1) * 0.145 + 0.018, 0.275, 0x8d989f, BLACK, 1);
@@ -589,6 +618,7 @@ const DEBRIS: Record<DecorKind | PartKind | 'pane' | 'crate', { pieces: number; 
   printer: { pieces: 24, size: 0.12, colours: [WHITE, 0xe9e9e6, 0xcfd2d4, 0x35506b] },
   cubicle: { pieces: 34, size: 0.13, colours: [WHITE, 0x8fb0b8, WHITE, 0xe4ebed] },
   sink: { pieces: 22, size: 0.1, colours: [WHITE, WHITE, 0xe4ebed, 0x8d989f] },
+  medicineCabinet: { pieces: 16, size: 0.07, colours: [0xdcecf2, WHITE, 0xdcecf2, 0xe8842a] },
   mirror: { pieces: 22, size: 0.09, colours: [0xdcecf2, WHITE] },
   urinal: { pieces: 18, size: 0.1, colours: [WHITE, 0xe4ebed] },
   shower: { pieces: 38, size: 0.11, colours: [0xc9e2ea, WHITE, 0xdcebee] },

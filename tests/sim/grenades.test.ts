@@ -34,10 +34,10 @@ describe('grenades in a cabinet', () => {
     expectStanding(player.now);
   });
 
-  it('stay there when he has three', () => {
-    const { player, him, cabinet } = withCabinet(3, 2);
+  it('stay there when he has two', () => {
+    const { player, him, cabinet } = withCabinet(3, 1);
     player.play('interact 0.05, wait 1.5, interact 0.05, wait 1');
-    expect(him.grenades).toBe(3);
+    expect(him.grenades).toBe(2);
     expect(cabinet.grenades).toBe(2);
   });
 });

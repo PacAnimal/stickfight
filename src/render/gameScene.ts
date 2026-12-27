@@ -3,7 +3,8 @@ import { blessing, glow, lit } from './blessing.ts';
 import { explosion, EXPLOSION_SECONDS, OLIVE } from './explosion.ts';
 import { Showdown } from '../sim/showdown.ts';
 import { LEVEL_START, START_WALL, type Interior } from '../sim/level.ts';
-import { Simulation, STEP, WALL_TOP, type Prop } from '../sim/simulation.ts';
+import { Simulation, STEP, WALL_TOP, type Prop, type Rect } from '../sim/simulation.ts';
+import { levelOf } from '../sim/temper.ts';
 import { Door, isGun } from '../sim/items.ts';
 import type { SimEvent } from '../sim/events.ts';
 import { BULLET_TIME, MAX_HEALTH, NO_INPUT, type Control } from '../sim/stickman.ts';
@@ -12,7 +13,7 @@ import { minimap, Seen, type MapLine } from './minimap.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
 import { cueFor, fresh, layersOf, SOUNDS } from './sounds.ts';
 import { runShape } from './piping.ts';
-import { ballArt, cabinetDoor, hourOf, canisterArt, kitArt, decorShape } from './furniture.ts';
+import { ballArt, cabinetDoor, pillBottle, hourOf, canisterArt, kitArt, decorShape } from './furniture.ts';
 import { flames } from './fire.ts';
 import { SHEDDING_SECONDS, shedding } from './shedding.ts';
 import { interiorShape, sewage, vista } from './walls.ts';
@@ -52,14 +53,16 @@ const PROMPT = { text: 'Press any key to resurrect', above: 1.1, bob: 0.06, pace
 const TITLE = { name: 'THE DOORMAN', at: 0.7, band: 0.16, opens: 0.12, seconds: 1.8 };
 // metres on the screen, and how many metres of the world go into one of them. large is a share of the picture
 const MAP = {
-  width: 3, height: 1.55, margin: 0.2, scale: 10, smallest: 45, large: 0.86, him: 0.05,
+  width: 3, height: 1.55, margin: 0.2, scale: 15, smallest: 60, large: 0.86, him: 0.05,
+  // over everything he has not seen
+  unseen: { colour: 0xb9bcc0, hatch: 0x9da1a6, gap: 0.09 },
   lines: { floor: { colour: 0x222222, width: 2 }, wall: { colour: 0x777777, width: 1.2 }, ladder: { colour: 0x3f7fae, width: 2.5 }, door: { colour: 0xb86a2a, width: 2.5 }, window: { colour: 0x7fc4e0, width: 2.5 } },
 };
 const HUD_WIDTH = 3 * BAR.width + 2 * (BAR.gap + BAR.margin);
 
 const KEYS: Record<string, Control> = {
   LEFT: 'left', RIGHT: 'right', UP: 'up', DOWN: 'down', SPACE: 'interact', SHIFT: 'run',
-  A: 'lightPunch', S: 'heavyPunch', D: 'lightKick', F: 'heavyKick', T: 'taunt', G: 'grenade',
+  A: 'lightPunch', S: 'heavyPunch', D: 'lightKick', F: 'heavyKick', T: 'taunt', G: 'grenade', B: 'painkiller',
 };
 
 export interface GameHandle {
@@ -80,6 +83,8 @@ export interface GameHandle {
   // who is being introduced
   readonly title: string | null;
   readonly prompt: string | null;
+  // from 1 to 6, in the corner
+  readonly difficulty: string | null;
   // what the map shows, and whether it is the large one
   readonly map: { lines: MapLine[]; large: boolean } | null;
   // the angles that shift+W writes beside the joints
@@ -104,6 +109,7 @@ export class GameScene extends Phaser.Scene {
   private readonly tapped = new Set<Control>();
   private pen!: Phaser.GameObjects.Graphics;
   private ammo!: Phaser.GameObjects.Text;
+  private difficulty!: Phaser.GameObjects.Text;
   private title!: Phaser.GameObjects.Text;
   private prompt!: Phaser.GameObjects.Text;
   private skeletons = false;
@@ -129,6 +135,7 @@ export class GameScene extends Phaser.Scene {
   create(): void {
     this.pen = this.add.graphics();
     this.ammo = this.add.text(0, 0, '', { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 28, color: '#000' }).setOrigin(0, 0.5).setVisible(false);
+    this.difficulty = this.add.text(0, 0, '', { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 22, color: '#000', stroke: '#fff', strokeThickness: 5 }).setOrigin(0, 1).setVisible(false);
     this.title = this.add.text(0, 0, TITLE.name, { fontFamily: 'sans-serif', fontStyle: 'bold italic', fontSize: 64, color: '#fff', padding: { x: 12 } }).setOrigin(0.5).setVisible(false);
     this.prompt = this.add.text(0, 0, PROMPT.text, { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 34, color: '#000', stroke: '#fff', strokeThickness: 8 }).setOrigin(0.5).setVisible(false);
     for (const [code, control] of Object.entries(KEYS)) {
@@ -144,7 +151,7 @@ export class GameScene extends Phaser.Scene {
       if (key === 'Escape' && this.show) this.play(null);
     });
     this.game.events.on(Phaser.Core.Events.BLUR, () => this.down.clear());
-    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, prompt: () => this.prompt.visible ? this.prompt.text : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
+    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, prompt: () => this.prompt.visible ? this.prompt.text : null, difficulty: () => this.difficulty.visible ? this.difficulty.text : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
     window.__game = {
       get sim() { return current.sim(); },
       get show() { return current.show(); },
@@ -158,6 +165,7 @@ export class GameScene extends Phaser.Scene {
       get ammo() { return current.ammo(); },
       get title() { return current.title(); },
       get prompt() { return current.prompt(); },
+      get difficulty() { return current.difficulty(); },
       get map() { return current.map(); },
       get bars() { return current.bars(); },
       get arrow() { return current.arrow(); },
@@ -173,6 +181,7 @@ export class GameScene extends Phaser.Scene {
       for (; this.pending >= STEP && this.stopped === 0; this.pending -= STEP) this.step();
     }
     this.follow(delta / 1000);
+    this.sim.framed = this.sim.level && this.framing();
     this.draw();
   }
 
@@ -357,6 +366,8 @@ export class GameScene extends Phaser.Scene {
     drawItems(true);
     for (const grenade of this.sim.grenades) this.paint(grenadeShape(grenade));
     for (const figure of this.sim.figures()) for (const { shape, colour } of belongings(figure)) this.capsule(shape, colour);
+    for (const { figure } of this.sim.crew) this.drawLaser(this.sim.laser(figure));
+    if (stickman.swallowing) this.paint(pillBottle(stickman.ragdoll.end(`${stickman.swallowing}Forearm`, 'end'), 0.17, stickman.ragdoll.facing * 2.2));
     for (const room of this.roomsInView()) this.paint(sewage(room, this.sim.time));
     // over whoever is on his way through
     for (const hole of holes) {
@@ -377,6 +388,7 @@ export class GameScene extends Phaser.Scene {
     if (this.show) this.letterbox();
     this.drawHud();
     this.drawMap();
+    this.drawDifficulty();
     this.titleCard();
     this.drawPrompt();
   }
@@ -384,6 +396,12 @@ export class GameScene extends Phaser.Scene {
   private inView(x: number, margin = 1): boolean {
     const camera = this.cameras.main;
     return Math.abs(x - camera.midPoint.x / PIXELS_PER_METRE) < camera.width / camera.zoom / PIXELS_PER_METRE / 2 + margin;
+  }
+
+  // everything there is to see
+  private framing(): Rect {
+    const low = this.view.y - this.floorMargin();
+    return { ...this.across(), low, high: low + this.view.height };
   }
 
   private across(): { left: number; right: number } {
@@ -554,28 +572,37 @@ export class GameScene extends Phaser.Scene {
     const camera = this.cameras.main, wide = camera.width / camera.zoom / PIXELS_PER_METRE, middle = camera.midPoint.x / PIXELS_PER_METRE;
     const scale = Math.min(this.view.height / VIEW_HEIGHT_METRES, wide / HUD_WIDTH), { width, height, margin, gap, row } = BAR;
     const top = this.view.y + this.view.height * (1 - (this.show ? FILM.bar : 0)) - this.floorMargin() - margin * scale;
-    this.healthBar(middle - width * scale / 2, top, width * scale, height * scale, this.sim.stickman.health, 0x000000);
+    this.healthBar(middle - width * scale / 2, top, width * scale, height * scale, this.sim.stickman.health, 0x000000, this.sim.stickman.relief);
     for (const bar of this.healthBars.bars) {
       const sign = bar.side === 'left' ? -1 : 1, from = middle + sign * (width / 2 + gap) * scale;
       if (bar.open > 0) this.healthBar(from, top - bar.row * row * scale, sign * width * bar.open * scale, height * scale, bar.health, bar.colour);
     }
     const under = top - (height + ROUND.above) * scale;
     this.ammoCounter(middle, under, scale);
-    this.grenadeCounter(middle, under - (this.ammo.visible ? ROUND.height + ROUND.above : 0) * scale, scale);
+    const belt = under - (this.ammo.visible ? ROUND.height + ROUND.above : 0) * scale;
+    this.grenadeCounter(middle, belt, scale);
+    this.pillCounter(middle, belt - (this.sim.stickman.grenades > 0 ? ROUND.height + ROUND.above : 0) * scale, scale);
   }
 
   // in the corner, under the floor he stands on. or all of it, as far as it fits
   private drawMap(): void {
     if (!this.sim.level) return;
     const camera = this.cameras.main, half = camera.width / camera.zoom / PIXELS_PER_METRE / 2, middle = camera.midPoint.x / PIXELS_PER_METRE, low = this.view.y - this.floorMargin(), high = low + this.view.height, { seen, largeMap } = this;
-    seen.look({ left: middle - half, right: middle + half, low, high });
+    seen.look(this.framing());
     const panel = largeMap ? { left: middle - half * MAP.large, right: middle + half * MAP.large, low: low + this.view.height * (1 - MAP.large) / 2, high: high - this.view.height * (1 - MAP.large) / 2 } : { left: middle + half - MAP.margin - MAP.width, right: middle + half - MAP.margin, low: low + MAP.margin, high: low + MAP.margin + MAP.height };
     const bounds = seen.bounds!, wide = panel.right - panel.left, tall = panel.high - panel.low, fits = Math.max((bounds.right - bounds.left) / wide, (bounds.high - bounds.low) / tall) * 1.05;
     const scale = largeMap ? Phaser.Math.Clamp(fits, MAP.scale, MAP.smallest) : MAP.scale, him = this.sim.stickman.ragdoll.centre(), all = largeMap && fits <= scale;
     const centre = all ? { x: (bounds.left + bounds.right) / 2, y: (bounds.low + bounds.high) / 2 } : him, place = ({ x, y }: Point): Point => ({ x: (panel.left + panel.right) / 2 + (x - centre.x) / scale, y: (panel.low + panel.high) / 2 + (y - centre.y) / scale });
-    this.map = minimap(this.sim.level, this.sim.doors.map(({ x, y }) => ({ x, y, high: Door.height })), this.sim.props.filter(prop => prop.kind === 'pane').map(({ body, size }) => ({ x: body.getPosition().x, y: body.getPosition().y - size / 2, high: size })), seen, { left: centre.x - wide * scale / 2, right: centre.x + wide * scale / 2, low: centre.y - tall * scale / 2, high: centre.y + tall * scale / 2 });
+    const window = { left: centre.x - wide * scale / 2, right: centre.x + wide * scale / 2, low: centre.y - tall * scale / 2, high: centre.y + tall * scale / 2 };
+    this.map = minimap(this.sim.level, this.sim.doors.map(({ x, y }) => ({ x, y, high: Door.height })), this.sim.props.filter(prop => prop.kind === 'pane').map(({ body, size }) => ({ x: body.getPosition().x, y: body.getPosition().y - size / 2, high: size })), seen, window);
     const frame = [{ x: panel.left, y: panel.low }, { x: panel.right, y: panel.low }, { x: panel.right, y: panel.high }, { x: panel.left, y: panel.high }];
-    this.paint([{ points: frame, fill: 0xffffff, opacity: largeMap ? 0.96 : 0.88 }, { points: frame, line: 0x000000, width: 2 }]);
+    this.paint([{ points: frame, fill: MAP.unseen.colour, opacity: largeMap ? 0.96 : 0.88 }]);
+    this.hatch(panel);
+    for (const area of seen.areas(window)) {
+      const from = place({ x: area.left, y: area.high }), to = place({ x: area.right, y: area.low });
+      this.pen.fillStyle(0xffffff).fillRect(from.x * PIXELS_PER_METRE, -from.y * PIXELS_PER_METRE, (to.x - from.x) * PIXELS_PER_METRE, (from.y - to.y) * PIXELS_PER_METRE);
+    }
+    this.paint([{ points: frame, line: 0x000000, width: 2 }]);
     for (const { from, to, kind } of this.map) {
       const { colour, width } = MAP.lines[kind];
       this.pen.lineStyle(width, colour);
@@ -583,6 +610,32 @@ export class GameScene extends Phaser.Scene {
     }
     const { x, y } = place(him);
     this.pen.fillStyle(0xd03020).fillCircle(x * PIXELS_PER_METRE, -y * PIXELS_PER_METRE, MAP.him * PIXELS_PER_METRE);
+  }
+
+  private drawLaser(beam: { from: Point; to: Point } | null): void {
+    if (!beam) return;
+    const { from, to } = beam, flicker = 0.85 + 0.15 * Math.sin(this.sim.time * 70);
+    for (const [width, colour, opacity] of [[5, 0xff2020, 0.2], [1.6, 0xff1010, 0.9]] as const) {
+      this.pen.lineStyle(width, colour, opacity * flicker);
+      this.line(from, to);
+    }
+    this.pen.fillStyle(0xff2020, 0.35).fillCircle(to.x * PIXELS_PER_METRE, -to.y * PIXELS_PER_METRE, 0.07 * PIXELS_PER_METRE);
+    this.pen.fillStyle(0xff1010).fillCircle(to.x * PIXELS_PER_METRE, -to.y * PIXELS_PER_METRE, 0.03 * PIXELS_PER_METRE);
+  }
+
+  // slanting lines from edge to edge
+  private hatch({ left, right, low, high }: Rect): void {
+    const tall = high - low;
+    this.pen.lineStyle(1, MAP.unseen.hatch);
+    for (let x = left - tall + MAP.unseen.gap; x < right; x += MAP.unseen.gap) {
+      const from = Math.max(left, x), to = Math.min(right, x + tall);
+      this.line({ x: from, y: low + from - x }, { x: to, y: low + to - x });
+    }
+  }
+
+  private drawDifficulty(): void {
+    const { level, hardness } = this.sim, { left, low } = this.framing();
+    this.difficulty.setVisible(level !== null).setText(`Difficulty ${levelOf(hardness)}`).setPosition((left + MAP.margin) * PIXELS_PER_METRE, -(low + MAP.margin) * PIXELS_PER_METRE);
   }
 
   // one mark for every round left, and how many that is
@@ -606,11 +659,17 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < grenades; i++) this.paint(new Brush({ x: middle + (i - (grenades - 1) / 2) * 3 * r, y: top - 2 * r }).round(0, 0, r, OLIVE, 0x000000, r * 1.25).box(-r * 0.35, r * 1.1, r * 0.35, r * 1.7, 0x8d989f, 0x000000, 1).paints);
   }
 
-  // drains towards x. a negative width goes to the left of it
-  private healthBar(x: number, top: number, width: number, height: number, health: number, colour: number): void {
+  private pillCounter(middle: number, top: number, scale: number): void {
+    const { painkillers } = this.sim.stickman, tall = 0.3 * scale;
+    for (let i = 0; i < painkillers; i++) this.paint(pillBottle({ x: middle + (i - (painkillers - 1) / 2) * tall * 0.75, y: top - tall }, tall));
+  }
+
+  // relief is how much further up it is on its way. drains towards x. a negative width goes to the left of it
+  private healthBar(x: number, top: number, width: number, height: number, health: number, colour: number, relief = 0): void {
     const box = (share: number): Point[] => [{ x, y: top }, { x: x + share * width, y: top }, { x: x + share * width, y: top - height }, { x, y: top - height }];
     this.pen.lineStyle(2, 0x000000);
     this.polygon(box(1), 0xffffff);
+    if (relief > 0) this.polygon(box(Math.min(1, (health + relief) / MAX_HEALTH)), colour, 0.3);
     if (health > 0) this.polygon(box(Math.min(1, health / MAX_HEALTH)), colour);
   }
 

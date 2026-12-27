@@ -27,12 +27,17 @@ const CLIMBING_DEPTHS: typeof DEPTHS = {
   nearUpperArm: [0.03, 0.25], nearForearm: [0.25, 0.17], farUpperArm: [-0.03, -0.25], farForearm: [-0.25, -0.17],
   nearThigh: [0.03, 0.2], nearShin: [0.2, 0.13], nearFoot: [0.13, 0.17], farThigh: [-0.03, -0.2], farShin: [-0.2, -0.13], farFoot: [-0.13, -0.17],
 };
+// and going down it, on the outside of the rails
+const SLIDING_DEPTHS: typeof DEPTHS = {
+  nearUpperArm: [0.05, 0.34], nearForearm: [0.34, 0.25], farUpperArm: [-0.05, -0.34], farForearm: [-0.34, -0.25],
+  nearThigh: [0.03, 0.36], nearShin: [0.36, 0.25], nearFoot: [0.25, 0.21], farThigh: [-0.03, -0.36], farShin: [-0.36, -0.25], farFoot: [-0.25, -0.21],
+};
 const HAND_DEPTH = 0.12;
 const LEG = /Thigh|Shin|Foot/;
 // both hands on the hilt
 const handDepth = ({ twist }: Stickman): number => twist === 0 ? HAND_DEPTH : 0;
 const depthOf = (figure: Stickman, name: BoneName): [from: number, to: number] | undefined => {
-  const depths = figure.ragdoll.lost.includes(name) ? undefined : (figure.rung ? CLIMBING_DEPTHS : DEPTHS)[name];
+  const depths = figure.ragdoll.lost.includes(name) ? undefined : (figure.rung ? figure.rung.sliding > 0 ? SLIDING_DEPTHS : CLIMBING_DEPTHS : DEPTHS)[name];
   return depths && figure.twist !== 0 && name.endsWith('Forearm') ? [depths[0], 0] : depths;
 };
 // seen slightly from above, and what is near is bigger
@@ -286,6 +291,20 @@ const ITEM_OUTLINES: Record<ItemKind, [x: number, y: number][][]> = {
     [[0.25, 0.038], [0.45, 0.038], [0.45, 0.022], [0.25, 0.022]],
     [[0.39, 0.038], [0.41, 0.038], [0.41, 0.075], [0.39, 0.075]],
   ],
+  // stock with a cheek rest, grip, receiver, long barrel, muzzle brake, scope on its mounts, magazine, and a small laser close under the barrel
+  sniper: [
+    [[-0.569, -0.085], [-0.569, 0.04], [-0.46, 0.056], [-0.296, 0.056], [-0.197, 0.04], [-0.197, 0], [-0.285, -0.011]],
+    [[-0.153, 0], [-0.088, 0], [-0.11, -0.113], [-0.17, -0.107]],
+    [[-0.208, 0.056], [0.285, 0.051], [0.285, 0.006], [-0.208, -0.006]],
+    [[0.285, 0.043], [0.526, 0.043], [0.526, 0.025], [0.285, 0.025]],
+    [[0.504, 0.054], [0.569, 0.054], [0.569, 0.014], [0.504, 0.014]],
+    [[-0.131, 0.096], [-0.077, 0.088], [0.077, 0.088], [0.131, 0.079], [0.219, 0.079], [0.219, 0.145], [0.131, 0.145], [0.077, 0.131], [-0.077, 0.131], [-0.131, 0.14]],
+    [[-0.044, 0.051], [-0.011, 0.051], [-0.011, 0.09], [-0.044, 0.09]],
+    [[0.044, 0.051], [0.077, 0.051], [0.077, 0.09], [0.044, 0.09]],
+    [[0, 0], [0.088, 0], [0.088, -0.062], [0, -0.062]],
+    [[0.33, 0.026], [0.4, 0.026], [0.4, 0], [0.33, 0]],
+    [[0.39, 0.019], [0.402, 0.019], [0.402, 0.004], [0.39, 0.004]],
+  ],
 };
 
 export function itemShape(item: Item, eye?: Eye, depth = HAND_DEPTH): Point[][] {
@@ -298,7 +317,7 @@ export function itemShape(item: Item, eye?: Eye, depth = HAND_DEPTH): Point[][] 
   }));
 }
 
-const ITEM_COLOURS: Partial<Record<ItemKind, number[]>> = { bat: [0xc99a5b, 0x333333, 0xd9ac6c], extinguisher: [0x222222, 0x333333, 0x222222, 0xd02020, 0xffffff] };
+const ITEM_COLOURS: Partial<Record<ItemKind, number[]>> = { bat: [0xc99a5b, 0x333333, 0xd9ac6c], extinguisher: [0x222222, 0x333333, 0x222222, 0xd02020, 0xffffff], sniper: [...Array<number>(10).fill(0x000000), 0xe02020] };
 export const itemColour = ({ kind }: Item, part: number): number => ITEM_COLOURS[kind]?.[part] ?? 0x000000;
 
 export const grenadeShape = (grenade: Grenade): Paint[] => grenadeArt(grenade, grenade.by ? eyeOn(grenade.by)(grenade.body.getPosition(), HAND_DEPTH) : undefined);

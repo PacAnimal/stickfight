@@ -21,7 +21,7 @@ function overFallen(weapon: ItemKind, x: number, seed = 1): { player: Playtester
 }
 
 describe.each([['right', 1], ['left', -1]] as const)('shooting somebody on the floor to the %s', (_, side) => {
-  it.each(['gun', 'shotgun', 'rifle'] as const)('hits him with the %s, near and far', weapon => {
+  it.each(['gun', 'shotgun', 'rifle', 'sniper'] as const)('hits him with the %s, near and far', weapon => {
     for (const x of [1, 1.8, 3, 5]) {
       const { player, foe } = overFallen(weapon, side * x);
       const frames = player.play('lightPunch, wait 0.4');

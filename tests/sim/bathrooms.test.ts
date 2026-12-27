@@ -46,8 +46,9 @@ describe('bathrooms', () => {
     expect(all.filter(room => count(LEAKING)(room) > 1).length / all.length).toBeGreaterThan(0.75);
   });
 
+  // or a cabinet with one on its door
   it('have a mirror over the sinks', () => {
-    const sinks = all.flatMap(({ things }) => things.filter(({ kind }) => kind === 'sink').map(({ x }) => things.some(thing => thing.kind === 'mirror' && Math.abs(thing.x - x) < 0.01)));
+    const sinks = all.flatMap(({ things }) => things.filter(({ kind }) => kind === 'sink').map(({ x }) => things.some(thing => (thing.kind === 'mirror' || thing.kind === 'medicineCabinet') && Math.abs(thing.x - x) < 0.01)));
     expect(sinks.length).toBeGreaterThan(5);
     expect(sinks.filter(Boolean).length / sinks.length).toBeGreaterThan(0.8);
   });

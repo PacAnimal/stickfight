@@ -41,6 +41,16 @@ describe('the minimap', () => {
     expect(lines.length).toBeGreaterThan(1);
   });
 
+  it('marks off what has been seen, in as few boxes as it takes', () => {
+    const seen = looked([0, 4, 0, 2], [10, 12, 0, 2]);
+    expect(seen.areas(EVERYTHING)).toEqual([{ left: 0, right: 4, low: 0, high: 2 }, { left: 10, right: 12, low: 0, high: 2 }]);
+    expect(seen.areas({ left: 2, right: 11, low: 1, high: 5 })).toEqual([{ left: 2, right: 4, low: 1, high: 2 }, { left: 10, right: 11, low: 1, high: 2 }]);
+    expect(new Seen().areas({ left: 0, right: 5, low: 0, high: 5 })).toEqual([]);
+    // the same ground twice over, a little higher up
+    const area = looked([0, 4, 0, 2], [2, 6, 1, 3]).areas(EVERYTHING).reduce((sum, { left, right, low, high }) => sum + (right - left) * (high - low), 0);
+    expect(area).toBeCloseTo(4 * 2 + 4 * 2 - 2 * 1, 5);
+  });
+
   it('draws a whole complex quickly enough', () => {
     const level = new Level(3), seen = looked([-10, 500, -60, 20]);
     for (let x = 20; !level.complex; x += 20) level.grow(x);

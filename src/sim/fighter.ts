@@ -1,12 +1,13 @@
 import type { SimEvent } from './events.ts';
 import type { Decor } from './scenery.ts';
-import type { Grenade } from './grenade.ts';
+import { GRENADE, type Grenade } from './grenade.ts';
 import type { AttackKind } from './attacks.ts';
 import { descentsWith } from './descents.ts';
 import type { Ledge } from './climbs.ts';
 import { isGun, type Door, type Item, type ItemKind } from './items.ts';
 import type { Ladder } from './ladders.ts';
 import type { Point } from './ragdoll.ts';
+import { ORDINARY, type Temper } from './temper.ts';
 import { MAX_HEALTH, NO_INPUT, type Input, type Opening, type Stickman } from './stickman.ts';
 
 const NOTICE_DISTANCE = 2.4;
@@ -36,18 +37,19 @@ const SHOOTING_DISTANCE = 4.2;
 const AIMING_SECONDS = 0.95;
 const COMMITTED_SECONDS = 0.28;
 const RELOADED_REST = 1.5;
+// Through a scope: from how far off, how much longer he takes over it, and never less than this however hard the game has got. The laser is on all that time, and for the last bit of it he no longer follows
+const SCOPED = { distance: 8, takes: 1.9, least: 1.05, holds: 0.45 };
 
 // what stands in his way, and how to get past it
 export interface Terrain { windows: readonly Opening[]; emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
-// how far he goes for a weapon, how long he looks at it first, and when he gives up on it
-const TEMPTING_DISTANCE = 4;
+// how long he looks at a weapon before he goes for it, and when he gives up on it
 const TEMPTED_SECONDS = 0.7;
 const FETCHING_SECONDS = 4;
 const STOOPING_DISTANCE = 0.5;
 // once down he does not get up again for this little
 const SWAY = 0.25;
 // what each weapon is worth to him with somebody far away, and with him close
-const WORTH: Record<'far' | 'near', Record<ItemKind, number>> = { far: { rifle: 3, gun: 2, shotgun: 1, sword: 0, bat: 0, extinguisher: 0 }, near: { shotgun: 1, bat: 1, rifle: 0, gun: 0, sword: 0, extinguisher: 0 } };
+const WORTH: Record<'far' | 'near', Record<ItemKind, number>> = { far: { sniper: 4, rifle: 3, gun: 2, shotgun: 1, sword: 0, bat: 0, extinguisher: 0 }, near: { shotgun: 1, bat: 1, sniper: 0, rifle: 0, gun: 0, sword: 0, extinguisher: 0 } };
 const FAR = 3.2;
 // from how far off he throws something heavy
 const LOBBING = { nearest: 1.2, farthest: 4 };
@@ -62,8 +64,6 @@ const UNSAFE_DISTANCE = 1.3;
 // somebody this much higher or lower is on another floor
 const OTHER_FLOOR = 0.7;
 const LOOKING_ROUND = 9;
-// with the whole street to look down, not just a room
-const LOOKOUT_DISTANCE = 7;
 // walking this long without getting anywhere, something is in the way: over it, or a boot in it
 const HELD_UP_SECONDS = 0.5;
 const GETTING_NOWHERE = 0.25;
@@ -79,8 +79,8 @@ const DIVING_SECONDS = 0.42;
 const HUNTING = { jumps: 4, steps: 1.6 };
 // from another floor: how far he shoots, and how many times before he comes himself
 const SNIPING_DISTANCE = 8;
-// and from a window
-const WATCHING_DISTANCE = 9;
+// and from a window, where he also sees further
+const WATCHING_DISTANCE = 9, WATCHES_FURTHER = 2;
 const SNIPED = { least: 1, most: 3.99 };
 // from a window he keeps at it longer
 const SNIPED_INDOORS = { least: 3, most: 6.99 };
@@ -95,7 +95,7 @@ const JUMPING_OUT = { from: 1.3, nearest: 0.6, farthest: 9 };
 const OVER_THE_EDGE = { out: 0.6, standing: 1.65, jumping: 2.6 };
 // no wall higher than this can be jumped at
 const HIGHEST_JUMP = 3.1;
-const AT_LADDER = 0.18;
+const AT_LADDER = 0.18, UNDER_LADDER = 0.7;
 const ON_THE_BRINK = 1.5;
 // a hole in the floor that he can get across
 const HOLE_ACROSS = 1.8;
@@ -103,12 +103,14 @@ const HOLE_ACROSS = 1.8;
 const TAKE_OFF = { from: 1.5, speed: 1.9, steps: 240 };
 // steps low enough to walk up, and how closely he looks
 const WALKABLE = { step: 0.5, every: 0.28, farthest: 9 };
-// some do not bother with the handle
-const DOOR_KICKERS = 0.4;
+// how many put a boot in the last door between them, and in any other
+const DOOR_KICKERS = { last: 0.75, others: 0.12 };
 const DIVING_DISTANCE = 2.8;
 // breaking into a cabinet: how far off, how much nearer to it than the other one he has to be, how near makes him fight instead, and how long he keeps at it
-const RAIDING = { chance: 0.25, within: 8, lead: 2.5, fights: 1.8, reach: 0.5, gives: 9 };
+const RAIDING = { within: 8, lead: 2.5, fights: 1.8, reach: 0.5, gives: 9 };
 const BOMBING = { nearest: 3.2, farthest: 11, cooks: { least: 0.5, most: 1.5 }, rests: 2.5 };
+// up a ladder before he goes there himself: how many do, how near the top of it the other one has to be, and when it is safe up there
+const CLEARING = { chance: 0.85, within: 6, cooks: { least: 0.7, most: 1.3 }, settles: 0.4 };
 // noticing a grenade on the floor: how many run, and how many throw themselves down when so much is left of the fuse
 const SCARED = { within: 3.6, after: 0.35, runs: 0.6, dives: 0.6, left: { least: 0.45, most: 0.8 } };
 
@@ -155,20 +157,24 @@ export class Fighter {
   private scared = 0;
   private cooks = 0;
 
-  private readonly bursts: boolean;
+  // the lower, the likelier he is to kick doors in
+  private readonly manners: number;
+  // the ladder he is on his way up: whether he clears the way first, and how long until that has gone off
+  private clearing: { ladder: Ladder; throws: boolean; wait: number } | null = null;
+  // for the ladder he is on
+  private slides: boolean | null = null;
   private readonly runs: boolean;
-  // how long he hesitates between blows, 1 is a fair fight
-  private readonly caution: number;
+  private readonly temper: Temper;
 
   // luck is from 0 to 1, and makes him somebody of his own
-  constructor(alert: boolean, runs = false, caution = 1, luck = 0.5) {
+  constructor(alert: boolean, runs = false, temper = ORDINARY, luck = 0.5) {
     this.dice = 1 + Math.floor(luck * 2147483645);
     this.willing = this.between(WILLING);
-    this.bursts = this.roll() < DOOR_KICKERS;
     this.alert = alert;
     this.runs = runs;
-    this.caution = caution;
-    this.rest = FIRST_REST * caution;
+    this.manners = this.roll();
+    this.temper = temper;
+    this.rest = FIRST_REST * temper.caution;
   }
 
   // heard something
@@ -194,7 +200,7 @@ export class Fighter {
   }
 
   think(self: Stickman, foe: Stickman, terrain: Terrain, dt: number, turn = true): Input {
-    const input = this.unblock(self, this.decide(self, foe, terrain, dt, turn), terrain, dt);
+    const input = this.unblock(self, this.through(self, foe, this.decide(self, foe, terrain, dt, turn), terrain), terrain, dt);
     this.jumped = input.up;
     this.pressed = input.interact;
     self.hunting = Boolean(this.descent);
@@ -210,25 +216,42 @@ export class Fighter {
     return this.shoves++ % 2 === 0 ? { ...input, heavyKick: true } : { ...input, up: true };
   }
 
+  // the shut doors between them, nearest first
+  private shutDoors(self: Stickman, foe: Stickman, { doors }: Terrain): Door[] {
+    const { x } = self.ragdoll.centre(), { height } = self.ragdoll.floor(), gap = foe.ragdoll.centre().x - x, side = Math.sign(gap);
+    return doors.filter(d => !d.open && Math.abs(d.y - height) < 1 && (d.x - x) * side > 0 && Math.abs(d.x - x) < Math.abs(gap)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
+  }
+
+  // whatever he is after, he opens the doors on his way there. the last one gets a boot
+  private through(self: Stickman, foe: Stickman, input: Input, terrain: Terrain): Input {
+    const way = Number(input.right) - Number(input.left);
+    if (way === 0 || input.up || self.ragdoll.facing !== way || self.clinging || self.action === 'air') return input;
+    const { x } = self.ragdoll.centre(), { height } = self.ragdoll.floor(), door = terrain.doors.find(d => !d.open && !d.barred && Math.abs(d.y - height) < 1 && (d.x - x) * way > 0 && Math.abs(d.x - x) < DOOR_DISTANCE);
+    if (!door) return input;
+    const [first, next] = this.shutDoors(self, foe, terrain);
+    return terrain.ledges.length > 0 && this.manners < (first === door && !next ? DOOR_KICKERS.last : DOOR_KICKERS.others) ? { ...NO_INPUT, heavyKick: !self.attack } : { ...NO_INPUT, interact: !this.pressed };
+  }
+
   private decide(self: Stickman, foe: Stickman, terrain: Terrain, dt: number, turn: boolean): Input {
-    const { doors } = terrain;
     const aimed = this.aimed;
     this.aimed = 0;
     if (!self.attack) this.sights = null;
     const { x } = self.ragdoll.centre(), gap = foe.ragdoll.centre().x - x, side = Math.sign(gap);
-    const { height } = self.ragdoll.floor(), indoors = terrain.ledges.length > 0;
-    const shut = doors.find(d => !d.open && Math.abs(d.y - height) < 1 && (d.x - x) * side > 0 && Math.abs(d.x - x) < Math.abs(gap));
-    const window = Math.abs(self.feet().y - foe.feet().y) > OTHER_FLOOR && isGun(self.holding?.kind) && !self.holding!.spent ? terrain.lookout(self, foe) : null;
-    this.alert ||= self.health < MAX_HEALTH || (!shut && Math.abs(gap) < (window ? WATCHING_DISTANCE : indoors ? LOOKOUT_DISTANCE : NOTICE_DISTANCE) && (!indoors || window !== null || terrain.sees(self, foe)));
+    const { caution, notices } = this.temper, indoors = terrain.ledges.length > 0, [shut] = this.shutDoors(self, foe, terrain), elsewhere = Math.abs(self.feet().y - foe.feet().y) > OTHER_FLOOR;
+    const scoped = self.holding?.kind === 'sniper' && !self.holding.spent;
+    if (!self.rung) this.slides = null;
+    if (this.clearing) this.clearing.wait -= dt;
+    const window = elsewhere && isGun(self.holding?.kind) && !self.holding!.spent ? terrain.lookout(self, foe) : null;
+    this.alert ||= self.health < MAX_HEALTH || (!shut && Math.abs(gap) < (window ? notices + WATCHES_FURTHER : scoped ? Math.max(notices, SCOPED.distance) : indoors ? notices : NOTICE_DISTANCE) && (!indoors || window !== null || terrain.sees(self, foe)));
     if (self.action === 'down') return this.getUp(self, dt);
     if (foe.action !== 'down') this.stomped = false;
     if (this.alert && turn && !shut && !self.helpless && self.above(foe) && !foe.dead && !this.stomped) return this.stomp(self, foe, gap);
     if (!this.alert || self.helpless || foe.helpless) {
-      this.rest = Math.max(this.rest, FIRST_REST * this.caution);
+      this.rest = Math.max(this.rest, FIRST_REST * caution);
       return NO_INPUT;
     }
     this.rest -= dt;
-    if (self.parried) this.rest = Math.min(this.rest, RIPOSTE_REST * this.caution);
+    if (self.parried) this.rest = Math.min(this.rest, RIPOSTE_REST * caution);
     self.parried = false;
     const scare = this.scatter(self, terrain, dt);
     if (scare) return scare;
@@ -246,22 +269,20 @@ export class Fighter {
     if (snipes) return snipes;
     const out = shut ? null : this.jumpOut(self, foe, terrain, gap);
     if (out) return out;
-    const way = terrain.ledges.length > 0 && (!shut || shut.barred) ? this.travel(self, foe, terrain) : null;
+    const hangs = this.fromLadder(self, foe, terrain, gap, aimed, dt, turn);
+    if (hangs) return hangs;
+    const way = indoors && (!shut || shut.barred || elsewhere) ? this.travel(self, foe, terrain) : null;
     if (way) return way;
     const input = { ...NO_INPUT };
     if (shut?.barred) return input;
-    if (isGun(self.holding?.kind) && !self.holding!.spent && !shut && self.ragdoll.facing === side && Math.abs(gap) < SHOOTING_DISTANCE) return this.gunplay(self, foe, Math.abs(gap), aimed, dt, turn);
+    if (isGun(self.holding?.kind) && !self.holding!.spent && !shut && self.ragdoll.facing === side && Math.abs(gap) < (scoped ? SCOPED.distance : SHOOTING_DISTANCE)) return this.gunplay(self, foe, terrain, Math.abs(gap), aimed, dt, turn);
     if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
     if (self.running !== (this.runs && Math.abs(gap) > RUN_UP)) input.run = true;
-    if (shut && Math.abs(shut.x - x) < DOOR_DISTANCE && self.ragdoll.facing === side) {
-      if (this.bursts && indoors) input.heavyKick = !self.attack;
-      else input.interact = true;
-    }
-    else if (Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = true;
+    if (shut || Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = true;
     else if (turn && this.rest <= 0) {
       const { attack, rest } = COMBO[this.blows++ % COMBO.length]!;
       input[self.armless ? KICK_INSTEAD[attack] : attack] = true;
-      this.rest = rest * this.caution;
+      this.rest = rest * caution;
     }
     return input;
   }
@@ -269,7 +290,7 @@ export class Fighter {
   // away from one that is about to go off, once he has seen it, and down on the floor before it does. some never do
   private scatter(self: Stickman, terrain: Terrain, dt: number): Input | null {
     const { grenades } = terrain;
-    const { x, y } = self.ragdoll.centre(), danger = self.lobs ? undefined : grenades.map(({ live, by, body, left }) => ({ live, by, left, at: body.getPosition() })).find(({ live, by, at }) => live && !by && Math.abs(at.x - x) < SCARED.within && Math.abs(at.y - y) < 1.5);
+    const { x, y } = self.ragdoll.centre(), danger = self.lobs || self.clinging ? undefined : grenades.map(({ live, by, body, left }) => ({ live, by, left, at: body.getPosition() })).find(({ live, by, at }) => live && !by && Math.abs(at.x - x) < SCARED.within && Math.abs(at.y - y) < 1.5);
     this.scared = danger ? this.scared + dt : 0;
     if (!danger || this.scared < SCARED.after) return null;
     if (this.scared - dt < SCARED.after) {
@@ -286,10 +307,10 @@ export class Fighter {
 
   // holds on to it for a while before he throws it
   private bomb(self: Stickman, foe: Stickman, terrain: Terrain, gap: number, shut: boolean): Input | null {
-    if (self.lobs) return { ...NO_INPUT, grenade: (self.cooking ?? Infinity) < this.cooks };
-    if (self.grenades === 0 || shut || this.rest > 0 || self.attack || foe.dead || self.ragdoll.facing !== Math.sign(gap) || Math.abs(gap) < BOMBING.nearest || Math.abs(gap) > BOMBING.farthest || !terrain.sees(self, foe)) return null;
+    if (self.lobs) return { ...NO_INPUT, grenade: (self.cooking ?? Infinity) < this.cooks, up: this.clearing !== null && this.clearing.wait > 0 };
+    if (self.grenades === 0 || self.clinging || shut || this.rest > 0 || self.attack || foe.dead || self.ragdoll.facing !== Math.sign(gap) || Math.abs(gap) < BOMBING.nearest || Math.abs(gap) > BOMBING.farthest || !terrain.sees(self, foe)) return null;
     this.cooks = this.between(BOMBING.cooks);
-    this.rest = this.cooks + BOMBING.rests * this.caution;
+    this.rest = this.cooks + BOMBING.rests * this.temper.caution;
     return { ...NO_INPUT, grenade: true };
   }
 
@@ -299,7 +320,7 @@ export class Fighter {
     if (self.holding || self.armless || self.grenades > 0 || this.raiding > RAIDING.gives || this.raider === false || self.action === 'air' || Math.abs(theirs - x) < RAIDING.fights) return null;
     const cabinet = terrain.decor.filter(one => (one.holds?.shelved || one.grenades > 0) && Math.abs(one.floor - floor) < 0.5 && Math.abs(one.x - x) < RAIDING.within && (this.raiding > 0 || Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead) && terrain.open({ x, y }, one.middle)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
     if (!cabinet) return null;
-    this.raider ??= this.roll() < RAIDING.chance;
+    this.raider ??= this.roll() < this.temper.raids;
     if (!this.raider) return null;
     this.raiding += dt;
     const off = cabinet.x - x, side = Math.sign(off) || 1, towards = { ...NO_INPUT, [side > 0 ? 'right' : 'left']: true };
@@ -323,7 +344,7 @@ export class Fighter {
   private fetch(self: Stickman, foe: Stickman, { loot }: Terrain, dt: number): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), gap = foe.ragdoll.centre().x - x, floor = self.ragdoll.floor().height;
     const off = (item: Item): number => item.position().x - x;
-    const { holding } = self, wanted = (item: Item): boolean => (!holding || this.prefers(item, holding, Math.abs(gap))) && !item.held && !item.shelved && !item.thrower && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < TEMPTING_DISTANCE && item.position().y < y && item.position().y > floor - 0.1 && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
+    const { holding } = self, wanted = (item: Item): boolean => (!holding || this.prefers(item, holding, Math.abs(gap))) && !item.held && !item.shelved && !item.thrower && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < this.temper.fetches && item.position().y < y && item.position().y > floor - 0.1 && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
     const free = !(holding && self.attack) && !self.armless && !self.clinging && self.action !== 'air' && (self.stooping || Math.abs(gap) > UNSAFE_DISTANCE);
     const item = !free ? undefined : this.fetching && wanted(this.fetching.item) ? this.fetching.item : loot.filter(wanted).sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)))[0];
     if (!item) {
@@ -348,7 +369,11 @@ export class Fighter {
     const { x, y } = self.ragdoll.end('torso', 'end'), at = foe.ragdoll.end('torso', 'end'), mine = terrain.floorAt(x, y), his = terrain.floorAt(at.x, at.y), side = at.x > x ? 1 : -1;
     if (self.clinging && !self.rung) return his < y - OTHER_FLOOR ? { ...NO_INPUT, down: true } : { ...NO_INPUT, up: true };
     const towards = (goal: number): Input => ({ ...NO_INPUT, [goal > x ? 'right' : 'left']: true });
-    if (self.rung) return Math.abs(self.rung.ladder.to - his) < Math.abs(self.rung.ladder.from - his) ? { ...NO_INPUT, up: true } : { ...NO_INPUT, down: true };
+    if (self.rung) {
+      if (Math.abs(self.rung.ladder.to - his) < Math.abs(self.rung.ladder.from - his)) return { ...NO_INPUT, up: true };
+      this.slides ??= this.roll() < this.temper.slides;
+      return { ...NO_INPUT, down: true, interact: this.slides && self.rung.sliding === 0 && !this.pressed };
+    }
     if (self.action === 'air') return this.dive(self, foe);
     // with his toes over the edge
     if (y - mine > ON_THE_BRINK && (self.action === 'idle' || self.action === 'walk')) return towards(x + self.ragdoll.facing);
@@ -363,7 +388,7 @@ export class Fighter {
       // waits for him at the end of it
       if (ladder && foe.rung?.ladder === ladder) return null;
       const jump = near.some(({ x: edge, y: height }) => Math.abs(edge - x) < Math.abs((ladder?.x ?? Infinity) - x) && (above ? height - his < OTHER_FLOOR && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP : Math.abs(height - mine) < 0.2));
-      if (ladder && !jump) return Math.abs(ladder.x - x) > AT_LADDER ? towards(ladder.x) : { ...NO_INPUT, interact: !this.pressed };
+      if (ladder && !jump) return (above && Math.abs(ladder.x - at.x) < CLEARING.within ? this.clearTheWay(self, ladder, x) : null) ?? (Math.abs(ladder.x - x) > AT_LADDER ? towards(ladder.x) : { ...NO_INPUT, interact: !this.pressed });
     }
     const up = wall ?? (above ? near.filter(ledge => ledge.y - mine < HIGHEST_JUMP && (Math.abs(ledge.y - his) < 0.2 || (ledge.y < his && ledge.y - mine > OTHER_FLOOR && !ledge.wall))).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] : undefined);
     if (up) {
@@ -383,6 +408,25 @@ export class Fighter {
     if (out * (edge.x - x) > AT_THE_EDGE) this.descent = undefined;
     else if (this.descent === undefined) this.descent = beyond > -0.2 && beyond < (isGun(self.holding?.kind) && !self.holding!.spent ? SNIPING_DISTANCE : HUNTING.jumps) ? this.plans(self) : null;
     return { ...towards(edge.x + out), up: jumps && !hole(edge) && clear(edge, OVER_THE_EDGE.jumping) && out * (edge.x - x) < AT_THE_EDGE && self.ragdoll.facing === out && !this.jumped };
+  }
+
+  // a grenade up through the hole first, for whoever stands up there, and out from under it until it has gone off
+  private clearTheWay(self: Stickman, ladder: Ladder, x: number): Input | null {
+    if (this.clearing?.ladder !== ladder) this.clearing = { ladder, throws: self.grenades > 0 && this.roll() < CLEARING.chance, wait: 0 };
+    const { clearing } = this;
+    if (clearing.wait > 0) return NO_INPUT;
+    if (!clearing.throws || Math.abs(ladder.x - x) > UNDER_LADDER) return null;
+    if (self.attack || self.action === 'air') return NO_INPUT;
+    clearing.throws = false;
+    clearing.wait = GRENADE.fuse + CLEARING.settles;
+    this.cooks = this.between(CLEARING.cooks);
+    return { ...NO_INPUT, up: true, grenade: true };
+  }
+
+  // with one hand free he stops on the way and fires from there
+  private fromLadder(self: Stickman, foe: Stickman, terrain: Terrain, gap: number, aimed: number, dt: number, turn: boolean): Input | null {
+    if (!self.rung || !self.oneHander || self.rung.sliding > 0 || !turn || this.rest > 0 || Math.abs(gap) > SNIPING_DISTANCE || !terrain.sees(self, foe)) return null;
+    return this.gunplay(self, foe, terrain, Math.max(REACH, Math.abs(gap)), aimed, dt, turn);
   }
 
   // across a hole that far ahead, at a run. from standing he would only drop into it
@@ -424,7 +468,7 @@ export class Fighter {
     if (this.sniped === 0) this.patience = Math.floor(this.between(this.posted ? SNIPED_INDOORS : SNIPED));
     if (this.sniped > 0 && this.sniped >= this.patience) return null;
     if (Math.abs(gap) > ON_TOP && self.ragdoll.facing !== Math.sign(gap)) return { ...NO_INPUT, [gap > 0 ? 'right' : 'left']: true };
-    const input = this.gunplay(self, foe, Math.max(REACH, Math.abs(gap)), aimed, dt, turn);
+    const input = this.gunplay(self, foe, terrain, Math.max(REACH, Math.abs(gap)), aimed, dt, turn);
     if (input.lightPunch) this.sniped++;
     return input;
   }
@@ -465,23 +509,25 @@ export class Fighter {
     if (!shoots && (ahead > DIVING_DISTANCE || self.dropTo(foe) > DIVING_SECONDS)) return NO_INPUT;
     const key = this.descent;
     this.descent = null;
-    this.rest = Math.max(this.rest, FIRST_REST * this.caution);
+    this.rest = Math.max(this.rest, FIRST_REST * this.temper.caution);
     return { ...NO_INPUT, [key]: true };
   }
 
   // points it at him for everybody to see, and hits with it when he gets too close
-  private gunplay(self: Stickman, foe: Stickman, distance: number, aimed: number, dt: number, turn: boolean): Input {
+  private gunplay(self: Stickman, foe: Stickman, terrain: Terrain, distance: number, aimed: number, dt: number, turn: boolean): Input {
+    const { caution, aims } = this.temper, scoped = self.holding!.kind === 'sniper', takes = scoped ? Math.max(SCOPED.least, SCOPED.takes * aims) : AIMING_SECONDS * aims;
     if (!turn || this.rest > 0 || self.attack) return NO_INPUT;
     if (distance < REACH) {
-      this.rest = this.caution;
+      this.rest = caution;
       return { ...NO_INPUT, heavyPunch: true };
     }
     this.aimed = aimed + dt;
+    if (scoped && aimed === 0) terrain.emit({ kind: 'laser', ...self.holding!.position(), strength: 0 });
     // high enough to duck under
-    this.sights = aimed > AIMING_SECONDS - COMMITTED_SECONDS ? self.sights : foe.ragdoll.end('torso', 'start');
-    if (this.aimed < AIMING_SECONDS) return NO_INPUT;
+    this.sights = aimed > takes - (scoped ? SCOPED.holds : COMMITTED_SECONDS) ? self.sights : foe.ragdoll.end('torso', 'start');
+    if (this.aimed < takes) return NO_INPUT;
     this.aimed = 0;
-    this.rest = RELOADED_REST * this.caution;
+    this.rest = RELOADED_REST * caution;
     return { ...NO_INPUT, lightPunch: true };
   }
 

@@ -60,9 +60,9 @@ describe('sounds', () => {
     ])),
     ...(['bat', 'extinguisher'] as const).flatMap(weapon => [{ ...at, kind: 'swing' as const, attack: 'heavyPunch' as const, weapon, round: false }, ...[true, false].map(thrown => ({ ...at, kind: 'hit' as const, attack: 'heavyPunch' as const, weapon, material: 'flesh' as const, thrown }))]),
     ...(['groin', 'head'] as const).flatMap(spot => [{ ...at, kind: 'hit' as const, attack: 'lightKick' as const, weapon: null, material: 'flesh' as const, thrown: false, spot }, { ...at, kind: 'impact' as const, material: 'flesh' as const, spot }]),
-    ...(['jump', 'skid', 'cry', 'rack'] as const).map(kind => ({ ...at, kind })), { ...at, kind: 'sever', bone: 'head' }, ...[true, false].map(out => ({ ...at, kind: 'stab' as const, direction: 1, out })), { ...at, kind: 'thud', material: 'flesh' }, { ...at, kind: 'impact', material: 'flesh', spot: 'chest' },
+    ...(['jump', 'skid', 'cry', 'rack', 'laser'] as const).map(kind => ({ ...at, kind })), { ...at, kind: 'sever', bone: 'head' }, ...[true, false].map(out => ({ ...at, kind: 'stab' as const, direction: 1, out })), { ...at, kind: 'thud', material: 'flesh' }, { ...at, kind: 'impact', material: 'flesh', spot: 'chest' },
     { ...at, kind: 'hit', attack: 'heavyKick', weapon: null, material: 'flesh', thrown: true }, { ...at, kind: 'hit', attack: 'heavyKick', weapon: null, material: 'flesh', thrown: true, combo: 'Clinch' },
-    ...(['gun', 'shotgun', 'rifle'] as const).flatMap(weapon => [
+    ...(['gun', 'shotgun', 'rifle', 'sniper'] as const).flatMap(weapon => [
       { ...at, kind: 'shot' as const, weapon, others: [], to: { x: 1, y: 0 } }, { ...at, kind: 'pickup' as const, item: weapon }, { ...at, kind: 'hit' as const, attack: 'heavyPunch' as const, weapon, material: 'flesh' as const, thrown: false },
     ]),
     ...[true, false].map(kicked => ({ ...at, kind: 'door' as const, open: true, kicked })), { ...at, kind: 'door', open: false, kicked: false }, { ...at, kind: 'pickup', item: 'sword' }, { ...at, kind: 'smash', direction: 1, size: 0.5, angle: 0 }, { ...at, kind: 'shatter', direction: 1, middle: { x: 0, y: 0 } }, { ...at, kind: 'smoke', drift: { x: 1, y: 0 }, blown: true },
@@ -82,7 +82,7 @@ describe('sounds', () => {
     ...(['floor', 'carpet', 'parquet', 'tiles', 'grating', 'street', 'wet', 'stairs', 'rung', 'crate'] as Surface[]).flatMap(surface => (['step', 'land'] as const).map(kind => ({ ...at, kind, material: 'concrete' as const, surface }))),
     ...(['open', 'rummage', 'done'] as const).map(does => ({ ...at, kind: 'kit' as const, does })),
     { ...at, kind: 'explosion' }, ...(['take', 'pin', 'throw', 'bounce'] as const).map(does => ({ ...at, kind: 'grenade' as const, does })),
-    ...(['slow', 'fast'] as const).map(does => ({ ...at, kind: 'bulletTime' as const, does })), { ...at, kind: 'revived' },
+    ...(['slow', 'fast'] as const).map(does => ({ ...at, kind: 'bulletTime' as const, does })), { ...at, kind: 'revived' }, { ...at, kind: 'ladderSlide' }, { ...at, kind: 'rack', bolt: true }, ...(['open', 'take', 'swallow'] as const).map(does => ({ ...at, kind: 'pills' as const, does })),
     ...(['light', 'spin', 'snore', 'strum', 'knock', 'found', 'wear'] as const).map(does => ({ ...at, kind: 'idle' as const, does })),
   ];
 

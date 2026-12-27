@@ -16,7 +16,8 @@ export type SimEvent = Point & { strength: number } & (
   // he comes down on a crowd, and the floor gives
   | { kind: 'slam' }
   | { kind: 'impact' | 'thud'; material: Material; spot?: Spot; item?: ItemKind }
-  | { kind: 'jump' | 'skid' | 'cry' | 'rack' }
+  | { kind: 'jump' | 'skid' | 'cry' | 'ladderSlide' | 'laser' }
+  | { kind: 'rack'; bolt?: boolean }
   // bleed is a spurt, from a stump or, when it sprays that way in m/s, a nose
   | { kind: 'sever'; bone: BoneName; torn?: true }
   // what is heard of a finishing move, the blood comes with it
@@ -63,6 +64,7 @@ export type SimEvent = Point & { strength: number } & (
   // he gets another go
   | { kind: 'revived' }
   | { kind: 'grenade'; does: 'take' | 'pin' | 'throw' | 'bounce' }
+  | { kind: 'pills'; does: 'open' | 'take' | 'swallow' }
   | { kind: 'kit'; does: 'open' | 'rummage' | 'done' }
   // out of a punctured extinguisher, and how fast it goes
   | { kind: 'foam'; drift: Point }

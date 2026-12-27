@@ -49,7 +49,7 @@ describe('the way to the complex', () => {
 
 describe('looking round', () => {
   const found = (stretches: Stretch[], rooms: Interior[], kind: string): number => {
-    const all = stretches.flatMap(({ fittings }) => fittings).filter(one => one.kind.endsWith(kind));
+    const all = stretches.flatMap(({ fittings }) => fittings).filter(one => one.kind.endsWith(kind) && one.kind !== 'medicineCabinet');
     return rooms.filter(({ from, to, y }) => all.some(one => one.y === y && one.x > from && one.x < to)).length;
   };
 

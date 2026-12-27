@@ -1,5 +1,6 @@
 import { isGun } from '../src/sim/items.ts';
 import type { Way } from '../src/sim/level.ts';
+import { PAINKILLERS } from '../src/sim/painkillers.ts';
 import type { Simulation } from '../src/sim/simulation.ts';
 import { NO_INPUT, type Input, type Stickman } from '../src/sim/stickman.ts';
 
@@ -8,6 +9,10 @@ const REACH = 0.95, RANGE = 7, NEAR = 5;
 // how hurt he is before he looks for a health kit, and how far he goes for it
 const HURT = 60, WORTH_IT = 9;
 const TEMPTING = 3;
+// steps a laser holds still before he knows what comes next
+const WARNED = 12;
+// how near a grenade makes him run
+const FLEES = 3;
 const BLOWS = ['lightPunch', 'lightPunch', 'heavyPunch', 'lightKick', 'heavyKick', 'heavyPunch'] as const;
 // steps between presses. a person is not faster than this either
 const PRESSING = 22;
@@ -37,6 +42,7 @@ export class Hero {
   private stuck = 0;
   private furthest = -Infinity;
   private lingers = 0;
+  private readonly lasers = new Map<Stickman, { sights: object | null; steady: number }>();
   private readonly errands = new Map<object, number>();
 
   press(sim: Simulation): Input {
@@ -50,6 +56,10 @@ export class Hero {
     if (this.dead) return NO_INPUT;
     const { x, y } = stickman.ragdoll.centre(), towards = (at: number): Input => ({ ...NO_INPUT, [at > x ? 'right' : 'left']: true });
     this.arrive(sim, y);
+    if (this.warned(sim) && !stickman.rung) return { ...NO_INPUT, down: true };
+    const live = sim.grenades.find(({ live: ticks, by, body }) => ticks && !by && Math.abs(body.getPosition().x - x) < FLEES && Math.abs(body.getPosition().y - y) < 1.6);
+    if (live && !stickman.rung && stickman.action !== 'down') return { ...NO_INPUT, [live.body.getPosition().x > x ? 'left' : 'right']: true, run: !stickman.running && tap };
+    if (stickman.health < HURT && stickman.painkillers > 0 && stickman.relief === 0 && tap) return { ...NO_INPUT, painkiller: true };
     if (stickman.rung) return { ...NO_INPUT, [this.rises ? 'up' : 'down']: true };
     this.rises = false;
     // down through a hole, up over anything else
@@ -65,11 +75,25 @@ export class Hero {
     const kit = stickman.health < HURT && sim.kits.filter(one => this.fancies(one)).filter(({ left, at, floor: under }) => left > 0 && Math.abs(under - floor) < 0.3 && Math.abs(at.x - x) < WORTH_IT).sort((a, b) => Math.abs(a.at.x - x) - Math.abs(b.at.x - x))[0];
     if (kit) this.errands.set(kit, (this.errands.get(kit) ?? 0) + 1);
     if (kit) return Math.abs(kit.at.x - x) > 0.4 ? this.go(sim, kit.at.x, x, floor, tap) : { ...NO_INPUT, interact: tap };
+    const cabinet = stickman.painkillers < PAINKILLERS.most && sim.decor.filter(one => one.pills > 0 && this.fancies(one) && Math.abs(one.floor - floor) < 0.3 && Math.abs(one.x - x) < TEMPTING)[0];
+    if (cabinet) this.errands.set(cabinet, (this.errands.get(cabinet) ?? 0) + 1);
+    if (cabinet) return Math.abs(cabinet.x - x) > 0.3 ? this.go(sim, cabinet.x, x, floor, tap) : { ...NO_INPUT, interact: tap };
     if (stickman.stooping) return { ...NO_INPUT, down: true };
     const weapon = !stickman.holding && sim.loot.filter(item => this.fancies(item) && !item.held && !item.spent && Math.abs(item.position().x - x) < TEMPTING && Math.abs(item.position().y - floor) < 0.4)[0];
     if (weapon) this.errands.set(weapon, (this.errands.get(weapon) ?? 0) + 1);
     if (weapon) return Math.abs(weapon.position().x - x) > 0.35 ? this.go(sim, weapon.position().x, x, floor, tap) : { ...NO_INPUT, down: true, interact: tap };
     return this.onwards(sim, x, floor, tap);
+  }
+
+  // somebody has stopped following him with it
+  private warned(sim: Simulation): boolean {
+    let warned = false;
+    for (const { figure } of sim.crew) {
+      const before = this.lasers.get(figure), steady = sim.laser(figure) && before?.sights === figure.sights ? before.steady + 1 : 0;
+      this.lasers.set(figure, { sights: figure.sights, steady });
+      warned ||= steady > WARNED;
+    }
+    return warned;
   }
 
   private fancies(thing: object): boolean {

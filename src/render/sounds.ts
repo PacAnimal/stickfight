@@ -21,7 +21,7 @@ export const SOUNDS = [
   'sliceSteel1', 'sliceSteel2', 'sliceSteel3', 'sliceWood1', 'sliceWood2', 'sliceWood3', 'sliceStone1', 'sliceStone2', 'sliceStone3', 'sliceCloth', 'slicePaper', 'sliceGlass',
   'batFlesh1', 'batFlesh2', 'batBone', 'batSkull', 'batSteel', 'batWood', 'batStone', 'batSoft', 'batGlass',
   'tankFlesh1', 'tankFlesh2', 'tankBone', 'tankSkull', 'tankSteel', 'tankWood', 'tankStone', 'tankSoft', 'tankGlass',
-  'lighter', 'gunSpin', 'snore', 'airGuitar', 'found',
+  'ladderSlide', 'medicineOpen', 'pillsRattle', 'pillsTake', 'sniperShot', 'sniperBolt', 'laserOn', 'lighter', 'gunSpin', 'snore', 'airGuitar', 'found',
 ] as const;
 export type SoundName = (typeof SOUNDS)[number];
 
@@ -81,7 +81,7 @@ const DROPPED: Record<ItemKind, (strength: number) => Cue> = {
   sword: s => cue('swordDrop', 0.7 * force(s, 4), 1.5),
   bat: s => cue('batDrop', 0.8 * force(s, 4), 2),
   extinguisher: s => cue('tankDrop', 0.8 * force(s, 4), 1.5),
-  gun: THUDS.steel, shotgun: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -3), rifle: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -2),
+  gun: THUDS.steel, shotgun: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -3), rifle: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -2), sniper: s => cue('weaponDrop', 0.8 * force(s, 4), 1.5, -4),
 };
 
 const SWINGS: Record<AttackKind, Cue> = {
@@ -91,10 +91,10 @@ const HITS: Record<AttackKind, Cue> = {
   lightPunch: cue(['jabHit', 'punchHit1', 'punchHit2', 'punchHit3'], 0.7, 2), heavyPunch: cue(['punchHit2', 'punchHit3', 'bodyHit'], 0.9, 1.5, -2), lightKick: cue(['kickHit', 'jabHit'], 0.75, 1.5, -1), heavyKick: cue(['kickHit', 'bodyHit'], 0.95, 1.5, -2),
 };
 
-const SHOTS: Record<GunKind, Cue> = { gun: cue('pistolShot', 0.8, 0.8), shotgun: cue('shotgunShot', 1, 0.8), rifle: cue('rifleShot', 0.7, 0.8) };
+const SHOTS: Record<GunKind, Cue> = { gun: cue('pistolShot', 0.8, 0.8), shotgun: cue('shotgunShot', 1, 0.8), rifle: cue('rifleShot', 0.7, 0.8), sniper: cue('sniperShot', 1, 0.5) };
 const IDLING = { light: cue('lighter', 0.6, 0.6), spin: cue('gunSpin', 0.5, 1), snore: cue('snore', 0.6, 1), strum: cue('airGuitar', 0.5, 0.3), knock: cue('crate', 0.5, 0.6, 5), found: cue('found', 0.5, 0.3), wear: cue('rugSnap', 0.25, 1, 5) };
 const KIT = { open: cue('kitOpen', 0.7, 1), rummage: cue(['kitTape', 'kitGauze', 'kitSpray', 'kitPills'], 0.6, 1), done: cue('kitDone', 0.4, 0.2) };
-const PICKUPS: Record<ItemKind, Cue> = { sword: cue(['swordDraw', 'swordPickup'], 0.6, 1), gun: cue('gunPickup', 0.6, 1), shotgun: cue('shotgunPump', 0.6, 1), rifle: cue('rifleRack', 0.6, 1), bat: cue('batDrop', 0.4, 1, 3), extinguisher: cue('tankBonk', 0.35, 1, 3) };
+const PICKUPS: Record<ItemKind, Cue> = { sword: cue(['swordDraw', 'swordPickup'], 0.6, 1), gun: cue('gunPickup', 0.6, 1), shotgun: cue('shotgunPump', 0.6, 1), rifle: cue('rifleRack', 0.6, 1), sniper: cue('sniperBolt', 0.7, 1, -1), bat: cue('batDrop', 0.4, 1, 3), extinguisher: cue('tankBonk', 0.35, 1, 3) };
 
 // what a blade, a bat and a steel bottle each sound like against everything else
 type Stuff = 'steel' | 'wood' | 'stone' | 'glass' | 'cloth' | 'paper';
@@ -139,14 +139,14 @@ const WRECKS: Record<(SimEvent & { kind: 'wreck' })['what'], Cue> = {
   cubicle: layered(cue('crateBreak', 0.7, 1.5, -2), after(0.08, cue('potBreak', 1, 1.5, -3)), after(0.16, cue('waterSplash', 0.8, 1.5))), sink: layered(cue('potBreak', 1, 1.5), after(0.06, cue('waterSplash', 0.8, 1.5, 2))),
   mirror: layered(cue('windowBreak', 0.8, 1.5, 3), after(0.12, TINKLE)), urinal: layered(cue('potBreak', 0.9, 1.5, 2), after(0.05, cue('waterSplash', 0.7, 1.5, 3))), shower: layered(cue('windowBreak', 1, 1.5), after(0.1, cue('glassRain', 0.7, 1.5)), after(0.15, cue('waterSplash', 0.6, 1.5, 3))),
   printer: cue('printerBreak', 1, 1), hoop: layered(cue('crateBreak', 0.7, 1.5, 2), cue('hoopClang', 0.8, 1.5)),
-  pipes: cue('tankBonk', 0.8, 1.5, 2), fusebox: cue('powerDown', 0.65, 1), junction: layered(cue('lampPop', 0.8, 1.5, -3), cue('lampOn', 0.5, 1.5)), cupboard: layered(cue('crockery', 1, 1.5), cue('crate', 0.5, 1.5)), gunCabinet: layered(cue('windowBreak', 0.9, 1.5, 2), after(0.12, TINKLE)), grenadeCabinet: layered(cue('windowBreak', 0.8, 1.5, 4), after(0.12, TINKLE)),
+  pipes: cue('tankBonk', 0.8, 1.5, 2), fusebox: cue('powerDown', 0.65, 1), junction: layered(cue('lampPop', 0.8, 1.5, -3), cue('lampOn', 0.5, 1.5)), medicineCabinet: layered(cue('windowBreak', 0.6, 1.5, 5), after(0.08, cue('pillsRattle', 0.9, 1.5))), cupboard: layered(cue('crockery', 1, 1.5), cue('crate', 0.5, 1.5)), gunCabinet: layered(cue('windowBreak', 0.9, 1.5, 2), after(0.12, TINKLE)), grenadeCabinet: layered(cue('windowBreak', 0.8, 1.5, 4), after(0.12, TINKLE)),
 };
 type Chipped = (SimEvent & { kind: 'chip' })['what'];
 // whatever is not in here is steel
 const MADE_OF: Partial<Record<Chipped | (SimEvent & { kind: 'wreck' })['what'], Stuff>> = {
   shelf: 'wood', bookcase: 'paper', desk: 'wood', tallClock: 'wood', picture: 'wood', cupboard: 'wood', bench: 'wood', crate: 'wood', bunk: 'wood', globe: 'wood', stand: 'stone',
   statue: 'stone', plant: 'stone', sink: 'stone', urinal: 'stone', cubicle: 'stone', armchair: 'cloth', sandbags: 'cloth', tyre: 'cloth',
-  aquarium: 'glass', tank: 'glass', shower: 'glass', mirror: 'glass', screen: 'glass', gunCabinet: 'glass', grenadeCabinet: 'glass', clock: 'glass', pane: 'glass', lamp: 'glass', carWindow: 'glass',
+  aquarium: 'glass', tank: 'glass', shower: 'glass', mirror: 'glass', screen: 'glass', gunCabinet: 'glass', grenadeCabinet: 'glass', medicineCabinet: 'glass', clock: 'glass', pane: 'glass', lamp: 'glass', carWindow: 'glass',
 };
 const CHIPS: Record<Stuff, { off: Cue; on: Cue }> = {
   wood: { off: cue('boardFall', 0.8, 2), on: cue('crate', 0.5, 2, 3) }, paper: { off: cue('boardFall', 0.8, 2), on: cue('crate', 0.5, 2, 3) }, stone: { off: cue('potBreak', 0.7, 2, -4), on: cue('potBreak', 0.4, 2, -4) },
@@ -205,6 +205,7 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'step': return footstep(event.surface ?? 'floor', 0.18 + 0.3 * force(strength, 5));
     case 'skid': return cue('skid', 0.6 * force(strength, 5), 2);
     case 'jump': return cue('leap', 0.4, 2);
+    case 'ladderSlide': return cue('ladderSlide', 0.8, 1.5);
     case 'land': return event.surface === 'crate' ? footstep('crate', 0.7 * force(strength, 5), -4) : layered(cue('land', 0.7 * force(strength, 5), 1.5), footstep(event.surface ?? 'floor', 0.6 * force(strength, 5), -2));
     case 'slam': return layered(cue('land', 1, 1, -7), cue('sandbagBurst', 0.8, 1.5, -6), cue('doorBlast', 0.5, 1, -8), after(0.12, cue('crateBreak', 0.25, 2, -4)));
     case 'swing':
@@ -224,12 +225,14 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'bulletTime': return cue(event.does === 'slow' ? 'slowDown' : 'speedUp', 0.8, 0.3);
     case 'revived': return cue(HALLELUJAHS, 1, 0.1);
     case 'explosion': return layered(cue('explosion', 1, 1), cue('doorBlast', 0.7, 1, -6));
+    case 'pills': return { open: cue('medicineOpen', 0.8, 1), take: cue('pillsRattle', 0.8, 1.5), swallow: cue('pillsTake', 1, 1) }[event.does];
     case 'grenade': return event.does === 'bounce' ? cue('grenadeDrop', force(strength, 4), 2) : event.does === 'pin' ? layered(cue('grenadePin', 1, 0.5), after(0.1, cue('fuse', 0.7, 0.2))) : event.does === 'take' ? cue('gunPickup', 0.7, 1.5, 3) : cue('batSwing', 0.4, 1.5, 4);
     case 'hoop': return event.does === 'basket' ? cue('netSwish', 0.8, 1) : cue('hoopClang', 0.5 * force(event.strength, 5), 1.5);
     case 'foam':
     case 'hat': return null;
     case 'stab': return event.out ? cue(['stabOut', 'swordSlice'], 0.6, 1.5, -3) : layered(cue('stabIn', 1, 1.5), cue('bulletFlesh', 0.5, 1.5, -5));
-    case 'rack': return cue('shotgunPump', 0.7, 0.8);
+    case 'rack': return event.bolt ? cue('sniperBolt', 0.8, 0.8) : cue('shotgunPump', 0.7, 0.8);
+    case 'laser': return cue('laserOn', 0.7, 0.5);
     case 'shot': return SHOTS[event.weapon as GunKind];
     case 'impact': return impactCue(event.material, event.spot);
     case 'thud': return (event.item ? DROPPED[event.item] : THUDS[event.material])(strength);

@@ -22,7 +22,8 @@ describe.each([1, 2, 3])('a ladder with %i waiting at the other end', count => {
     const crew = waiting(player, count, 0);
     player.wait(0.3);
     player.tap('interact');
-    const frames = player.hold('down', 2);
+    // no longer, or whoever went up past him slides down on his head
+    const frames = player.hold('down', 1.4);
     for (const { health } of crew) expect(health).toBeLessThan(100);
     expect(frames.some(({ action }) => action === 'down')).toBe(false);
     expect(stickman.ragdoll.centre().y).toBeLessThan(1.4);
@@ -76,7 +77,7 @@ it.each([[1, 'down'], [-1, 'up']] as const)('gets past somebody on the same ladd
   player.tap('interact');
   player.hold('up', way > 0 ? 1.4 : 0.3);
   const foe = sim.sendIn({ x: X, y: 1.45, fights: false }), hips = stickman.rung!.hips - way * 1.5;
-  foe.rung = { ladder: ladder!, hips, off: 0, speed: { x: 0, y: 0 }, steered: null, blow: null };
+  foe.rung = { ladder: ladder!, hips, off: 0, speed: { x: 0, y: 0 }, steered: null, blow: null, sliding: 0, aim: null };
   foe['enter']('ladder', 0);
   foe.ragdoll['shift'](X - foe.ragdoll.centre().x, hips - foe.ragdoll.end('torso', 'end').y);
   player.hold(key, 1.2);
