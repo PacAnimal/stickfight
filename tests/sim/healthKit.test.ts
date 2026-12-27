@@ -34,6 +34,22 @@ describe('a health kit', () => {
     expect(eventsOf(frames, 'kit').map(({ does }) => does)).toEqual(expect.arrayContaining(['open', 'rummage', 'done']));
   });
 
+  it.each([['on the wall', true], ['on the floor', false]] as const)('does nothing for him before he has opened it and rustled about in it, %s', (_where, hangs) => {
+    const player = hurt(), { sim } = player, does: string[] = [];
+    kitOf(player).hangs = hangs;
+    player.wait(1);
+    player.hold('interact', 1 / 120);
+    let rustled = 0;
+    for (let i = 0; i < 600 && sim.stickman.health === 30; i++) {
+      player.wait(1 / 120);
+      does.push(...sim.events.flatMap(event => event.kind === 'kit' ? [event.does] : []));
+      if (does.includes('rummage')) rustled++;
+    }
+    expect(sim.stickman.health).toBeGreaterThan(30);
+    expect(does).toEqual(['open', 'rummage']);
+    expect(rustled / 120).toBeGreaterThan(0.4);
+  });
+
   it.each(['left', 'right', 'up', 'down', 'lightKick'] as const)('is left alone at once when he presses %s, and picked up again later', key => {
     const player = hurt(), { stickman } = player.sim;
     player.play('interact 0.05, wait 2');
@@ -53,7 +69,7 @@ describe('a health kit', () => {
     const player = hurt(30, 1.4);
     player.hold('right', 0.7);
     player.hold(['right', 'interact'], 0.05);
-    player.hold('right', 1.5);
+    player.hold('right', 2);
     expect(player.sim.stickman.mending).toBe(true);
     expect(player.sim.stickman.health).toBeGreaterThan(31);
   });

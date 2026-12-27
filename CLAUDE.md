@@ -122,6 +122,7 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - Under the gate there is no ground, only slabs (`platforms`) and rock (`solids`), which must never stick into a room (tested in `complex.test.ts`)
 - `Level` never forgets what it made, and the map draws from that: only what the camera has shown (`Seen`), however little of a room that was. No people and no things on it. M makes it large
 - A level has buildings with several floors, cellars, stairs and ladders. The arrows (`Level.turns`) show the main way, side paths are free. Anything 3 m or higher needs a ladder, or nobody gets up there
+- Space in the air catches a ladder he rushes past, also a little early or late and out of a kick or a drop (`Stickman.snatches`, `SNATCHING`), and what speed he had swings him (`rung.off`)
 - Space takes hold of a ladder and lets go of it, up and down climb (`Stickman.scale`). He is a `ghost` on it, so he goes through the thin floor, and after letting go inside one until nothing of him is `embedded` (`sinks`). He is drawn from behind, `CLIMBING_DEPTHS` puts a hand and a foot on either side. When he stops he finishes the step (`restingHips`)
 - Feet land inside a step of the stairs, near its middle, never on its edge (`squared`, `stepAt`)
 - A long gun is turned onto its target before the first shot (`bringToBear`), and never fires on its way there
@@ -146,7 +147,7 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - Whoever goes up or down a ladder with somebody at the end of it, or on it, gets there with a boot or a fist first (`fightOn`, `LADDER_BLOWS`). Enemies do the same, but wait at the end of one he is already on
 - Nothing big to climb stands under something without `STANDING_ROOM` above it (`clearUnder`, tested in `complex.test.ts`), and a crate that does has no ledges
 - Things lose `PIECES` as they are worn down, before they break. Some are `FLAMMABLE`, which hurts nobody. A fuse box has `POWERS`: hitting it darkens the room. `LEAKS` spray water once broken
-- A `HealthKit` is taken down with space, and he sits down with it (`patient`). Anything else he does interrupts it, and he can go on later
+- A `HealthKit` is taken down with space, and he sits down with it (`patient`). It heals only once it is open and he has rustled about in it (`MENDING`). Anything else he does interrupts it, and he can go on later
 - Bathrooms are the themes `washroom` and `showers`. A room with `repeats` has several of the same thing side by side
 - `OTHER_FLOOR` is how far up or down somebody counts as being on another floor, for blows, grabs and whom he aims at
 - Tests build a place with `Simulation.build`, and hang up something heavy to hit with `hangDummy`

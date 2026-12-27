@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { eyeOn, figureShape } from '../../src/render/shapes.ts';
 import { RUNG } from '../../src/sim/ladders.ts';
@@ -58,4 +58,87 @@ it('is seen from behind, with a hand and a foot on either side', () => {
   expect(Math.max(...across)).toBeGreaterThan(0.12);
   expect(Math.min(...across)).toBeLessThan(-0.12);
   expect(eyeOn(stickman)({ x: X + 0.5, y: 1 }).x).toBeCloseTo(X, 1);
+});
+
+// a window on the second floor, with a ladder outside that goes past it. he is indoors, on his way out
+function window({ glass = true, beyond = 0.75 } = {}): Playtester {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim.build({ platforms: [{ from: -6, to: X, y: FLOOR, thickness: 0.24 }], ladders: [{ x: X + beyond, from: 0, to: 2 * FLOOR }], things: glass ? [{ kind: 'pane', x: X, y: FLOOR }] : [] });
+  sim.stickman.ragdoll['shift'](X - 3.5 - sim.stickman.ragdoll.end('torso', 'end').x, FLOOR);
+  player.wait(0.3);
+  return player;
+}
+
+const past = (player: Playtester): number => player.sim.stickman.ragdoll.end('torso', 'end').x - player.sim.ladders[0]!.x;
+
+// runs and jumps at it, and presses space when he is that far past the ladder
+function rush(player: Playtester, at: number, keys: ('heavyKick' | 'lightKick')[] = []): void {
+  player.hold(['right', 'run'], 1 / 120);
+  while (past(player) < -1.4) player.hold('right', 1 / 120);
+  for (let i = 0; i < 240 && past(player) < at; i++) player.hold(['right', 'up', ...(player.now.action === 'air' ? keys : [])], 1 / 120);
+  player.hold(['right', 'interact'], 1 / 120);
+}
+
+describe('on his way out of a window', () => {
+  it.each([true, false].flatMap(glass => [-0.7, -0.4, 0, 0.3, 0.6].map(at => [glass ? 'through the glass' : 'with no glass in it', at, glass] as const)))('catches the ladder outside, %s, with space %f m past it', (_name, at, glass) => {
+    const player = window({ glass });
+    rush(player, at);
+    player.hold('right', 0.3);
+    expect(player.now.action).toBe('ladder');
+    if (glass) expect(player.sim.props).toHaveLength(0);
+    player.wait(1);
+    expect(Math.abs(past(player))).toBeLessThan(0.05);
+    expectIntact(player.frames);
+    player.hold('down', 6);
+    player.wait(1.5);
+    expectStanding(player.now);
+  });
+
+  it.each(['lightKick', 'heavyKick'] as const)('catches it out of a flying %s', key => {
+    const player = window();
+    rush(player, 0.1, [key]);
+    player.wait(0.3);
+    expect(player.now.action).toBe('ladder');
+  });
+
+  it('swings past before he comes to rest', () => {
+    const player = window({ glass: false });
+    rush(player, 0);
+    const off: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      player.wait(1 / 120);
+      off.push(past(player));
+    }
+    expect(Math.max(...off)).toBeGreaterThan(0.12);
+    expect(Math.max(...off)).toBeLessThan(0.7);
+    expect(Math.abs(off.at(-1)!)).toBeLessThan(0.05);
+  });
+
+  it('catches it out of a superhero drop too', () => {
+    const player = window({ glass: false });
+    player.hold(['right', 'run'], 1 / 120);
+    while (player.now.action !== 'air') player.hold('right', 1 / 120);
+    player.hold(['right', 'heavyPunch'], 1 / 120);
+    expect(player.sim.stickman.untouchable).toBe(true);
+    player.tap('interact');
+    player.wait(0.3);
+    expect(player.now.action).toBe('ladder');
+    expect(player.sim.stickman.untouchable).toBe(false);
+  });
+
+  it('goes right past it without space', () => {
+    const player = window();
+    rush(player, -3);
+    for (let i = 0; i < 240; i++) {
+      player.hold('right', 1 / 120);
+      expect(player.now.action).not.toBe('ladder');
+    }
+  });
+
+  it('is too late once it is well behind him', () => {
+    const player = window({ glass: false });
+    rush(player, 1.6);
+    player.wait(0.3);
+    expect(player.now.action).not.toBe('ladder');
+  });
 });
