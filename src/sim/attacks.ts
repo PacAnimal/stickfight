@@ -66,6 +66,8 @@ export interface Move {
   turns?: number;
   // headlong, and rolls when he lands
   dives?: true;
+  // time goes slowly until he lands, and the first shot is for the head
+  slows?: true;
   // the same with a sword, all through the strike. it hits whoever is on the side the blade is on
   whirls?: number;
   // where the blade points at each drawing of the strike, like the arms: 90 is ahead, 270 behind him
@@ -1356,6 +1358,7 @@ export const DIVE_SHOT: Move = {
   drawings: { windUp: [pose(-30, -14, [36, -40, 40], [-24, -60, 10], [60, 88], [-14, 136])], strike: [DIVING], recover: [] },
   seconds: { windUp: 0.08, strike: 1.2, recover: 0.1 }, aloft: 3.4, whole: true, dives: true,
 };
+export const BULLET_DIVE: Move = { ...DIVE_SHOT, slows: true };
 // how far into it he has turned round, and fires
 export const KATA_TURNS = [0.2, 0.47, 0.74];
 export const KATA_SHOTS = [0.12, 0.39, 0.66, 0.93];

@@ -96,6 +96,8 @@ export class Item {
   thrower: Ragdoll | null = null;
   // on a wall or against it, until somebody takes it
   propped = false;
+  // in a cabinet
+  shelved = false;
   private spentTime = 0;
   private grip: RevoluteJoint | null = null;
   private holder: Ragdoll | null = null;
@@ -103,6 +105,8 @@ export class Item {
   private orphaned = false;
   // the angle it has to keep in there, if it is stuck in somebody
   private stuck: number | null = null;
+  // the one he has it in
+  arm: 'nearForearm' | 'farForearm' = 'nearForearm';
   private readonly world: World;
 
   // luck from 0 to 1 decides how full it is
@@ -137,22 +141,30 @@ export class Item {
     this.body.setActive(false);
   }
 
+  // off the wall by itself
+  fall(): void {
+    this.propped = this.shelved = false;
+    this.body.setActive(true);
+    this.body.setAwake(true);
+  }
+
   // where a fist closes round it
   handle(): Point {
     return this.body.getWorldPoint(new Vec2(-this.facing * ITEMS[this.kind].grip, 0));
   }
 
   // also re-grips after the figure turns
-  attach(ragdoll: Ragdoll, facing = ragdoll.facing): void {
+  attach(ragdoll: Ragdoll, facing = ragdoll.facing, arm = this.arm): void {
     const lying = Math.atan(Math.tan(this.body.getAngle()));
     const angle = this.held ? -this.body.getAngle() : this.propped ? facing * this.body.getAngle() : lying;
     if (this.propped) this.body.setActive(true);
-    this.propped = false;
+    this.propped = this.shelved = false;
     this.detach();
     this.facing = facing;
     this.holder = ragdoll;
-    const forearm = ragdoll.bodies.nearForearm;
-    const hand = ragdoll.end('nearForearm', 'end');
+    this.arm = arm;
+    const forearm = ragdoll.bodies[arm];
+    const hand = ragdoll.end(arm, 'end');
     const reach = this.facing * ITEMS[this.kind].grip;
     place(this.body, new Vec2(hand.x + Math.cos(angle) * reach, hand.y + Math.sin(angle) * reach), angle);
     this.body.setLinearVelocity(forearm.getLinearVelocity());
@@ -161,7 +173,7 @@ export class Item {
     this.collideWith(0);
     this.grip = this.world.createJoint(new RevoluteJoint({
       bodyA: forearm, bodyB: this.body, referenceAngle: 0,
-      localAnchorA: new Vec2(0, -SKELETON.nearForearm.length / 2), localAnchorB: new Vec2(-reach, 0),
+      localAnchorA: new Vec2(0, -SKELETON[arm].length / 2), localAnchorB: new Vec2(-reach, 0),
       enableMotor: true, maxMotorTorque: WRIST_TORQUE, motorSpeed: 0,
     }));
   }
@@ -173,7 +185,7 @@ export class Item {
     // gripping or turning may have swung it into something, where it stays intangible
     const is = this.body.getFixtureList()!.getFilterMaskBits(), mask = 0xffff & ~GROUND_CATEGORY & ~LITTER_CATEGORY & ~FIGURE_CATEGORY;
     // wedged across a door frame it would pull his arm off
-    if (this.passes || this.holder!.gap('nearForearm') > TANGLED_GAP) this.collideWith(0);
+    if (this.passes || this.holder!.gap(this.arm) > TANGLED_GAP) this.collideWith(0);
     else if ((mask & ~is) === 0 || !insideSomething(this.world, this.body)) this.collideWith(mask);
     const off = this.turned() - this.grip.getJointAngle();
     // whole turns round a finger are never taken back
@@ -186,12 +198,13 @@ export class Item {
   }
 
   // goes with the hand, which keeps its grip on it
-  goWith({ bodies: { nearForearm } }: Ragdoll): void {
+  goWith({ bodies }: Ragdoll): void {
+    const forearm = bodies[this.arm];
     this.orphaned = true;
     this.grip!.setMotorSpeed(0);
     this.lieAround();
-    this.body.setLinearVelocity(nearForearm.getLinearVelocityFromWorldPoint(this.body.getPosition()));
-    this.body.setAngularVelocity(nearForearm.getAngularVelocity());
+    this.body.setLinearVelocity(forearm.getLinearVelocityFromWorldPoint(this.body.getPosition()));
+    this.body.setAngularVelocity(forearm.getAngularVelocity());
   }
 
   // before his body is taken away
@@ -208,6 +221,7 @@ export class Item {
 
   release(): void {
     this.detach();
+    this.arm = 'nearForearm';
     this.lieAround();
     // a blade held low may poke through the floor
     const { x, y } = this.body.getPosition();
@@ -295,7 +309,7 @@ export class Item {
     const { length, grip } = ITEMS[this.kind], reach = this.facing * grip, hand = this.body.getWorldPoint(new Vec2(-reach, 0)).clone(), out = length / 2 + grip;
     const { y } = this.direction(), above = hand.y - floor;
     if (above <= 0 || above >= out || above + y * out >= 0) return;
-    const down = Math.asin(above / out), ahead = Math.cos(this.holder!.bodies.nearForearm.getAngle() + this.turned()) >= 0, angle = ahead ? -this.facing * down : this.facing * (down - Math.PI);
+    const down = Math.asin(above / out), ahead = Math.cos(this.holder!.bodies[this.arm].getAngle() + this.turned()) >= 0, angle = ahead ? -this.facing * down : this.facing * (down - Math.PI);
     place(this.body, new Vec2(hand.x + Math.cos(angle) * reach, hand.y + Math.sin(angle) * reach), angle);
   }
 

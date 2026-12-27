@@ -5,7 +5,7 @@ import type { ItemKind } from '../../src/sim/items.ts';
 import type { Stretch } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import type { Stickman } from '../../src/sim/stickman.ts';
-import { eventsOf, expectIntact, expectStanding } from './helpers.ts';
+import { eventsOf, expectIntact, expectStanding, expectUpright } from './helpers.ts';
 
 function armed(weapon: ItemKind | null): Playtester {
   const player = new Playtester({ props: false }), { sim } = player;
@@ -73,7 +73,7 @@ describe('a dive with a pistol', () => {
     player.wait(0.45);
     expect(player.frames.some(({ action }) => action === 'rise')).toBe(true);
     player.wait(1);
-    expectStanding(player.now);
+    expectUpright(player.now);
     expectIntact(player.frames);
   });
 

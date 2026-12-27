@@ -1,3 +1,4 @@
+import { OLIVE } from './explosion.ts';
 import { BLACK, Brush, GLOW, GREY, LEAF, PALE, WATER, WHITE, type Corner, type Paint } from './brush.ts';
 import { scorched } from './fire.ts';
 import { moved, takenApart } from './pieces.ts';
@@ -81,7 +82,17 @@ const BEHIND_DOORS: Partial<Record<DecorKind, (brush: Brush, serial: number, hit
   },
 };
 
-const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time: number, gone: ReadonlySet<PartName>, way: 1 | -1) => void> = {
+// where he is who is playing
+export const hourOf = (now: Date): number => now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+
+// what the time is, in hours since midnight
+function hands(brush: Brush, y: number, radius: number, hour: number): void {
+  const hand = (turns: number, long: number, width: number): void => void brush.line([[0, y], [Math.sin(turns * 2 * Math.PI) * radius * long, y + Math.cos(turns * 2 * Math.PI) * radius * long]], BLACK, width);
+  hand(hour / 12, 0.5, 3);
+  hand(hour, 0.76, 1.5);
+}
+
+const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time: number, gone: ReadonlySet<PartName>, way: 1 | -1, hour: number) => void> = {
   // the door stands ajar, and what is in there shows
   cubicle: (brush, serial) => {
     const panel = [0x8fb0b8, 0xb9a88c, 0x9aa7c0][serial % 3]!;
@@ -145,9 +156,10 @@ const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time
     PICTURES[serial % PICTURES.length]!(brush);
     brush.line([[-0.31, 0.05], [0.31, 0.05], [0.31, 0.51], [-0.31, 0.51], [-0.31, 0.05]], BLACK, 1);
   },
-  clock: (brush, serial) => {
-    const hour = serial % 12 * Math.PI / 6, minute = serial % 60 * Math.PI / 30;
-    brush.round(0, 0.21, 0.21, WHITE).line([[0, 0.21], [Math.sin(hour) * 0.1, 0.21 + Math.cos(hour) * 0.1]], BLACK, 3).line([[0, 0.21], [Math.sin(minute) * 0.16, 0.21 + Math.cos(minute) * 0.16]]);
+  clock: (brush, _serial, _hits, _time, _gone, _way, hour) => {
+    brush.round(0, 0.21, 0.21, WHITE);
+    for (let i = 0; i < 12; i++) brush.line([0.16, 0.185].map(out => [Math.sin(i * Math.PI / 6) * out, 0.21 + Math.cos(i * Math.PI / 6) * out] as const), BLACK, i % 3 ? 0.8 : 1.6);
+    hands(brush, 0.21, 0.2, hour);
   },
   screen: (brush, serial) => {
     brush.box(-0.47, 0, 0.47, 0.56, 0x222222).box(-0.43, 0.04, 0.43, 0.52, 0x35506b, null);
@@ -339,12 +351,12 @@ const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time
     }
     else brush.round(0, 0.26, 0.2, WHITE, 0xd04030).line([[-0.13, 0.13], [0.13, 0.39]], 0xd04030, 4).line([[0, 0.38], [0, 0.14]], BLACK, 3);
   },
-  tallClock: (brush, serial, _, time) => {
-    const hour = serial % 12 * Math.PI / 6, minute = serial % 60 * Math.PI / 30, swing = Math.sin(time * Math.PI) * 0.09;
+  tallClock: (brush, _serial, _hits, time, _gone, _way, hour) => {
+    const swing = Math.sin(time * Math.PI) * 0.09;
     brush.box(-0.23, 0, 0.23, 0.4, 0x7c5233).box(-0.18, 0.4, 0.18, 1.35, 0x7c5233).box(-0.12, 0.48, 0.12, 1.27, 0xf1e6cf, BLACK, 1);
     brush.line([[0, 1.26], [swing, 0.68]], 0xb8923f, 2.5).round(swing, 0.66, 0.05, 0xe0b840);
     brush.shape([[-0.24, 1.35], [0.24, 1.35], [0.24, 1.82], [0.1, 1.9], [0, 2], [-0.1, 1.9], [-0.24, 1.82]], 0x7c5233).round(0, 1.6, 0.17, WHITE);
-    brush.line([[0, 1.6], [Math.sin(hour) * 0.08, 1.6 + Math.cos(hour) * 0.08]], BLACK, 3).line([[0, 1.6], [Math.sin(minute) * 0.13, 1.6 + Math.cos(minute) * 0.13]]);
+    hands(brush, 1.6, 0.17, hour);
   },
   // somebody who once did something, with a round head like everybody else
   statue: (brush, serial) => {
@@ -395,6 +407,8 @@ const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time
     }
     else for (const x of [-0.12, 0.12]) for (const y of [0.05, 0.31]) brush.round(x, y, 0.015, 0x555b60, null);
   },
+  gunCabinet: brush => brush.box(-0.58, 0, 0.58, 0.44, 0x6d787e).box(-0.53, 0.05, 0.53, 0.39, 0x39424a, BLACK, 1).line([[-0.2, 0.05], [-0.2, 0.12]], 0xaab4b9, 3).line([[0.2, 0.05], [0.2, 0.12]], 0xaab4b9, 3),
+  grenadeCabinet: brush => brush.box(-0.28, 0, 0.28, 0.36, 0x6b5a3a).box(-0.24, 0.04, 0.24, 0.32, 0x3a3222, BLACK, 1).box(-0.24, 0.04, 0.24, 0.1, 0x8a7448, BLACK, 1),
   cupboard: (brush, serial) => {
     const colour = [0xdfe8ea, 0xe8d2b8, 0xc9dcc0][serial % 3]!;
     brush.box(-0.45, 0, 0.45, 0.6, colour);
@@ -446,6 +460,8 @@ const REMAINS: Partial<Record<DecorKind, (brush: Brush) => void>> = {
   shower: brush => brush.box(-0.5, 0, 0.5, 0.07, WHITE).shape([[-0.5, 0.07], [0.5, 0.07], [0.5, 0.9], [0.24, 1.2], [0, 0.8], [-0.2, 1.7], [-0.5, 2]], 0xdcebee).line([[-0.32, 0.95], [-0.32, 1.98]], 0x8d989f, 4).line([[-0.52, 0], [-0.52, 2.2], [0.1, 2.2]], 0x8d989f, 5),
   printer: brush => brush.shape([[-0.5, 0], [0.5, 0], [0.5, 0.5], [0.3, 0.42], [0.12, 0.62], [-0.15, 0.48], [-0.32, 0.72], [-0.5, 0.6]], 0xcfd2d4).box(-0.42, 0.08, 0.42, 0.28, WHITE, BLACK, 1).line([[-0.1, 0.5], [0.02, 0.78]], 0x35506b, 3),
   hoop: brush => brush.shape([[-0.5, 0.5], [-0.3, 0.42], [-0.22, 0.6], [0, 0.5], [0.1, 0.62], [0.26, 0.55], [0.26, 0.78], [-0.5, 0.78]], WHITE).line([[-0.05, 0.5], [0.05, 0.2], [0.3, 0.02]], 0xe0662a, 4),
+  gunCabinet: brush => brush.box(-0.58, 0, 0.58, 0.44, 0x6d787e).box(-0.53, 0.05, 0.53, 0.39, 0x39424a, BLACK, 1).shape([[-0.53, 0.05], [-0.3, 0.05], [-0.42, 0.12], [-0.53, 0.24]], 0xdcecf2, BLACK, 1).shape([[0.53, 0.39], [0.36, 0.39], [0.46, 0.3], [0.53, 0.2]], 0xdcecf2, BLACK, 1),
+  grenadeCabinet: brush => brush.box(-0.28, 0, 0.28, 0.36, 0x6b5a3a).box(-0.24, 0.04, 0.24, 0.32, 0x3a3222, BLACK, 1).box(-0.24, 0.04, 0.24, 0.1, 0x8a7448, BLACK, 1).shape([[0.24, 0.32], [0.1, 0.32], [0.18, 0.25], [0.24, 0.14]], 0xdcecf2, BLACK, 1),
   cupboard: brush => brush.shape([[-0.45, 0.12], [-0.2, 0.2], [0.05, 0.1], [0.45, 0.22], [0.45, 0.6], [-0.45, 0.6]], 0xcfc4b2),
 };
 
@@ -475,12 +491,12 @@ function leak(brush: Brush, pipe: number, high: number, since: number, time: num
   }
 }
 
-export function decorShape(decor: Decor, time = 0): Paint[] {
+export function decorShape(decor: Decor, time = 0, hour = 0): Paint[] {
   const { kind, x, y, serial, broken } = decor, hangs = DECOR[kind].hangs !== undefined;
   // what stands shakes about its foot, what hangs about its nail
   const angle = broken ? 0 : hangs && decor.sinceHit < Infinity ? wobble(decor) - decor.direction * 0.12 : wobble(decor), nail = hangs ? DECOR[kind].height : 0;
   const brush = new Brush({ x: 0, y: 0 }), remains = new Brush({ x: 0, y: 0 });
-  WHOLE[kind](brush, serial, decor.hits, time, decor.gone, decor.facing);
+  WHOLE[kind](brush, serial, decor.hits, time, decor.gone, decor.facing, hour);
   if (kind === 'hoop' && !broken) ring(brush, decor.swish);
   if (broken) REMAINS[kind]?.(remains);
   if (broken && LEAKS[kind] !== undefined) leak(remains, LEAKS[kind]! - (y - decor.floor), y - decor.floor, decor.sinceHit, time);
@@ -488,6 +504,18 @@ export function decorShape(decor: Decor, time = 0): Paint[] {
   if (!broken) BEHIND_DOORS[kind]?.(behind, serial, decor.hits, time);
   const { rest, pieces } = takenApart(brush.paints, decor.fallen, y - decor.floor, serial);
   return [...moved(scorched(broken ? remains.paints : [...behind.paints, ...rest], decor.charred), { x: x + Math.sin(angle) * nail, y: y + nail - Math.cos(angle) * nail }, angle), ...moved(pieces, { x, y: decor.floor }, 0)];
+}
+
+// the grenades in it, and the glass in front
+export function cabinetDoor({ kind, x, y, broken, grenades }: Decor): Paint[] {
+  if (kind !== 'gunCabinet' && kind !== 'grenadeCabinet') return [];
+  const inside = new Brush({ x, y });
+  for (let i = 0; i < grenades; i++) inside.round((i - 1) * 0.145, 0.17, 0.055, OLIVE, BLACK, 0.07).box((i - 1) * 0.145 - 0.018, 0.24, (i - 1) * 0.145 + 0.018, 0.275, 0x8d989f, BLACK, 1);
+  if (broken) return inside.paints;
+  const { width, height } = DECOR[kind], left = -width / 2, at = (along: number): number => left + width * along;
+  const [glass] = new Brush({ x, y }).box(left, 0, -left, height, 0xbfe0ec, null).paints, frame = new Brush({ x, y }).box(left, 0, -left, height, 0, 0x222222, 2.5).paints[0]!;
+  const shines = new Brush({ x, y }).line([[at(0.12), 0.08], [at(0.3), height - 0.08]], WHITE, 4).line([[at(0.22), 0.08], [at(0.36), height - 0.1]], WHITE, 2).line([[at(0.94), height * 0.4], [at(0.94), height * 0.6]], 0x222222, 4);
+  return [...inside.paints, { ...glass!, opacity: 0.28 }, { points: frame.points, line: 0x222222, width: 2.5 }, ...shines.paints];
 }
 
 // on the wall, on the floor, or open with the lid up. empty, there is nothing in it to see
@@ -511,7 +539,7 @@ const NOTHING_GONE: ReadonlySet<PartName> = new Set();
 // off the wall and on its way
 export function canisterArt({ body }: Canister): Paint[] {
   const { x, y } = body.getPosition(), angle = body.getAngle(), low = CANISTER.height / 2, brush = new Brush({ x: x + Math.sin(angle) * low, y: y - Math.cos(angle) * low }, angle);
-  WHOLE.extinguisher(brush, 0, 0, 0, NOTHING_GONE, 1);
+  WHOLE.extinguisher(brush, 0, 0, 0, NOTHING_GONE, 1, 0);
   return brush.paints;
 }
 
@@ -551,6 +579,8 @@ const DEBRIS: Record<DecorKind | PartKind | 'pane' | 'crate', { pieces: number; 
   pipes: { pieces: 12, size: 0.1, colours: [0xb87a4a, STEEL] },
   junction: { pieces: 7, size: 0.07, colours: [0xcfd5d8, 0x7c868c, 0x333333] },
   fusebox: { pieces: 10, size: 0.08, colours: [0x8d989f, 0xf0cf50, 0x333333] },
+  gunCabinet: { pieces: 24, size: 0.09, colours: [0xdcecf2, WHITE, 0xdcecf2] },
+  grenadeCabinet: { pieces: 16, size: 0.07, colours: [0xdcecf2, WHITE, 0xdcecf2] },
   cupboard: { pieces: 26, size: 0.09, colours: [WHITE, 0xe8d2b8, WHITE, 0x9cc3cf] },
   carWindow: { pieces: 20, size: 0.07, colours: [WATER, WHITE] },
   tyre: { pieces: 6, size: 0.06, colours: [0x333333] },

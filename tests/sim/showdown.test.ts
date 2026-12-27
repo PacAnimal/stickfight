@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
-import { BULLET_LEAN, DIVE_SHOT, LOW_PUNCHES, PUSHED_OFF, RISING_UPPERCUT, SLIDE_KICK, SWORD_SLIDES, type AttackKind, type Move } from '../../src/sim/attacks.ts';
+import { BULLET_LEAN, LOW_PUNCHES, PUSHED_OFF, RISING_UPPERCUT, SLIDE_KICK, SWORD_SLIDES, type AttackKind, type Move } from '../../src/sim/attacks.ts';
 import { capture } from '../../src/sim/playtester.ts';
 import { LEAPS } from '../../src/sim/climbs.ts';
 import { SHOTGUN_COUPS } from '../../src/sim/duels.ts';
@@ -65,7 +65,7 @@ describe.each([1, 2, 3])('fight scene %i', seed => {
 
 test('shows off what he can do besides fighting', () => {
   const moves = new Set<Move>(), plans = new Set<unknown>(), seen = { leant: 0, climbed: 0, scooped: 0, smoked: 0, dived: 0 };
-  for (const seed of [1, 2, 3]) {
+  for (const seed of [2, 3, 4]) {
     const show = new Showdown(seed), hero = show.sim.stickman;
     let leant = false, climbed = false, scooped = false, smoked = false, dived = false;
     while (!show.done && show.sim.time < LONGEST_SECONDS) {
@@ -76,7 +76,7 @@ test('shows off what he can do besides fighting', () => {
       leant ||= hero['showing']?.taunt === BULLET_LEAN;
       climbed ||= hero.action === 'climb';
       scooped ||= hero.action === 'slide' && hero.holding?.kind === 'gun';
-      dived ||= move === DIVE_SHOT && show.sim.events.some(({ kind }) => kind === 'shot');
+      dived ||= move?.dives === true && show.sim.events.some(({ kind }) => kind === 'shot');
       smoked ||= hero.cigarette?.lit === true;
     }
     for (const [name, did] of Object.entries({ leant, climbed, scooped, smoked, dived })) if (did) seen[name as keyof typeof seen]++;

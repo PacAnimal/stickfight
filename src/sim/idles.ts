@@ -4,7 +4,7 @@ import { pose, type Pose } from './poses.ts';
 
 // what comes out of nowhere while he waits, and goes back there. sleep is the letters over his head
 export type Trinket = 'yoyo' | 'balls' | 'coin' | 'sleep';
-export type Errand = 'hat' | 'hatOn' | 'hatOff' | 'hatAway' | 'cigarette' | 'light' | 'exhale' | 'rack' | 'spin' | 'snore' | 'strum' | 'knock';
+export type Errand = 'hat' | 'hatOn' | 'hatOff' | 'cigarette' | 'light' | 'exhale' | 'rack' | 'spin' | 'snore' | 'strum' | 'knock';
 export interface Idle extends Taunt {
   name: string;
   does?: (readonly [at: number, errand: Errand])[];
@@ -50,6 +50,14 @@ export const PATCHING = {
   seconds: 3.4,
 };
 
+// all of him in one line, on his hands and his toes
+const plank = (lean: number, arm: [number, number]): Pose => pose(-lean, -lean + 14, [-lean, -lean, 14], [-lean - 2, -lean - 2, 12], arm, arm);
+const [UP_HIGH, DOWN_LOW] = [plank(70, [0, 4]), plank(84, [-84, 28])];
+// flat on his back with his knees up and his hands behind his head, and up to them
+const situp = (torso: number, head: number): Pose => pose(torso, head, [132, 38, 96], [126, 44, 98], [126 + torso, 216 + torso], [120 + torso, 210 + torso]);
+const [LAID_BACK, SAT_UP] = [situp(84, 78), situp(-6, -14)];
+const times = <T>(n: number, ...drawings: T[]): T[] => Array.from({ length: n }, () => drawings).flat();
+
 const yoyo = (torso: number, fore: number): Pose => upright(torso, -26, [28, fore], [-24, 40]);
 const juggling = (near: number, far: number): Pose => upright(4, 18, [10, near], [34, far]);
 const [CHORD, STRUMMED, BENT_BACK] = [pose(8, -10, [34, -12, 88], [-22, -40, 74], [-6, 70], [64, 124]), pose(8, 26, [34, -12, 88], [-22, -40, 74], [6, 34], [64, 124]), pose(24, 40, [44, -40, 80], [-10, -70, 50], [10, 40], [96, 140])];
@@ -62,8 +70,8 @@ const SMOKER: Idle[] = [
   { name: 'Drag', when: 'smoking', drawings: [...twice(INHALING), INHALING, ...twice(LEANING_BACK), LEANING_BACK], seconds: 2.6, does: [[1.6, 'exhale']] },
 ];
 const HATS: Idle[] = [
-  { name: 'Hat', when: 'bareheaded', drawings: [BEHIND_HIM, HELD_UP, HELD_UP, ON_HIS_HEAD, ...twice(BRIM), WELL, ...twice(BRIM), ON_HIS_HEAD, HELD_UP, BEHIND_HIM], seconds: 5.4, does: [[0.1, 'hat'], [1.5, 'hatOn'], [4.05, 'hatOff'], [4.95, 'hatAway']] },
-  { name: 'Hat off', when: 'hatted', drawings: [BRIM, ON_HIS_HEAD, HELD_UP, BEHIND_HIM], seconds: 1.8, does: [[0.5, 'hatOff'], [1.4, 'hatAway']] },
+  { name: 'Hat', when: 'bareheaded', drawings: [BEHIND_HIM, HELD_UP, HELD_UP, ON_HIS_HEAD, ...twice(BRIM), WELL, ...twice(BRIM), WELL], seconds: 4.4, does: [[0.1, 'hat'], [1.5, 'hatOn']] },
+  { name: 'Tip of the hat', when: 'hatted', drawings: [BRIM, ON_HIS_HEAD, HELD_UP, HELD_UP, ON_HIS_HEAD, BRIM], seconds: 2.4, does: [[0.7, 'hatOff'], [1.5, 'hatOn']] },
 ];
 
 export const IDLES: Record<'fists' | 'blade' | 'pistol' | 'long', Idle[]> = {
@@ -77,6 +85,8 @@ export const IDLES: Record<'fists' | 'blade' | 'pistol' | 'long', Idle[]> = {
     // up, down, and onto the back of the other hand
     { name: 'Heads or tails', drawings: [upright(0, -14, [30, 70], [-20, 20]), upright(6, 28, [40, 100], [-20, 20]), upright(4, 20, [36, 92], [-10, 40]), upright(-4, -24, [44, 100], [40, 92]), upright(-6, -30, [44, 100], [40, 92]), upright(4, 14, [-20, 30], [-30, 20])], seconds: 2.4, prop: { what: 'coin', from: 0.2, to: 1.3 } },
     { name: 'Forty winks', sinks: true, whole: true, drawings: [SQUATTING, seated(6, 0), seated(0, -10), seated(-6, -34), seated(-14, -46), seated(-10, -42), seated(-14, -46), seated(-10, -42), seated(-14, -46), seated(10, 30), seated(4, 0), SQUATTING], seconds: 9, prop: { what: 'sleep', from: 2.8, to: 7 }, does: [[2.9, 'snore'], [4.5, 'snore'], [6, 'snore']] },
+    { name: 'Push-ups', sinks: true, whole: true, drawings: [SQUATTING, UP_HIGH, UP_HIGH, ...times(6, DOWN_LOW, DOWN_LOW, UP_HIGH), UP_HIGH, SQUATTING], seconds: 9 },
+    { name: 'Sit-ups', sinks: true, whole: true, drawings: [SQUATTING, seated(6, 0), SAT_UP, ...times(5, LAID_BACK, LAID_BACK, SAT_UP), seated(6, 0), SQUATTING], seconds: 10 },
     { name: 'Air guitar', whole: true, drawings: [CHORD, STRUMMED, CHORD, STRUMMED, CHORD, STRUMMED, BENT_BACK, BENT_BACK, BENT_BACK, CHORD], seconds: 2.6, does: [[0.2, 'strum']] },
     { name: 'Anybody there', looksOut: true, drawings: [LISTENING, LISTENING, KNOCKING, LISTENING, KNOCKING, LISTENING, KNOCKING, LISTENING, LISTENING, LISTENING], seconds: 2.8, does: [[0.62, 'knock'], [1.2, 'knock'], [1.75, 'knock']] },
     // a watch he does not have, and then an ear to it

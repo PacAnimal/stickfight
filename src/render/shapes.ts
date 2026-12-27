@@ -1,3 +1,7 @@
+import type { Keepsake } from '../sim/keepsake.ts';
+import { GRENADE, type Grenade } from '../sim/grenade.ts';
+import { grenadeArt, OLIVE } from './explosion.ts';
+import type { Paint } from './brush.ts';
 import { Vec2, type Body } from 'planck';
 import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName } from '../sim/skeleton.ts';
 import { Door, type Item, type ItemKind } from '../sim/items.ts';
@@ -68,13 +72,13 @@ export function figureShape(figure: Stickman, shown: (name: BoneName) => boolean
 }
 
 // what comes out of nowhere while he waits. the smoke is an event
-const HAT = { brim: 0.17, crown: 0.075, tall: 0.1 };
+const HAT = { brim: 0.22, crown: 0.1, tall: 0.135 };
 type Painted = { shape: Capsule; colour: number };
 // from the middle of its brim
 function hatShape({ x, y }: Point, up: Point): Painted[] {
   const at = (along: number, over: number): Point => ({ x: x + up.y * along + up.x * over, y: y - up.x * along + up.y * over });
   const bar = (half: number, over: number, radius: number, colour: number): Painted => ({ shape: { from: at(-half, over), to: at(half, over), radius }, colour });
-  return [bar(HAT.crown - 0.02, HAT.tall - 0.02, 0.045, 0), bar(HAT.crown, 0.045, 0.03, 0), bar(HAT.crown + 0.02, 0.032, 0.012, 0xd00000), bar(HAT.brim, 0, 0.016, 0)];
+  return [bar(HAT.crown - 0.025, HAT.tall - 0.025, 0.06, 0), bar(HAT.crown, 0.06, 0.04, 0), bar(HAT.crown + 0.027, 0.043, 0.016, 0xd00000), bar(HAT.brim, 0, 0.021, 0)];
 }
 
 const BALLS = [0xd00000, 0x2060d0, 0x209040];
@@ -131,20 +135,26 @@ export function belongings(figure: Stickman): Painted[] {
     painted.push({ shape: { from: at, to: to(long), radius: 0.017 }, colour: 0 }, { shape: { from: to(0.03), to: to(long), radius: 0.01 }, colour: 0xffffff });
     if (cigarette.lit) painted.push({ shape: { from: to(long), to: to(long), radius: 0.02 }, colour: 0xff5a00 });
   }
+  // on his belt, for everybody to see
+  const hips = ragdoll.end('torso', 'end'), up = ragdoll.end('torso', 'start'), lean = Math.atan2(up.x - hips.x, up.y - hips.y);
+  for (let i = 0; i < figure.grenades; i++) {
+    const along = (i - (figure.grenades - 1) / 2) * 0.115, at = { x: hips.x + Math.cos(lean) * along + Math.sin(lean) * 0.07, y: hips.y - Math.sin(lean) * along + Math.cos(lean) * 0.07 };
+    painted.push({ shape: { from: at, to: at, radius: GRENADE.radius + 0.012 }, colour: 0 }, { shape: { from: at, to: at, radius: GRENADE.radius }, colour: OLIVE }, { shape: { from: { x: at.x, y: at.y + 0.06 }, to: { x: at.x, y: at.y + 0.08 }, radius: 0.017 }, colour: 0x8d989f });
+  }
   if (hat) {
     const neck = ragdoll.end('head', 'start'), head = ragdoll.end('head', 'end'), long = Math.hypot(head.x - neck.x, head.y - neck.y), hand = ragdoll.end('nearForearm', 'end');
-    const up = hat === 'head' ? { x: (head.x - neck.x) / long, y: (head.y - neck.y) / long } : { x: 0, y: 1 };
-    painted.push(...hatShape(hat === 'head' ? { x: head.x + up.x * HEAD_RADIUS * 0.6, y: head.y + up.y * HEAD_RADIUS * 0.6 } : { x: hand.x, y: hand.y - HAT.tall }, up));
+    const top = hat === 'head' ? { x: (head.x - neck.x) / long, y: (head.y - neck.y) / long } : { x: 0, y: 1 };
+    painted.push(...hatShape(hat === 'head' ? { x: head.x + top.x * HEAD_RADIUS * 0.6, y: head.y + top.y * HEAD_RADIUS * 0.6 } : { x: hand.x, y: hand.y - HAT.tall }, top));
   }
   return painted.map(({ shape: { from, to, radius }, colour }) => ({ shape: { from: eye(from), to: eye(to), radius }, colour }));
 }
 
-// end over end, and it lies there until it is gone
-export function fallingHat(event: SimEvent, time: number, floor = 0): Painted[] {
-  if (event.kind !== 'hat') return [];
-  const { x, y, drift } = event, high = y - floor - 0.02, lands = (drift.y + Math.sqrt(drift.y ** 2 + 2 * GRAVITY * Math.max(0, high))) / GRAVITY, t = Math.min(time, lands);
-  const angle = Math.sign(drift.x || 1) * 2 * Math.PI * t / lands;
-  return hatShape({ x: x + drift.x * t, y: floor + 0.02 + high + drift.y * t - GRAVITY * t * t / 2 }, { x: Math.sin(angle), y: Math.cos(angle) });
+// what he has lost, where it lies
+export function keepsakeShape({ kind, body, burnt }: Keepsake): Painted[] {
+  const { x, y } = body.getPosition(), up = body.getWorldVector(new Vec2(0, 1)), at = (along: number): Point => ({ x: x + up.y * along, y: y - up.x * along });
+  if (kind === 'hat') return hatShape({ x: x - up.x * HAT.tall / 2, y: y - up.y * HAT.tall / 2 }, { x: up.x, y: up.y });
+  const half = cigaretteLength(burnt) / 2;
+  return [{ shape: { from: at(-half), to: at(half), radius: 0.017 }, colour: 0 }, { shape: { from: at(-half + 0.03), to: at(half), radius: 0.01 }, colour: 0xffffff }, { shape: { from: at(half), to: at(half), radius: 0.02 }, colour: 0xff5a00 }];
 }
 
 // what a blade or a foot leaves in the air behind it on its way round, oldest first
@@ -291,11 +301,13 @@ export function itemShape(item: Item, eye?: Eye, depth = HAND_DEPTH): Point[][] 
 const ITEM_COLOURS: Partial<Record<ItemKind, number[]>> = { bat: [0xc99a5b, 0x333333, 0xd9ac6c], extinguisher: [0x222222, 0x333333, 0x222222, 0xd02020, 0xffffff] };
 export const itemColour = ({ kind }: Item, part: number): number => ITEM_COLOURS[kind]?.[part] ?? 0x000000;
 
+export const grenadeShape = (grenade: Grenade): Paint[] => grenadeArt(grenade, grenade.by ? eyeOn(grenade.by)(grenade.body.getPosition(), HAND_DEPTH) : undefined);
+
 // everything lying about, and what they hold as they turn. toward the viewer it is in front of whoever holds it
 export function itemShapes(sim: Simulation): { item: Item; parts: Point[][]; inFront: boolean }[] {
   return sim.items.map(item => {
     const holder = sim.figures().find(({ holding }) => holding === item);
-    return { item, parts: itemShape(item, holder && eyeOn(holder), holder && handDepth(holder)), inFront: holder !== undefined && Math.sin(holder.yaw + holder.twist) > 0 };
+    return { item, parts: itemShape(item, holder && eyeOn(holder), holder && (item.arm === 'farForearm' ? -HAND_DEPTH : handDepth(holder))), inFront: holder !== undefined && Math.sin(holder.yaw + holder.twist) * (item.arm === 'farForearm' ? -1 : 1) > 0 };
   });
 }
 

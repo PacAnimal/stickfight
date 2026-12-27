@@ -54,15 +54,20 @@ export type SimEvent = Point & { strength: number } & (
   // off a hot barrel, and how fast it drifts
   | { kind: 'smoke'; drift: Point; blown: boolean }
   // what he gets up to with nobody about
-  | { kind: 'idle'; does: 'light' | 'spin' | 'snore' | 'strum' | 'knock' | 'found' }
+  | { kind: 'idle'; does: 'light' | 'spin' | 'snore' | 'strum' | 'knock' | 'found' | 'wear' }
   // somebody patching himself up
   // a ball through it, or off the ring
   | { kind: 'hoop'; does: 'basket' | 'rim' }
+  | { kind: 'explosion' }
+  | { kind: 'bulletTime'; does: 'slow' | 'fast' }
+  // he gets another go
+  | { kind: 'revived' }
+  | { kind: 'grenade'; does: 'take' | 'pin' | 'throw' | 'bounce' }
   | { kind: 'kit'; does: 'open' | 'rummage' | 'done' }
   // out of a punctured extinguisher, and how fast it goes
   | { kind: 'foam'; drift: Point }
   // off his head, at this speed
-  | { kind: 'hat'; drift: Point }
+  | { kind: 'hat' }
   // an arrow, which way it pointed, radians, and which way the pieces go
   | { kind: 'shatter'; direction: number; middle: Point; angle?: number }
 );

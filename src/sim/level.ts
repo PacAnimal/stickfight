@@ -1,4 +1,5 @@
 import type { Ledge } from './climbs.ts';
+import { GRENADE } from './grenade.ts';
 import { DEEPER, SKIPPED, ZONES, type Zone } from './complex.ts';
 import { PIPE_KINDS, PIPES, isWired, type PipeKind, type Run } from './piping.ts';
 import { HEALTH_KIT } from './healthKit.ts';
@@ -31,7 +32,7 @@ export const treads = ({ from, to, low, high, up, steps }: Stairs): { left: numb
 export interface Wall { x: number; y: number; top: number }
 // what a room looks like behind him. in a dark one there is only what the lamps show
 export interface Interior { from: number; to: number; y: number; top: number; dark: boolean; style: number; theme: Theme }
-export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y: number; dark?: boolean }
+export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y: number; dark?: boolean; holds?: ItemKind; grenades?: number }
 // a place on the way where it is not just straight ahead
 export interface Turn { x: number; y: number; go: 'up' | 'down' }
 // rock, or the wall at the end of it all. edge is the side of it that shows, if any
@@ -68,8 +69,11 @@ const ONE_PER_ROOM: DecorKind[] = ['clock', 'tallClock', 'globe', 'statue', 'fus
 const COURTS: Theme[] = ['lounge', 'barracks', 'carpark', 'bare'];
 const COURT_CHANCE = 0.3;
 const BY_LADDER = 0.35, BY_WALL = 0.3;
-// rooms with something for the wounded
-const PATCHED_UP = { above: 0.35, below: 0.6 };
+// Rooms with something for the wounded, and with a gun in a cabinet. off is for those he does not have to go through, deepOff the same under the gate, where there are fewer
+const PATCHED_UP = { on: 0.1, off: 0.38, deepOff: 0.5 };
+const ARMOURED = { on: 0.06, off: 0.32, deepOff: 0.45 };
+const WITH_GRENADES = 0.35;
+const LOCKED_UP: ItemKind[] = ['shotgun', 'shotgun', 'rifle', 'rifle', 'gun'];
 const INDOORS = 0.9;
 const ELBOW_ROOM = 0.4;
 // walls lower than this are not worth climbing
@@ -459,7 +463,7 @@ export class Level {
     const { from, to } = this.floor(this.between(7, 12), { covered: true }), ladder = this.between(from + 1.2, to - 1.2);
     this.lids.push(this.slab(from - 0.05, to + 0.05, y, false));
     this.ladder(ladder, this.y, y);
-    this.furnish(from, to, this.y, [spot(ladder)], this.theme(), this.roll() < 0.8);
+    this.furnish(from, to, this.y, [spot(ladder)], this.theme(), this.roll() < 0.8, true);
     this.thing(this.oneOf(GUNS), ladder < (from + to) / 2 ? to - 1.1 : from + 1.1);
     this.y = y;
     this.floor(3, { covered: true });
@@ -496,7 +500,7 @@ export class Level {
     this.floor(end - start, { covered: true });
     this.lids.push(this.slab(start - 0.05, end + 0.05, y, false));
     for (const x of ladders) this.ladder(x, this.y, y);
-    this.furnish(start, end, this.y, ladders.map(spot), 'tunnel', this.roll() < this.ramp(0, 0.7));
+    this.furnish(start, end, this.y, ladders.map(spot), 'tunnel', this.roll() < this.ramp(0, 0.7), true);
     this.y = y;
     left.holes.push(ladders[0]!);
     right.holes.push(ladders[1]!);
@@ -508,7 +512,7 @@ export class Level {
     for (const floor of [storey, storey + 1]) this.slab(left.to + out(left, floor), right.from - out(right, floor), this.y + floor * STOREY, false);
     left.doors.push({ x: left.to, storey });
     right.doors.push({ x: right.from, storey });
-    this.furnish(left.to, right.from, y, [], 'walkway', false);
+    this.furnish(left.to, right.from, y, [], 'walkway', false, true);
   }
 
   // as near to there as it can be with that much room to everything else
@@ -535,7 +539,7 @@ export class Level {
       }
       for (const [i, right] of bounds.slice(1).entries()) {
         const here = this.roll() < 0.35 ? pick() : theme;
-        this.furnish(bounds[i]!, right, y, [...below, ...(ladder === null ? [] : [ladder])].map(spot), here, this.roll() < ROOMS[here].dark * Math.min(1, this.ramp(-0.2, 2.6)));
+        this.furnish(bounds[i]!, right, y, [...below, ...(ladder === null ? [] : [ladder])].map(spot), here, this.roll() < ROOMS[here].dark * Math.min(1, this.ramp(-0.2, 2.6)), storey > 0);
       }
       const linked = (x: number): boolean => links.some(link => link.x === x && link.storey === storey);
       this.slab(from - (top ? 0.3 : 0.05), to + (top ? 0.3 : 0.05), y + STOREY, top, { left: !linked(from), right: !linked(to) });
@@ -677,7 +681,9 @@ export class Level {
     }
     for (const x of inner) this.door(x, y, height);
     const bounds = [from, ...inner, to], theme = this.oneOf(zone.themes);
-    for (const [i, end] of bounds.slice(1).entries()) this.furnish(bounds[i]!, end, y, spans, this.roll() < 0.4 ? this.oneOf(zone.themes) : theme, this.roll() < zone.dark, height);
+    // from wherever he comes down to the nearest way on
+    const routes = landings.flatMap(({ foot }) => ways.length === 0 ? [] : [[foot, ways.map(({ x }) => x).sort((a, b) => Math.abs(a - foot) - Math.abs(b - foot))[0]!].sort((a, b) => a - b)]);
+    for (const [i, end] of bounds.slice(1).entries()) this.furnish(bounds[i]!, end, y, spans, this.roll() < 0.4 ? this.oneOf(zone.themes) : theme, this.roll() < zone.dark, !routes.some(([a, b]) => a! < end && b! > bounds[i]!), height);
     if (height > HALL[0]) for (const [i, end] of bounds.slice(1).entries()) this.galleries(bounds[i]!, end, y, height, spans.filter(span => span.to > bounds[i]! && span.from < end));
     site.mains = this.plumb(from, to, y, height, spans, site.mains);
     const { below, left: floors, stairs: planned } = this.nextFloor(ways, left, right, next);
@@ -716,11 +722,11 @@ export class Level {
   }
 
   // lamps, things against the wall and on it, something in the way, and somebody who works there
-  private furnish(from: number, to: number, y: number, spans: Span[], theme: Theme, dark: boolean, height = CEILING): void {
+  private furnish(from: number, to: number, y: number, spans: Span[], theme: Theme, dark: boolean, off: boolean, height = CEILING): void {
     const interior = { from, to, y, top: y + height, dark, style: Math.floor(this.roll() * 997), theme }, lamps = Math.max(1, Math.round((to - from) / 3.4)), { fittings } = this.stretch;
     this.room(interior);
     for (let i = 0; i < lamps; i++) fittings.push({ kind: 'lamp', x: from + (i + 0.5) * (to - from) / lamps, y: y + height, dark });
-    const ball = this.decorate(from, to, y, spans, theme, height);
+    const ball = this.decorate(from, to, y, spans, theme, height, off);
     if (ROOMS[theme].piped && !this.site) this.plumb(from, to, y, height, spans);
     const walls = [spot(from), ...spans.filter(span => span.to > from && span.from < to), spot(to)].sort((a, b) => a.from - b.from), [left, right] = walls.slice(1).map((next, i) => [walls[i]!.to + INDOORS, next.from - INDOORS] as const).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0]!;
     if (right - left > 2.2 && this.roll() < 0.7) this.litter(left, right, true, y);
@@ -732,23 +738,25 @@ export class Level {
     else if (right > left && this.roll() < 0.8) this.guards(left, right, y);
   }
 
-  // on whatever is free of the wall
-  private hangKit(from: number, to: number, y: number, taken: { from: number; to: number }[]): void {
+  // on whatever is free of the wall, with nothing under it later
+  private hangKit(from: number, to: number, y: number, taken: { from: number; to: number; high: number }[]): void {
     const half = HEALTH_KIT.width / 2 + 0.06;
     for (let tries = 0; tries < 6; tries++) {
       const x = this.between(from, to);
-      if (taken.every(other => x + half < other.from || x - half > other.to)) return void this.stretch.fittings.push({ kind: 'healthKit', x, y });
+      if (taken.some(other => other.high > HEALTH_KIT.low && x + half > other.from && x - half < other.to)) continue;
+      taken.push({ from: x - half, to: x + half, high: CEILING });
+      return void this.stretch.fittings.push({ kind: 'healthKit', x, y });
     }
   }
 
   // what stands along the wall, closer together the further he gets, and what hangs above it. where the ball lies, if there is one
-  private decorate(from: number, to: number, y: number, spans: Span[], theme: Theme, height: number): number | null {
+  private decorate(from: number, to: number, y: number, spans: Span[], theme: Theme, height: number, off: boolean): number | null {
     const { stands, hangs, rows, repeats } = ROOMS[theme], taken = spans.map(span => ({ from: span.from - BY_LADDER, to: span.to + BY_LADDER, high: CEILING })), had = new Set<DecorKind>();
-    const put = (kind: DecorKind, x: number): boolean => {
+    const put = (kind: DecorKind, x: number, inside: Pick<Fitting, 'holds' | 'grenades'> = {}): boolean => {
       const { width, height, hangs: low = 0 } = DECOR[kind], left = x - width / 2, right = x + width / 2;
       if (left < from + BY_WALL || right > to - BY_WALL || taken.some(other => right > other.from && left < other.to && other.high > low)) return false;
       taken.push({ from: left, to: right, high: low ? CEILING : height });
-      this.stretch.fittings.push({ kind, x, y });
+      this.stretch.fittings.push({ kind, x, y, ...inside });
       had.add(kind);
       return true;
     };
@@ -767,6 +775,16 @@ export class Level {
         ball = spans.some(span => lies > span.from - 0.3 && lies < span.to + 0.3) ? x : lies;
       }
     }
+    // before the furniture, or there is no wall left for it, except where a whole row has to fit
+    const reward = (): void => {
+      const chance = !off ? 'on' : this.site ? 'deepOff' : 'off';
+      if (this.roll() < ARMOURED[chance]) {
+        const [cabinet, inside] = this.roll() < WITH_GRENADES ? ['grenadeCabinet', { grenades: 1 + Math.floor(this.roll() * GRENADE.most) }] as const : ['gunCabinet', { holds: this.oneOf(LOCKED_UP) }] as const;
+        for (let tries = 0; tries < 20 && !put(cabinet, this.between(from + 0.8, to - 0.8), inside); tries++);
+      }
+      if (this.roll() < PATCHED_UP[chance]) this.hangKit(from + BY_WALL + 0.2, to - BY_WALL - 0.2, y, taken);
+    };
+    if (!rows) reward();
     // whatever else there is room for, that is what it is
     for (let tries = 0; repeats && tries < 8 && !put(stands[0]!, this.between(from + 1, to - 1)); tries++);
     for (let x = from + this.between(BY_WALL, 0.8); x < to - 0.5;) {
@@ -776,13 +794,13 @@ export class Level {
       if (stood) x += width + (kind === rows ? 0.03 : repeats ? this.between(0.06, 0.4) : this.between(this.ramp(1.6, 0.08), this.ramp(3, 0.5)));
       else x += 0.25;
     }
+    if (rows) reward();
     for (let x = from + this.between(0.5, 1.1); x < to - 0.4; x += this.between(this.ramp(2.2, 0.4), this.ramp(3.4, 0.9))) {
       const kind = pick(hangs);
       if (kind) put(kind, x);
     }
     // whatever has wires in it gets them from the ceiling
     for (const { kind, x, y: floor } of this.stretch.fittings) if ((kind === 'fusebox' || kind === 'junction') && floor === y && x > from && x < to) this.runs.push({ kind: this.oneOf(CABLES), points: [{ x, y: y + DECOR[kind].hangs! + DECOR[kind].height }, { x, y: y + height }] });
-    if (this.roll() < (this.site ? PATCHED_UP.below : PATCHED_UP.above)) this.hangKit(from + BY_WALL + 0.2, to - BY_WALL - 0.2, y, taken.filter(({ high }) => high > HEALTH_KIT.low));
     return ball;
   }
 }

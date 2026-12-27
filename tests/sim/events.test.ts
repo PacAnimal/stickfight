@@ -81,7 +81,9 @@ describe('sounds', () => {
     { ...at, kind: 'hoop', does: 'basket' }, { ...at, kind: 'hoop', does: 'rim' }, { ...at, kind: 'doorFall', way: 1 }, { ...at, kind: 'lampOn' }, { ...at, kind: 'clash' }, { ...at, kind: 'print' },
     ...(['floor', 'carpet', 'parquet', 'tiles', 'grating', 'street', 'wet', 'stairs', 'rung', 'crate'] as Surface[]).flatMap(surface => (['step', 'land'] as const).map(kind => ({ ...at, kind, material: 'concrete' as const, surface }))),
     ...(['open', 'rummage', 'done'] as const).map(does => ({ ...at, kind: 'kit' as const, does })),
-    ...(['light', 'spin', 'snore', 'strum', 'knock', 'found'] as const).map(does => ({ ...at, kind: 'idle' as const, does })),
+    { ...at, kind: 'explosion' }, ...(['take', 'pin', 'throw', 'bounce'] as const).map(does => ({ ...at, kind: 'grenade' as const, does })),
+    ...(['slow', 'fast'] as const).map(does => ({ ...at, kind: 'bulletTime' as const, does })), { ...at, kind: 'revived' },
+    ...(['light', 'spin', 'snore', 'strum', 'knock', 'found', 'wear'] as const).map(does => ({ ...at, kind: 'idle' as const, does })),
   ];
 
   it.each(events)('$kind $material$attack $weapon has a varied, audible cue', event => {

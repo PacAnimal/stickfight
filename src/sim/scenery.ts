@@ -1,9 +1,10 @@
+import type { Item } from './items.ts';
 import type { Point } from './ragdoll.ts';
 
 // What stands about or hangs on a wall, behind everybody. Nobody can bump into it, but blows and bullets that come near it break it.
 export type DecorKind = 'stand' | 'plant' | 'cooler' | 'picture' | 'clock' | 'aquarium' | 'extinguisher' | 'shelf' | 'screen'
   | 'bookcase' | 'globe' | 'desk' | 'vending' | 'armchair' | 'rack' | 'console' | 'machine' | 'barrels' | 'bench' | 'stove' | 'fridge' | 'tallClock' | 'statue' | 'pipes' | 'fusebox' | 'cupboard'
-  | 'bunk' | 'locker' | 'sandbags' | 'car' | 'tank' | 'pump' | 'transformer' | 'warning' | 'junction' | 'printer' | 'hoop' | 'cubicle' | 'sink' | 'mirror' | 'urinal' | 'shower';
+  | 'bunk' | 'locker' | 'sandbags' | 'car' | 'tank' | 'pump' | 'transformer' | 'warning' | 'junction' | 'printer' | 'hoop' | 'cubicle' | 'sink' | 'mirror' | 'urinal' | 'shower' | 'gunCabinet' | 'grenadeCabinet';
 // what comes out of it every time it is hit
 export type Shed = 'paper' | 'sparks' | 'steam' | 'water' | 'ribbons';
 interface DecorSpec { width: number; height: number; strength: number; hangs?: number; sheds?: Shed }
@@ -50,6 +51,8 @@ export const DECOR: Record<DecorKind, DecorSpec> = {
   fusebox: { width: 0.5, height: 0.65, strength: 2, hangs: 1.2, sheds: 'sparks' },
   junction: { width: 0.36, height: 0.36, strength: 1, hangs: 1.45, sheds: 'sparks' },
   cupboard: { width: 0.9, height: 0.6, strength: 2, hangs: 1.5 },
+  gunCabinet: { width: 1.16, height: 0.44, strength: 1, hangs: 1.15 },
+  grenadeCabinet: { width: 0.56, height: 0.36, strength: 1, hangs: 1.2 },
   extinguisher: { width: 0.3, height: 0.72, strength: 1, hangs: 0.8 },
 };
 
@@ -177,6 +180,9 @@ export class Decor {
   hits = 0;
   // since a ball went through the net
   swish = Infinity;
+  // behind the glass of a cabinet, until somebody takes it or breaks that
+  holds: Item | null = null;
+  grenades = 0;
   readonly gone = new Set<PartName>();
   readonly fallen: Fallen[] = [];
   fire: Fire | null = null;

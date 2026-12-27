@@ -204,6 +204,19 @@ test('counts the rounds left while he holds a gun', async ({ game }) => {
   expect(await counter()).toBe(`${rounds - 1}`);
 });
 
+test('g pulls the pin, and letting go throws the grenade', async ({ game }) => {
+  await game.open();
+  await game.page.evaluate(() => { window.__game!.sim.stickman.grenades = 2; });
+  await game.hold(['g'], 0.8);
+  const thrown = await game.page.evaluate(() => {
+    const { stickman, grenades } = window.__game!.sim;
+    return { left: stickman.grenades, live: grenades.map(({ live }) => live) };
+  });
+  expect(thrown).toEqual({ left: 1, live: [true] });
+  await game.advance(3);
+  expect(await game.page.evaluate(() => window.__game!.sim.grenades.length)).toBe(0);
+});
+
 test('runs by itself in real time', async ({ game }) => {
   await game.open('');
   await game.page.keyboard.down('ArrowRight');

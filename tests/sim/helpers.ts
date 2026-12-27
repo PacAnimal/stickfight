@@ -34,10 +34,15 @@ export const lowest = (frames: Frame[], of: (f: Frame) => number): number => Mat
 // how far the worst bone is from where its muscles want it, degrees
 export const poseError = (f: Frame): number => Math.max(...BONE_NAMES.map(b => Math.abs(wrapDegrees(f.pose[b] - f.target[b]))));
 
-export function expectStanding(f: Frame): void {
+// on his feet, though he may still be finding his balance
+export function expectUpright(f: Frame): void {
   expect(f.action).toBe('idle');
   expect(f.headTop).toBeGreaterThan(1.55);
   expect(Math.abs(f.pose.torso)).toBeLessThan(15);
+}
+
+export function expectStanding(f: Frame): void {
+  expectUpright(f);
   expect(Math.abs(f.velocity.x)).toBeLessThan(0.1);
 }
 

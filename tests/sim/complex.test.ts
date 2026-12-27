@@ -47,6 +47,43 @@ describe('the way to the complex', () => {
   });
 });
 
+describe('looking round', () => {
+  const found = (stretches: Stretch[], rooms: Interior[], kind: string): number => {
+    const all = stretches.flatMap(({ fittings }) => fittings).filter(one => one.kind.endsWith(kind));
+    return rooms.filter(({ from, to, y }) => all.some(one => one.y === y && one.x > from && one.x < to)).length;
+  };
+
+  it.each(['Cabinet', 'healthKit'])('is worth it, but not always: more of every %s in rooms he could have gone past', kind => {
+    const tally: Record<'street' | 'aside' | 'way' | 'deadEnd', [number, number]> = { street: [0, 0], aside: [0, 0], way: [0, 0], deadEnd: [0, 0] };
+    const count = (where: keyof typeof tally, { stretches }: Place, rooms: Interior[]): void => {
+      tally[where][0] += found(stretches, rooms, kind);
+      tally[where][1] += rooms.length;
+    };
+    for (const place of places) {
+      const { level, gate } = place, houses = level.interiors.filter(({ to }) => to < gate), street = houses.filter(({ from, to, y }) => Math.abs(level.pathAt((from + to) / 2) - y) < 0.1);
+      count('street', place, street);
+      count('aside', place, houses.filter(room => !street.includes(room)));
+      for (const room of underground(place)) {
+        const landed = level.ways.filter(({ low }) => Math.abs(low - room.y) < 1e-6), on = level.ways.filter(({ y }) => y === room.y).map(({ x }) => x);
+        if (on.length === 0) continue;
+        const passed = landed.some(({ foot }) => {
+          const next = on.sort((a, b) => Math.abs(a - foot) - Math.abs(b - foot))[0]!;
+          return Math.min(foot, next) < room.to && Math.max(foot, next) > room.from;
+        });
+        count(passed ? 'way' : 'deadEnd', place, [room]);
+      }
+    }
+    const share = ([some, all]: number[]): number => some! / all!;
+    expect(share(tally.aside)).toBeGreaterThan(3 * share(tally.street));
+    expect(share(tally.deadEnd)).toBeGreaterThan(3 * share(tally.way));
+    for (const where of ['street', 'way'] as const) expect(share(tally[where])).toBeGreaterThan(0.02);
+    for (const where of ['aside', 'deadEnd'] as const) {
+      expect(share(tally[where])).toBeGreaterThan(0.2);
+      expect(share(tally[where])).toBeLessThan(0.6);
+    }
+  });
+});
+
 describe('the complex', () => {
   it('has a way down from every floor, into a room', () => {
     for (const [i, place] of places.entries()) {

@@ -1,3 +1,6 @@
+import type { SimEvent } from './events.ts';
+import type { Decor } from './scenery.ts';
+import type { Grenade } from './grenade.ts';
 import type { AttackKind } from './attacks.ts';
 import { descentsWith } from './descents.ts';
 import type { Ledge } from './climbs.ts';
@@ -35,7 +38,7 @@ const COMMITTED_SECONDS = 0.28;
 const RELOADED_REST = 1.5;
 
 // what stands in his way, and how to get past it
-export interface Terrain { loot: readonly Item[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
+export interface Terrain { emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
 // how far he goes for a weapon, how long he looks at it first, and when he gives up on it
 const TEMPTING_DISTANCE = 4;
 const TEMPTED_SECONDS = 0.7;
@@ -92,6 +95,11 @@ const WALKABLE = { step: 0.5, every: 0.28, farthest: 9 };
 // some do not bother with the handle
 const DOOR_KICKERS = 0.4;
 const DIVING_DISTANCE = 2.8;
+// breaking into a cabinet: how far off, how much nearer to it than the other one he has to be, how near makes him fight instead, and how long he keeps at it
+const RAIDING = { chance: 0.25, within: 8, lead: 2.5, fights: 1.8, reach: 0.5, gives: 9 };
+const BOMBING = { nearest: 3.2, farthest: 11, cooks: { least: 0.5, most: 1.5 }, rests: 2.5 };
+// noticing a grenade on the floor: how many run, and how many throw themselves down when so much is left of the fuse
+const SCARED = { within: 3.6, after: 0.35, runs: 0.6, dives: 0.6, left: { least: 0.45, most: 0.8 } };
 
 // Plays an enemy by pressing the same keys a person has.
 export class Fighter {
@@ -124,6 +132,14 @@ export class Fighter {
   private readonly opinions = { far: new WeakMap<Item, boolean>(), near: new WeakMap<Item, boolean>() };
   // could not get to these, or did not want them any more
   private readonly beyond = new WeakSet<Item>();
+
+  // whether he is the kind who breaks into a cabinet, once it comes up
+  private raider: boolean | null = null;
+  private nervous = false;
+  private ducks = 0;
+  private raiding = 0;
+  private scared = 0;
+  private cooks = 0;
 
   private readonly bursts: boolean;
   private readonly runs: boolean;
@@ -199,6 +215,12 @@ export class Fighter {
     this.rest -= dt;
     if (self.parried) this.rest = Math.min(this.rest, RIPOSTE_REST * this.caution);
     self.parried = false;
+    const scare = this.scatter(self, terrain, dt);
+    if (scare) return scare;
+    const bomb = this.bomb(self, foe, terrain, gap, shut !== undefined);
+    if (bomb) return bomb;
+    const raid = this.raid(self, foe, terrain, dt);
+    if (raid) return raid;
     const errand = this.fetch(self, foe, terrain, dt);
     if (errand) return errand;
     const swagger = this.swagger(self, foe, Math.abs(gap));
@@ -224,6 +246,50 @@ export class Fighter {
     return input;
   }
 
+  // away from one that is about to go off, once he has seen it, and down on the floor before it does. some never do
+  private scatter(self: Stickman, terrain: Terrain, dt: number): Input | null {
+    const { grenades } = terrain;
+    const { x, y } = self.ragdoll.centre(), danger = self.lobs ? undefined : grenades.map(({ live, by, body, left }) => ({ live, by, left, at: body.getPosition() })).find(({ live, by, at }) => live && !by && Math.abs(at.x - x) < SCARED.within && Math.abs(at.y - y) < 1.5);
+    this.scared = danger ? this.scared + dt : 0;
+    if (!danger || this.scared < SCARED.after) return null;
+    if (this.scared - dt < SCARED.after) {
+      this.nervous = this.roll() < SCARED.runs;
+      this.ducks = this.roll() < SCARED.dives ? this.between(SCARED.left) : 0;
+    }
+    if (danger.left < this.ducks) {
+      this.ducks = 0;
+      self.hitTheDeck(danger.at.x > x ? -1 : 1, terrain);
+      return NO_INPUT;
+    }
+    return this.nervous ? { ...NO_INPUT, [danger.at.x > x ? 'left' : 'right']: true, run: !self.running } : null;
+  }
+
+  // holds on to it for a while before he throws it
+  private bomb(self: Stickman, foe: Stickman, terrain: Terrain, gap: number, shut: boolean): Input | null {
+    if (self.lobs) return { ...NO_INPUT, grenade: (self.cooking ?? Infinity) < this.cooks };
+    if (self.grenades === 0 || shut || this.rest > 0 || self.attack || foe.dead || self.ragdoll.facing !== Math.sign(gap) || Math.abs(gap) < BOMBING.nearest || Math.abs(gap) > BOMBING.farthest || !terrain.sees(self, foe)) return null;
+    this.cooks = this.between(BOMBING.cooks);
+    this.rest = this.cooks + BOMBING.rests * this.caution;
+    return { ...NO_INPUT, grenade: true };
+  }
+
+  // with empty hands and time for it, through the glass of a cabinet. a gun falls out and he picks it up like any other
+  private raid(self: Stickman, foe: Stickman, terrain: Terrain, dt: number): Input | null {
+    const { x, y } = self.ragdoll.end('torso', 'end'), theirs = foe.ragdoll.centre().x, floor = self.ragdoll.floor().height;
+    if (self.holding || self.armless || self.grenades > 0 || this.raiding > RAIDING.gives || this.raider === false || self.action === 'air' || Math.abs(theirs - x) < RAIDING.fights) return null;
+    const cabinet = terrain.decor.filter(one => (one.holds?.shelved || one.grenades > 0) && Math.abs(one.floor - floor) < 0.5 && Math.abs(one.x - x) < RAIDING.within && (this.raiding > 0 || Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead) && terrain.open({ x, y }, one.middle)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    if (!cabinet) return null;
+    this.raider ??= this.roll() < RAIDING.chance;
+    if (!this.raider) return null;
+    this.raiding += dt;
+    const off = cabinet.x - x, side = Math.sign(off) || 1, towards = { ...NO_INPUT, [side > 0 ? 'right' : 'left']: true };
+    if (self.attack) return NO_INPUT;
+    if (cabinet.broken) return Math.abs(off) > RAIDING.reach ? towards : { ...NO_INPUT, interact: !this.pressed };
+    // room for his arm
+    if (Math.abs(off) < RAIDING.reach / 2) return { ...NO_INPUT, [side > 0 ? 'left' : 'right']: true };
+    return Math.abs(off) > RAIDING.reach || self.ragdoll.facing !== side ? towards : { ...NO_INPUT, lightPunch: true };
+  }
+
   // all that fancy swordplay, once, in front of somebody with a gun
   private swagger(self: Stickman, { holding }: Stickman, distance: number): Input | null {
     if (self.holding?.kind !== 'sword' || !isGun(holding?.kind) || holding!.spent) return null;
@@ -237,14 +303,14 @@ export class Fighter {
   private fetch(self: Stickman, foe: Stickman, { loot }: Terrain, dt: number): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), gap = foe.ragdoll.centre().x - x, floor = self.ragdoll.floor().height;
     const off = (item: Item): number => item.position().x - x;
-    const { holding } = self, wanted = (item: Item): boolean => (!holding || this.prefers(item, holding, Math.abs(gap))) && !item.held && !item.thrower && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < TEMPTING_DISTANCE && item.position().y < y && item.position().y > floor - 0.1 && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
+    const { holding } = self, wanted = (item: Item): boolean => (!holding || this.prefers(item, holding, Math.abs(gap))) && !item.held && !item.shelved && !item.thrower && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < TEMPTING_DISTANCE && item.position().y < y && item.position().y > floor - 0.1 && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
     const free = !(holding && self.attack) && !self.armless && !self.clinging && self.action !== 'air' && (self.stooping || Math.abs(gap) > UNSAFE_DISTANCE);
     const item = !free ? undefined : this.fetching && wanted(this.fetching.item) ? this.fetching.item : loot.filter(wanted).sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)))[0];
     if (!item) {
       this.fetching = null;
       return null;
     }
-    if (this.fetching?.item !== item) this.fetching = { item, time: 0, tempted: holding ? this.between(DECIDING_SECONDS) : TEMPTED_SECONDS };
+    if (this.fetching?.item !== item) this.fetching = { item, time: 0, tempted: holding ? this.between(DECIDING_SECONDS) : this.raider ? 0 : TEMPTED_SECONDS };
     this.fetching.time += dt;
     if (this.fetching.time < this.fetching.tempted) return null;
     if (this.fetching.time > FETCHING_SECONDS) this.beyond.add(item);

@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { belongings } from '../../src/render/shapes.ts';
 import { IDLES, type Idle } from '../../src/sim/idles.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
+import type { Keepsake } from '../../src/sim/keepsake.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import type { Stickman } from '../../src/sim/stickman.ts';
-import { eventsOf, expectIntact, expectStanding } from './helpers.ts';
+import { eventsOf, expectIntact, expectStanding, expectUpright } from './helpers.ts';
 
 function idling(idle: Idle, weapon: ItemKind | null = null): { player: Playtester; him: Stickman } {
   const player = new Playtester({ props: false }), him = player.sim.stickman;
@@ -24,7 +25,7 @@ describe('what he gets up to', () => {
     const { player, him } = idling(idle, weapon), from = player.now.time;
     while (him.taunting) player.wait(1 / 60);
     expect(player.now.time - from).toBeCloseTo(idle.seconds, 1);
-    expect(him.hat).toBe(null);
+    expect(him.hat).toBe(idle.name === 'Hat' || idle.when === 'hatted' ? 'head' : null);
     player.wait(1);
     expectStanding(player.now);
     expectIntact(player.frames);
@@ -69,6 +70,45 @@ describe('what he gets up to', () => {
   });
 });
 
+function knockedOff(player: Playtester): void {
+  player.sim.stickman.hurt({ damage: 20, launch: [1.5, 1], spin: 1, knockdown: true }, -1, player.sim);
+  player.play('wait 1.5, up 0.1, wait 2.5');
+}
+
+function reachFor(player: Playtester, { body }: Keepsake): void {
+  const { x } = body.getPosition();
+  if (Math.abs(x - player.now.centre.x) > 0.25) player.goTo(x);
+  player.play('wait 0.4, down 0.4, down+interact 0.1, down 0.6, wait 0.6');
+}
+
+describe('exercise', () => {
+  it('has him on his hands and toes, chest to the floor and up again', () => {
+    const { player, him } = idling(called('Push-ups')), chests: number[] = [];
+    player.wait(1.6);
+    for (let i = 0; i < 40; i++) {
+      player.wait(0.1);
+      const { ragdoll } = him, hand = ragdoll.end('nearForearm', 'end').y, toes = ragdoll.end('nearFoot', 'end').y;
+      chests.push(ragdoll.end('torso', 'start').y);
+      expect(hand).toBeLessThan(0.2);
+      expect(toes).toBeLessThan(0.2);
+    }
+    expect(Math.min(...chests)).toBeLessThan(0.5);
+    expect(Math.max(...chests)).toBeGreaterThan(0.7);
+  });
+
+  it('has him flat on his back, and up to his knees', () => {
+    const { player, him } = idling(called('Sit-ups')), necks: number[] = [];
+    player.wait(2);
+    for (let i = 0; i < 60; i++) {
+      player.wait(0.1);
+      necks.push(him.ragdoll.end('torso', 'start').y);
+      expect(him.ragdoll.end('torso', 'end').y).toBeLessThan(0.2);
+    }
+    expect(Math.min(...necks)).toBeLessThan(0.25);
+    expect(Math.max(...necks)).toBeGreaterThan(0.5);
+  });
+});
+
 describe('a cigarette', () => {
   const smoking = (): { player: Playtester; him: Stickman } => {
     const lit = idling(called('Light'));
@@ -90,11 +130,26 @@ describe('a cigarette', () => {
     expect(him.cigarette).toBe(null);
   });
 
-  it('goes out when he dies', () => {
+  it('falls out of his mouth when he dies', () => {
     const { player, him } = smoking();
     him.hurt({ damage: 500, launch: [2, 1], spin: 1, knockdown: true }, -1, player.sim);
     player.wait(0.1);
     expect(him.cigarette).toBe(null);
+    expect(player.sim.dropped.map(({ kind }) => kind)).toEqual(['cigarette']);
+  });
+
+  it('burns on where it fell, and is worth picking up until it has burnt down', () => {
+    const { player, him } = smoking(), { burnt } = him.cigarette!;
+    knockedOff(player);
+    const [stub] = player.sim.dropped;
+    expect(stub!.burnt).toBeGreaterThan(burnt);
+    reachFor(player, stub!);
+    expect(him.cigarette!.lit).toBe(true);
+    expect(him.cigarette!.burnt).toBeGreaterThan(burnt + 2);
+    knockedOff(player);
+    him['bored'] = -Infinity;
+    player.wait(90);
+    expect(player.sim.dropped).toEqual([]);
   });
 
   it('is put away again when he never got to light it', () => {
@@ -113,9 +168,39 @@ describe('a hat', () => {
     player.play('right 0.6, up 0.2, wait 1.2');
     expect(him.hat).toBe('head');
     him.hurt({ damage: 1, launch: [1, 0], spin: 0, knockdown: false }, -1, player.sim);
+    player.wait(0.6);
+    expect(him.hat).toBe('head');
+    him.hurt({ damage: 20, launch: [1, 0], spin: 0, knockdown: false }, -1, player.sim);
     player.wait(0.1);
     expect(him.hat).toBe(null);
     expect(eventsOf(player.frames, 'hat')).toHaveLength(1);
+  });
+
+  it('lies where it fell until he puts it on again', () => {
+    const { player, him } = idling(called('Hat'));
+    player.wait(4.6);
+    expect(him.hat).toBe('head');
+    knockedOff(player);
+    const [hat] = player.sim.dropped, { x, y } = hat!.body.getPosition();
+    expect(him.hat).toBe(null);
+    expect(y).toBeLessThan(0.2);
+    player.wait(1);
+    expect(hat!.body.getPosition().x).toBeCloseTo(x, 1);
+    reachFor(player, hat!);
+    expect(him.hat).toBe('head');
+    expect(player.sim.dropped).toEqual([]);
+    expectUpright(player.now);
+  });
+
+  it('is put on without letting go of the gun', () => {
+    const { player, him } = idling(called('Rack'), 'gun');
+    him['showing'] = null;
+    him.hat = 'head';
+    him.hurt({ damage: 20, launch: [1, 0], spin: 0, knockdown: false }, -1, player.sim);
+    player.wait(1);
+    reachFor(player, player.sim.dropped[0]!);
+    expect(him.hat).toBe('head');
+    expect(him.holding?.kind).toBe('gun');
   });
 
   it('is dropped if he still has it in his hand', () => {
