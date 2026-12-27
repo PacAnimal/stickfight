@@ -349,3 +349,30 @@ test('the arena has no map', async ({ game }) => {
   await game.open('?arena&manual');
   expect(await game.page.evaluate(() => window.__game!.map)).toBeNull();
 });
+
+test('space calls an elevator, steps in, and comes out on another floor', async ({ game }) => {
+  const { page } = game, errors: string[] = [];
+  page.on('pageerror', ({ message }) => errors.push(message));
+  // nobody turns up at the start of a level while he waits
+  await game.open('?manual&seed=1');
+  await page.evaluate(() => {
+    const { sim } = window.__game!, { x } = sim.stickman.ragdoll.centre();
+    sim.build({ platforms: [{ from: x - 5, to: x + 4, y: 9, thickness: 0.5 }], lifts: [{ x: x - 0.8, low: 0, high: 9, works: true, main: true }] });
+  });
+  await game.advance(0.5);
+  await game.hold(['Space'], 0.05);
+  const until = (what: 'open' | 'riding' | 'out'): Promise<void> => page.evaluate(async wanted => {
+    const { sim, advance } = window.__game!;
+    const now = (): boolean => wanted === 'open' ? sim.elevators[0]!.opensOn(0) : (sim.stickman.riding !== null) === (wanted === 'riding');
+    for (let i = 0; i < 300 && !now(); i++) await advance(0.1);
+    if (!now()) throw new Error(`never ${wanted}`);
+  }, what);
+  await until('open');
+  await game.hold(['Space'], 0.05);
+  await until('riding');
+  await until('out');
+  await game.advance(0.3);
+  expect(await page.evaluate(() => window.__game!.sim.stickman.ragdoll.floor().height)).toBeCloseTo(9, 1);
+  expect(await game.heard()).toEqual(expect.arrayContaining(['elevatorPress', 'elevatorDing', 'elevatorOpen', 'elevatorClose', 'elevatorMusic']));
+  expect(errors).toEqual([]);
+});

@@ -4,7 +4,7 @@ import { Hero } from '../../tools/hero.ts';
 
 // Plays for that long with the real keys, against everybody, with only the health he has
 function played(seed: number, seconds: number, buildings?: number, enough: (sim: Simulation, hero: Hero) => boolean = () => false): { sim: Simulation; hero: Hero; gate: number; furthest: number; kills: number } {
-  const sim = new Simulation({ level: true, seed, ...(buildings !== undefined && { buildings }) }), hero = new Hero(), dead = new Set<object>();
+  const sim = new Simulation({ level: true, seed, ...(buildings !== undefined && { buildings, stage: 'base' as const }) }), hero = new Hero(), dead = new Set<object>();
   let gate = Infinity, furthest = 0;
   for (let i = 0; i < seconds / STEP && !enough(sim, hero); i++) {
     sim.step(hero.press(sim));
@@ -40,6 +40,21 @@ describe('somebody who only knows the keys', () => {
       expect(levels.reduce((sum, { hero }) => sum + hero.deaths, 0)).toBeGreaterThan(0);
       expect(levels.filter(({ sim, hero }) => under(sim, hero)).length).toBeGreaterThanOrEqual(3);
     }, 120_000);
+  });
+
+  describe('down through the bunker and up in the elevator', () => {
+    it.each([1, 2, 3])('comes out at the base on his own, seed %i', seed => {
+      const sim = new Simulation({ level: true, seed, buildings: 0 }), hero = new Hero(), level = sim.level!;
+      let rode = false;
+      for (let i = 0; i < 330 / STEP && !(rode && !sim.stickman.riding); i++) {
+        sim.step(hero.press(sim));
+        rode ||= sim.stickman.riding !== null;
+      }
+      expect(rode).toBe(true);
+      const { x } = sim.stickman.ragdoll.centre();
+      expect(x).toBeGreaterThan(level.base!);
+      expect(sim.stickman.ragdoll.floor().height).toBeCloseTo(level.pathAt(x), 1);
+    }, 240_000);
   });
 
   describe('into the first buildings', () => {

@@ -23,7 +23,7 @@ export class HealthBars {
 
   update({ stickman, crew, fallen }: Simulation, seconds: number): void {
     const { x, y } = stickman.ragdoll.centre(), sideOf = (figure: Stickman): Side => figure.ragdoll.centre().x < x ? 'left' : 'right';
-    for (const { figure, asleep } of crew) if (!asleep && Math.abs(figure.ragdoll.centre().y - y) < UPSTAIRS && !figure.dead && !this.tracked.some(bar => bar.figure === figure)) this.tracked.push({ figure, side: sideOf(figure), crossed: 0, dead: 0, row: this.on(sideOf(figure)).length, open: 0 });
+    for (const { figure, asleep } of crew) if (!asleep && !figure.riding && Math.abs(figure.ragdoll.centre().y - y) < UPSTAIRS && !figure.dead && !this.tracked.some(bar => bar.figure === figure)) this.tracked.push({ figure, side: sideOf(figure), crossed: 0, dead: 0, row: this.on(sideOf(figure)).length, open: 0 });
     const present = new Set([...crew.filter(({ asleep }) => !asleep).map(({ figure }) => figure), ...fallen]);
     for (const bar of this.tracked) {
       bar.dead = bar.figure.dead ? bar.dead + seconds : 0;

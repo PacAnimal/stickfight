@@ -19,7 +19,7 @@ const ladderTo = ({ ladders }: Stretch, from: number, to: number, low: number, h
 
 // the ordinary buildings, with no gate at the end
 function grown(seed: number): Stretch {
-  const level = new Level(seed, Infinity), all: Stretch = { solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], things: [], posts: [] };
+  const level = new Level(seed, Infinity), all: Stretch = { solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], lifts: [], things: [], posts: [] };
   for (let to = 20; to <= FAR; to += 20) {
     const more = level.grow(to);
     if (!more) continue;
@@ -149,11 +149,11 @@ describe('a level', () => {
   });
 
   it('gets harder on the way', () => {
-    const health = (from: number, to: number): number => {
-      const posts = SEEDS.flatMap(seed => grown(seed).posts).filter(({ x }) => x > from && x < to);
+    const health = (stage: 'street' | 'base'): number => {
+      const posts = SEEDS.flatMap(seed => new Level(seed, undefined, stage).grow(100)!.posts);
       return posts.reduce((sum, post) => sum + post.health, 0) / posts.length;
     };
-    expect(health(200, 300)).toBeGreaterThan(health(0, 100) + 15);
+    expect(health('base')).toBeGreaterThan(health('street') + 15);
   });
 });
 

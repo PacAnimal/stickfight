@@ -111,6 +111,8 @@ export class Ragdoll {
   dropping = false;
   // on his way up a wall, he touches nothing at all
   ghost = false;
+  // the floor of the elevator he stands in, which takes him along without any physics
+  carried: number | null = null;
   // an arm or a leg is over the edge of something, and lets go until he is clear of it
   snagged = false;
   // some of him may be inside a wall or the floor, after passing through it or turning
@@ -392,6 +394,7 @@ export class Ragdoll {
   // turning can leave a limb inside something, and the solver may pull it out on the wrong side.
   // such a limb only feels the floor until it is clear.
   untangle(): void {
+    if (this.carried !== null) return;
     if (this.ghost) {
       for (const name of this.own) this.collide(name, 0);
       this.buried = true;
@@ -589,6 +592,20 @@ export class Ragdoll {
       return 0;
     });
     return wall;
+  }
+
+  ride(floor: number | null): void {
+    this.carried = floor;
+    for (const body of this.parts) {
+      body.setLinearVelocity(new Vec2(0, 0));
+      body.setAngularVelocity(0);
+      body.setActive(floor === null);
+    }
+  }
+
+  carry(up: number): void {
+    if (this.carried !== null) this.carried += up;
+    this.shift(0, up);
   }
 
   private shift(x: number, y = 0): void {
@@ -858,6 +875,7 @@ export class Ragdoll {
 
   // whatever is under the hips
   floor(): { height: number; material: Material } {
+    if (this.carried !== null) return { height: this.carried, material: 'steel' };
     const { x, y } = this.end('torso', 'end');
     const floor = { height: -Infinity, material: 'concrete' as Material };
     this.world.rayCast(new Vec2(x, y), new Vec2(x, y - FLOOR_BELOW), (fixture, point, _normal, fraction) => {

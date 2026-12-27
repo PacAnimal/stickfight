@@ -67,6 +67,7 @@ export type SimEvent = Point & { strength: number } & (
   // he gets another go
   | { kind: 'revived' }
   | { kind: 'grenade'; does: 'take' | 'pin' | 'throw' | 'bounce' }
+  | { kind: 'elevator'; does: 'press' | 'denied' | 'start' | 'run' | 'stop' | 'ding' | 'open' | 'close' | 'music' }
   | { kind: 'pills'; does: 'open' | 'take' | 'swallow' }
   | { kind: 'kit'; does: 'open' | 'rummage' | 'done' }
   // out of a punctured extinguisher, and how fast it goes

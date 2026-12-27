@@ -1,6 +1,7 @@
 import { Keepsake } from './keepsake.ts';
 import { PAINKILLERS } from './painkillers.ts';
 import { GRENADE, type Grenade } from './grenade.ts';
+import { LIFT, type Elevator } from './elevator.ts';
 import type { Decor } from './scenery.ts';
 import { Vec2, type Body, type World } from 'planck';
 import { HEALTH_KIT, type HealthKit } from './healthKit.ts';
@@ -17,7 +18,7 @@ import { Flurry, LIMITS } from './flurry.ts';
 import { GET_UPS, KICK_OVER, KIP_KICK, type GetUp, type Push } from './getUps.ts';
 import { plungesWith, type Beat as Landing, type Plunge, type Shock, type Shot } from './plunges.ts';
 import { breathe, crouchWalkPose, limp, mixPoses, playDrawings, pose, POSES, TOTTERING, RUN_CYCLE_SECONDS, runHipHeight, runPose, swapArms, swapSides, WALK_CYCLE_SECONDS, walkPose, withArms, withNearArm, type Arm, type Pose, BODY_REELS, HEAD_REELS, JUMPS, LANDINGS, LAST_WALTZ, PEDALLING, type Jump } from './poses.ts';
-import { OTHER_FLOOR, FIGURE_GROUP, GRAVITY, Ragdoll, SKIP_DISTANCE, type Point, TANGLED_GAP } from './ragdoll.ts';
+import { OTHER_FLOOR, FIGURE_GROUP, GRAVITY, place, Ragdoll, SKIP_DISTANCE, type Point, TANGLED_GAP } from './ragdoll.ts';
 import { reachFor } from './reach.ts';
 import { courseOf, RISES, risingAt, type Course, type Rise } from './rises.ts';
 import { Door, isClub, isGun, ITEMS, type Item } from './items.ts';
@@ -41,6 +42,7 @@ export interface Surroundings {
   doors: readonly Door[];
   ledges: readonly Ledge[];
   ladders: readonly Ladder[];
+  elevators: readonly Elevator[];
   windows: readonly Opening[];
   figures(): Stickman[];
   emit(event: SimEvent): void;
@@ -596,6 +598,9 @@ const ITEM_DEPTH = 1.3;
 const DOOR_REACH = 0.9;
 export const TAKING_REACH = 0.6;
 // through the glass of a cabinet, how often with what, the rest with his foot
+// how near the middle of the car, how still, and when he gives up
+const BOARDING = { within: 0.12, still: 0.12, settles: 0.45, gives: 4 };
+const PRESSES_FOR = 0.3;
 const SMASHING = { elbow: 0.65, fist: 0.27, lands: { elbow: 0.3, fist: 0.3, boot: 0.4 }, returns: 0.16 };
 const [DRAWN_BACK, KICKED_IN] = [pose(-8, -10, [-34, -80, 10], [4, -4, 84], [40, 80], [-30, 20]), pose(38, 10, [136, 132, 214], [-6, -8, 84], [-20, 20], [40, 90])];
 const swung = (torso: number, upper: number, fore: number): Pose => pose(torso, torso, [8, 0, 90], [-12, -18, 84], [upper, fore], [-20, 30]);
@@ -762,6 +767,10 @@ export class Stickman {
   private lob: { grenade: Grenade | null; time: number; since: number | null } | null = null;
   private fumbling = 0;
   private smashing: { cabinet: Decor; how: keyof typeof SMASHES; time: number; waited: number } | null = null;
+  // on his way into one, in it, and with a finger on the button
+  private boarding: { elevator: Elevator; waited: number } | null = null;
+  riding: Elevator | null = null;
+  private pressing: { at: Point; time: number } | null = null;
   private pocketing: { from: Decor | Grenade[] | Keepsake; at: Point; time: number } | null = null;
   // the leg he was shot in
   lame: { side: 'near' | 'far'; drags: boolean } | null = null;
@@ -880,9 +889,9 @@ export class Stickman {
     return this.action === 'hurt' || this.action === 'pinned' || this.action === 'held' || this.action === 'down' || this.action === 'rise';
   }
 
-  // nothing touches him on his way down on somebody
+  // nothing touches him on his way down on somebody, or behind the doors of an elevator
   get untouchable(): boolean {
-    return this.plunge !== null;
+    return this.plunge !== null || this.riding !== null;
   }
 
   get dead(): boolean {
@@ -969,6 +978,7 @@ export class Stickman {
   }
 
   private interrupt(): void {
+    this.boarding = this.pressing = null;
     this.attack = this.reaching = this.smashing = this.flipped = this.turning = this.showing = this.captor = this.leap = this.plunge = null;
     this.packUp();
     this.release();
@@ -984,7 +994,7 @@ export class Stickman {
 
   // on his feet and nobody's business but his own
   get solid(): boolean {
-    return this.upright && !this.dead && !this.attack?.duel;
+    return this.upright && !this.dead && !this.attack?.duel && !this.riding;
   }
 
   // with his weight on his own feet, whatever he is up to, or whirling, or he would end up perched on somebody
@@ -1457,6 +1467,10 @@ export class Stickman {
   }
 
   update(told: Input, dt: number, around: Surroundings): void {
+    if (this.riding) {
+      this.held = { ...told };
+      return;
+    }
     this.stunned = Math.max(0, this.stunned - dt);
     this.ease(dt);
     // nothing breaks off a dive halfway through the wall
@@ -1547,13 +1561,14 @@ export class Stickman {
     this.sinceDown = input.down ? 0 : this.sinceDown + dt;
     this.handling = interactPressed ? HANDLING_SECONDS : Math.max(0, this.handling - dt);
     this.advancePocket(dt, around);
+    this.advanceBoarding(dt, around);
     this.advanceSmash(dt, around);
     if (this.handling > 0 && !this.lob && !this.pocketing) this.interact(interactPressed, around);
     this.advanceReach(dt, around);
     this.mend(dt, around);
     this.advanceFlip(dt, around);
     this.advanceShow(dt, around);
-    this.advanceTurn(this.reaching || this.patient || this.smashing ? this.towardsItem() : (this.queued.length > 0 && this.queuedSide) || steer, dt);
+    this.advanceTurn(this.reaching || this.patient || this.smashing || this.boarding ? this.errand(0) : (this.queued.length > 0 && this.queuedSide) || steer, dt);
     this.advanceAttack(dt, around);
     if (this.action === 'walk') this.advanceStride(dt, around);
     if (this.action === 'crawl') this.advanceCrawl(dt, around);
@@ -2987,7 +3002,7 @@ export class Stickman {
 
   // one button: with down it handles things on the floor, without it opens doors and gets on ladders
   private interact(pressed: boolean, around: Surroundings): void {
-    if (this.reaching || this.flipped || this.patient || this.smashing) return;
+    if (this.reaching || this.flipped || this.patient || this.smashing || this.boarding) return;
     if (pressed && this.slidesAway(around)) {
       this.handling = 0;
       return;
@@ -2999,7 +3014,7 @@ export class Stickman {
   private useStanding(around: Surroundings): boolean {
     if (this.action === 'air') return this.snatching > 0 || this.vault(around);
     if (!this.grounded) return false;
-    if (this.grab(around) || this.takeHold(around) || this.kneelBy(around) || this.smashIn(around) || this.reachIn(around) || this.reachForPills(around) || this.takeDown(around)) return true;
+    if (this.grab(around) || this.useElevator(around) || this.takeHold(around) || this.kneelBy(around) || this.smashIn(around) || this.reachIn(around) || this.reachForPills(around) || this.takeDown(around)) return true;
     const { x } = this.ragdoll.centre(), { y } = this.feet();
     const door = around.doors.find(d => !d.fallen && Math.abs(d.x - x) < DOOR_REACH && Math.abs(d.y - y) < 1 && Math.sign(d.x - x) === this.ragdoll.facing);
     if (this.stretchFor(around, door ? Math.abs(door.x - x) : LADDER.stretch)) return true;
@@ -3012,6 +3027,69 @@ export class Stickman {
     if (!door.toggle(around.figures(), this.ragdoll.facing)) return false;
     around.emit({ kind: 'door', open: door.open, kicked: false, x: door.x, y: door.y + 1, strength: 0 });
     return true;
+  }
+
+  // in, if the doors are open, or else the button
+  private useElevator({ elevators, emit }: Surroundings): boolean {
+    if (this.guard || this.attack || this.armless) return false;
+    const { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor();
+    for (const elevator of elevators) {
+      const { lift } = elevator, floor = [lift.low, lift.high].find(y => Math.abs(y - height) < 0.3), button = { x: lift.x + LIFT.button.x, y: height + LIFT.button.y };
+      if (floor === undefined) continue;
+      if (elevator.opensOn(floor) && Math.abs(lift.x - x) < LIFT.within) {
+        this.boarding = { elevator, waited: 0 };
+        this.running = false;
+        return true;
+      }
+      if (Math.abs(button.x - x) > LIFT.reach) continue;
+      elevator.press(floor, does => emit({ kind: 'elevator', does, ...button, strength: 0 }));
+      this.pressing = { at: button, time: 0 };
+      this.startBlend(0.1);
+      return true;
+    }
+    return false;
+  }
+
+  // to the middle of the car, and once he stands still it takes over
+  private advanceBoarding(dt: number, { emit }: Surroundings): void {
+    if (this.pressing && (this.pressing.time += dt) > PRESSES_FOR) {
+      this.pressing = null;
+      this.startBlend(0.2);
+    }
+    if (!this.boarding) return;
+    const { elevator } = this.boarding, { ragdoll } = this;
+    this.boarding.waited += dt;
+    if (this.attack || this.lob || !this.afoot || this.boarding.waited > BOARDING.gives || elevator.state !== 'open') {
+      this.boarding = null;
+      return;
+    }
+    elevator.hold();
+    if (this.errand(0) !== 0 || this.turning || Math.abs(ragdoll.velocity().x) > BOARDING.still || this.action !== 'idle' || this.actionTime < BOARDING.settles) return;
+    this.interrupt();
+    this.enter('idle', 0.1);
+    this.getIn(elevator);
+    elevator.board();
+    emit({ kind: 'elevator', does: 'music', x: elevator.lift.x, y: elevator.y + LIFT.height, strength: 0 });
+  }
+
+  getIn(elevator: Elevator): void {
+    this.riding = elevator;
+    this.ragdoll.ride(elevator.y);
+    this.holding?.body.setActive(false);
+  }
+
+  // as far as the car has gone
+  ride(up: number): void {
+    this.ragdoll.carry(up);
+    const item = this.holding?.body;
+    if (item) place(item, new Vec2(item.getPosition().x, item.getPosition().y + up), item.getAngle());
+  }
+
+  alight(): void {
+    this.riding?.leave();
+    this.riding = null;
+    this.ragdoll.ride(null);
+    this.holding?.body.setActive(true);
   }
 
   private takeDown(around: Surroundings): boolean {
@@ -3226,6 +3304,7 @@ export class Stickman {
       const { how, time } = this.smashing, drawing = playDrawings(SMASHES[how], time / SMASHING.lands[how])!;
       return how === 'boot' ? drawing : { ...withNearArm(pose, [drawing.nearUpperArm, drawing.nearForearm]), torso: drawing.torso, head: drawing.head };
     }
+    if (this.pressing) return reachFor(pose, this.ragdoll, this.holding ? 'far' : 'near', 'arm', this.pressing.at);
     if (this.pocketing) return reachFor(pose, this.ragdoll, this.holding ? 'far' : 'near', 'arm', this.pocketing.at);
     if (this.swallowing) return reachFor(pose, this.ragdoll, this.swallowing, 'arm', this.mouth().at);
     if (!this.lob) return pose;
@@ -3309,6 +3388,10 @@ export class Stickman {
   }
 
   private errand(steer: number): number {
+    if (this.boarding) {
+      const off = this.boarding.elevator.lift.x - this.ragdoll.end('torso', 'end').x;
+      return Math.abs(off) > BOARDING.within ? Math.sign(off) : 0;
+    }
     return this.reaching || this.patient || this.smashing ? this.towardsItem() : steer;
   }
 
@@ -3783,7 +3866,7 @@ export class Stickman {
   // everybody alive on the same floor as him
   private others(around: Surroundings): Stickman[] {
     const { y } = this.ragdoll.centre();
-    return around.figures().filter(figure => figure !== this && !figure.dead && Math.abs(figure.ragdoll.centre().y - y) < OTHER_FLOOR);
+    return around.figures().filter(figure => figure !== this && !figure.dead && !figure.riding && Math.abs(figure.ragdoll.centre().y - y) < OTHER_FLOOR);
   }
 
   private closeBehind({ ragdoll }: Stickman): boolean {

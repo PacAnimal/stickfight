@@ -1,7 +1,8 @@
 import { armedShare, arsenal, isOut } from './arsenal.ts';
 import type { Ledge } from './climbs.ts';
 import { GRENADE } from './grenade.ts';
-import { DEEPER, SKIPPED, ZONES, type Zone } from './complex.ts';
+import { BUNKER, DEEPER, SKIPPED, ZONES, type Zone } from './complex.ts';
+import { type Ambush, LIFT, type Lift } from './elevator.ts';
 import { PIPE_KINDS, PIPES, isWired, type PipeKind, type Run } from './piping.ts';
 import { HEALTH_KIT } from './healthKit.ts';
 import { PAINKILLERS } from './painkillers.ts';
@@ -40,7 +41,7 @@ export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y:
 export interface Turn { x: number; y: number; go: 'up' | 'down' }
 // rock, or the wall at the end of it all. edge is the side of it that shows, if any
 export interface Solid { from: number; to: number; low: number; high: number; edge?: number }
-export interface Stretch { solids: Solid[]; walls: Wall[]; interiors: Interior[]; fittings: Fitting[]; grounds: Ground[]; platforms: Platform[]; ledges: Ledge[]; ladders: Ladder[]; stairs: Stairs[]; things: Thing[]; posts: Post[] }
+export interface Stretch { solids: Solid[]; walls: Wall[]; interiors: Interior[]; fittings: Fitting[]; grounds: Ground[]; platforms: Platform[]; ledges: Ledge[]; ladders: Ladder[]; stairs: Stairs[]; lifts: Lift[]; things: Thing[]; posts: Post[] }
 
 // a wall behind him, and nothing but trouble ahead
 export const LEVEL_START = -2.5;
@@ -101,8 +102,10 @@ const ON_ROOFS: ItemKind[] = LOCKED_UP, AT_WINDOWS: ItemKind[] = ['gun', 'rifle'
 const UNPREPARED = 0.2;
 // how far he has to go before it is as hard as it gets, metres
 const TOUGHEST_AT = 260;
-// how hard it has got by the gate, where it begins, how much of the way every building is at least, and how far under the gate nothing gets any harder, metres
-const HARDNESS = { street: 0.72, begins: 60, building: 36, deepest: 45 };
+// How hard it has got at the end of the street, at the bottom of the bunker, where he comes up again and by the gate. begins, building, bunker and deepest are how far that takes, metres
+const HARDNESS = { street: 0.34, bunkered: 0.56, base: 0.573, gate: 0.63, begins: 60, building: 50, camp: 36, bunker: 24, deepest: 45 };
+// what an enemy can take, at first and in the end. most of it comes late
+const HEALTH = { least: 36, more: 62, late: 1.5 };
 // and how far along that is when the first building stands there
 const OUTDOORS = 0.3;
 // how often a floor of the complex is a high one, and how high
@@ -113,7 +116,16 @@ const OVERHEAD: [number, number] = [2.15, 2.6];
 // what hangs in there: how high up the first one is, and the next from there, how wide they are, and the room above and beside them
 const GALLERY: { first: [number, number]; next: [number, number]; least: number; most: number; head: number; clear: number } = { first: OVERHEAD, next: [2.15, 2.5], least: 1.8, most: 3.8, head: 2.3, clear: 0.7 };
 // ordinary buildings before the gate, how often there is another right next to one, and how often there is a way across
-const BUILDINGS = { least: 8, most: 14 };
+const BUILDINGS = { least: 8, most: 14 }, AT_BASE = { least: 2, most: 4 };
+const BASE_THEMES: Theme[] = ['barracks', 'barracks', 'office', 'servers', 'kitchen', 'washroom', 'showers', 'bunker', 'works'];
+// floors of the bunker, the corridor at the end of it, and the wall he goes under
+const BUNKER_FLOORS = { least: 4, most: 6 };
+const CORRIDOR = { least: 6.5, beyond: 1.5, rock: 0.5 }, BASE_WALL = 1.2;
+// what a lift takes up of a wall to either side of its middle, how often there is one between two floors, and how often it works
+const AMBUSHES = { ahead: 0.5, behind: 0.45 };
+// a ledge in a hall that is too high to jump to, with an elevator of its own. aside is from the elevator to the nearest end of it
+const LOFT = { chance: 0.6, least: 3.3, over: LIFT.front + 0.3, wide: [4, 5.6], aside: 1.5, guarded: 0.5, kit: 0.5 } as const;
+const LIFT_ROOM = 1.25, LIFTS = 0.4, WORKING = 0.4;
 const NEIGHBOUR = 0.55, LINKED = 0.8;
 const FENCE = 4;
 // how far the rock goes on where nobody ever gets
@@ -129,14 +141,15 @@ const TOP_OF_STAIRS = 1.3, BESIDE_STAIRS = 8;
 
 // holes are ladders down from its lowest floor, doors lead to the house next to it
 // barred is the way in when the front door is not one
-interface Lot { from: number; to: number; storeys: number; holes: number[]; doors: { x: number; storey: number }[]; barred?: 'sewer' | 'window' }
+// lift is where one comes up, right by the wall on the left
+interface Lot { from: number; to: number; storeys: number; lift?: number; holes: number[]; doors: { x: number; storey: number }[]; barred?: 'sewer' | 'window' }
 // how often they have barricaded themselves in, at first and later on
 const BARRICADED: [number, number] = [0.3, 0.45];
 const SEWER: { under: [number, number]; basement: [number, number]; along: [number, number] } = { under: [14, 22], basement: [4.2, 4.9], along: [20, 32] };
 // what he takes off from across the street, and how far he has to fly
 const PERCH: { wide: [number, number]; gap: [number, number] } = { wide: [3.6, 4.6], gap: [2, 2.4] };
 // The complex, as far as it has been dug. y is the lowest floor there is, with ways down through it to one that is not there yet. left is how many more floors like that
-interface Site { from: number; to: number; y: number; ways: Way[]; zones: Zone[]; zone: Zone; slab: number; left: number; depth: number; stairs: boolean; mains?: Main[]; below: { from: number; to: number; height: number } }
+interface Site { from: number; to: number; y: number; ways: Way[]; zones: Zone[]; zone: Zone; slab: number; left: number; depth: number; stairs: boolean; mains?: Main[]; rock: number; deepest?: number; lift?: Omit<Lift, 'low'>; below: { from: number; to: number; height: number } }
 
 type Part = 'yard' | 'step' | 'cliff' | 'drop' | 'pit' | 'terraces' | 'balcony' | 'scaffold' | 'building' | 'stairsUp' | 'stairsDown' | 'ladderUp' | 'ladderDown' | 'cellar' | 'sewer';
 // after is how far along the way it turns up for the first time, from 0 to 1
@@ -145,6 +158,9 @@ const PARTS: { part: Part; weight: number; rises?: number; after?: number }[] = 
   { part: 'pit', weight: 2, after: 0.05 }, { part: 'balcony', weight: 2, after: 0.06 }, { part: 'scaffold', weight: 2, after: 0.15 }, { part: 'building', weight: 8, after: OUTDOORS }, { part: 'cellar', weight: 3, after: 0.38 }, { part: 'sewer', weight: 3, after: OUTDOORS },
   { part: 'stairsUp', weight: 4, rises: 1, after: 0.04 }, { part: 'stairsDown', weight: 4, rises: -1, after: 0.04 }, { part: 'ladderUp', weight: 2, rises: 1, after: 0.08 }, { part: 'ladderDown', weight: 2, rises: -1, after: 0.08 },
 ];
+
+// where it starts: at the beginning, at the bunker, or at the military base behind it
+export type Stage = 'street' | 'bunker' | 'base';
 
 // Makes up the way to the right as he goes. The same seed is the same level.
 export class Level {
@@ -161,11 +177,15 @@ export class Level {
   readonly turns: Turn[] = [];
   // all of them in the complex
   readonly ways: Way[] = [];
+  readonly lifts: Lift[] = [];
+  // y is the ground above it, bottom its lowest floor
+  bunker: { from: number; to: number; y: number; bottom: number } | null = null;
+  base: number | null = null;
   // floors over a cellar, which he walks across
   private readonly lids: Platform[] = [];
   private dice: number;
   private unprepared = false;
-  private readonly other: Record<'windows' | 'medicine' | 'marksmen' | 'arms', number>;
+  private readonly other: Record<'windows' | 'medicine' | 'marksmen' | 'arms' | 'lifts', number>;
   private x = LEVEL_START;
   private y = 0;
   private last: Part = 'yard';
@@ -176,18 +196,24 @@ export class Level {
   private open: Ground = { from: LEVEL_START, to: LEVEL_START, y: 0 };
   private cargo: { from: number; to: number; y: number; top: number }[] = [];
   private stretch = blank();
-  private readonly wanted: number;
+  private wanted: number;
+  private readonly streets: number;
+  private stage: Stage;
   private built = 0;
   private since = 0;
   // how far along a house in a row of them is
   private at: number | null = null;
   private site: Site | null = null;
 
-  // so many buildings before the gate, or as many as the seed says
-  constructor(seed: number, buildings = BUILDINGS.least + (seed * 7919 + 3) % (BUILDINGS.most - BUILDINGS.least + 1)) {
-    this.wanted = buildings;
+  // so many buildings before the bunker, or before the gate when it starts at the base, or as many as the seed says
+  constructor(seed: number, buildings?: number, stage: Stage = 'street') {
+    const { least, most } = stage === 'base' ? AT_BASE : BUILDINGS;
+    this.stage = stage;
+    this.wanted = stage === 'bunker' ? 0 : buildings ?? least + (seed * 7919 + 3) % (most - least + 1);
+    this.streets = stage === 'street' ? this.wanted : 0;
+    if (stage === 'base') this.base = LEVEL_START;
     this.dice = (seed * 16807 + 1234577) % 2147483646 + 1;
-    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1, arms: (seed * 16807 + 7418529) % 2147483646 + 1 };
+    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1, arms: (seed * 16807 + 7418529) % 2147483646 + 1, lifts: (seed * 30011 + 3692581) % 2147483646 + 1 };
     this.floor(14.5);
     this.crate(5.4);
     this.crate(7.4, CARGO.low);
@@ -207,6 +233,7 @@ export class Level {
     }
     const { stretch } = this;
     if (stretch.grounds.length === 0) return null;
+    this.solids.push(...stretch.solids);
     // whatever stands on the open floor waits for it
     const waits = ({ x }: { x: number }): boolean => x > this.open.from, ready = (at: { x: number }): boolean => !waits(at);
     this.stretch = { ...blank(), things: stretch.things.filter(waits), posts: stretch.posts.filter(waits) };
@@ -215,7 +242,7 @@ export class Level {
 
   // where the way on is down instead of to the right
   get complex(): { from: number; to: number; y: number } | null {
-    return this.site && { from: this.site.from, to: this.site.to, y: this.open.y };
+    return this.site && !this.site.deepest ? { from: this.site.from, to: this.site.to, y: this.open.y } : null;
   }
 
   // how high the way on is there
@@ -248,13 +275,29 @@ export class Level {
 
   // from 0 at the start of the game to 1 where it is as hard as it gets
   hardness({ x, y }: Point): number {
-    const { complex } = this, share = (part: number): number => Math.min(1, Math.max(0, part));
-    return complex && x > complex.from ? HARDNESS.street + (1 - HARDNESS.street) * share((complex.y - y) / HARDNESS.deepest) : HARDNESS.street * (this.wanted === 0 ? 1 : share((x - HARDNESS.begins) / (this.wanted * HARDNESS.building - HARDNESS.begins)));
+    const { complex, base } = this, between = (from: number, to: number, part: number): number => from + (to - from) * Math.min(1, Math.max(0, part));
+    if (complex && x > complex.from) return between(HARDNESS.gate, 1, (complex.y - y) / HARDNESS.deepest);
+    if (this.inBunker({ x, y })) return between(HARDNESS.street, HARDNESS.bunkered, (this.bunker!.y - y) / HARDNESS.bunker);
+    if (base !== null && x >= base) return this.stage === 'base' && this.wanted === 0 ? HARDNESS.gate : between(HARDNESS.base, HARDNESS.gate, (x - base) / (this.wanted * HARDNESS.camp));
+    return this.streets === 0 ? HARDNESS.street : between(0, HARDNESS.street, (x - HARDNESS.begins) / (this.streets * HARDNESS.building - HARDNESS.begins));
+  }
+
+  // where the way on is down and not to the right, for somebody whose floor that is
+  downhill(x: number, floor: number): Span | null {
+    const { complex, bunker, base } = this;
+    if (complex && x > complex.from) return { from: complex.from, to: Infinity };
+    if (!bunker || x < bunker.from) return null;
+    const to = floor < bunker.y - 1 ? bunker.to : base!;
+    return x < to ? { from: bunker.from, to } : null;
+  }
+
+  inBunker({ x, y }: Point): boolean {
+    return this.bunker !== null && x > this.bunker.from && x < this.bunker.to && y < this.bunker.y - 1;
   }
 
   // from 0 to 1, for what is made next
   private get toughness(): number {
-    return this.site || this.wanted === 0 ? 1 : Math.min(1, Math.max(0, this.at ?? this.x) / TOUGHEST_AT);
+    return this.site || this.stage !== 'street' || this.wanted === 0 ? 1 : Math.min(1, Math.max(0, this.at ?? this.x) / TOUGHEST_AT);
   }
 
   // the same, only from the first building on
@@ -274,11 +317,16 @@ export class Level {
 
   private theme(): Theme {
     const { indoors: toughness } = this;
+    if (this.stage === 'base') return this.oneOf(BASE_THEMES);
     return this.weighted((Object.keys(ROOMS) as Theme[]).filter(theme => toughness >= ROOMS[theme].after && toughness < (ROOMS[theme].until ?? Infinity)).map(theme => ({ theme, weight: ROOMS[theme].weight }))).theme;
   }
 
   private add(): void {
-    if (this.built >= this.wanted) return this.gate();
+    if (this.built >= this.wanted) return this.stage === 'base' ? this.gate() : this.descend();
+    if (this.stage === 'base') {
+      this.last = this.last === 'building' ? 'yard' : 'building';
+      return this.last === 'building' ? this.building() : this.camp();
+    }
     const fitting = PARTS.map(entry => entry.part === 'building' ? { ...entry, weight: entry.weight * (1 + 2 * this.since) } : entry).filter(({ part, rises = 0, after = 0 }) => part !== this.last && this.toughness >= after && !(rises > 0 && this.y > HIGHEST) && !(rises < 0 && this.y < DEEPEST));
     this.last = this.weighted(fitting).part;
     this.since = this.last === 'building' ? 0 : this.since + 1;
@@ -377,8 +425,19 @@ export class Level {
   }
 
   private post(x: number, y = this.y, weapon?: ItemKind): void {
+    this.stretch.posts.push({ ...this.soldier(x, y, weapon), ...this.clear(x, y) });
+  }
+
+  private soldier(x: number, y: number, weapon?: ItemKind): Post {
     const armed = weapon ?? this.apart('arms', () => this.roll() < armedShare(this.hardness({ x, y })) && !this.unprepared ? this.choose(CARRIED, { x, y }) : undefined);
-    this.stretch.posts.push({ ...this.clear(x, y), health: Math.round(38 + 27 * this.toughness + Math.min(35, 2 * (this.site?.depth ?? 0)) + this.between(0, 15)), runs: this.roll() < RUNNERS.least + RUNNERS.more * this.hardness({ x, y }), ...(armed && { armed }) });
+    return { x, y, health: Math.round(HEALTH.least + HEALTH.more * this.hardness({ x, y }) ** HEALTH.late + this.between(0, 15)), runs: this.roll() < RUNNERS.least + RUNNERS.more * this.hardness({ x, y }), ...(armed && { armed }) };
+  }
+
+  // two of them, or three later on
+  private ambush(when: Ambush['when'], x: number, y: number): Pick<Lift, 'ambush'> {
+    if (this.roll() > AMBUSHES[when]) return {};
+    const several = 2 + Number(this.roll() < this.hardness({ x, y }) - 0.4);
+    return { ambush: { when, crew: Array.from({ length: several }, () => this.soldier(x, y)) } };
   }
 
   // one, or two of them later on
@@ -638,18 +697,19 @@ export class Level {
   }
 
   // Rooms with doors between them, a ladder to every floor above, and windows up there for whoever is in a hurry.
-  private raise({ from, to, storeys, holes, doors: links, barred }: Lot, ground: number, first: boolean, last: boolean, themes?: readonly Theme[]): void {
+  private raise({ from, to, storeys, holes, doors: links, barred, lift }: Lot, ground: number, first: boolean, last: boolean, themes?: readonly Theme[]): void {
+    const fixed = lift === undefined ? [] : [liftSpan(lift)];
     let below = holes, open = false;
     this.at = to;
     for (let storey = 0; storey < storeys; storey++) {
       const y = ground + storey * STOREY, top = storey === storeys - 1, pick = (): Theme => themes ? this.oneOf(themes) : this.theme(), theme = pick();
       const inner = to - from > 14 ? [this.between(0.28, 0.4), this.between(0.62, 0.74)] : to - from > 9.5 ? [this.between(0.4, 0.6)] : [];
       // nobody opens a door onto a ladder
-      const doors = inner.map(share => this.beside(from + share * (to - from), from + 2, to - 2, below.map(spot), ROUND_LADDER)).filter(x => x !== null), bounds = [from, ...doors, to];
-      const wanted = !top || !(first || last) || this.roll() < 0.5, ladder = wanted ? this.beside(this.between(from + INDOORS, to - INDOORS), from + INDOORS, to - INDOORS, [...below.flatMap(x => [x - ROUND_LADDER, x, x + ROUND_LADDER]), ...doors].map(spot), INDOORS) : null;
+      const doors = inner.map(share => this.beside(from + share * (to - from), from + 2, to - 2, [...below.map(spot), ...fixed], ROUND_LADDER)).filter(x => x !== null), bounds = [from, ...doors, to];
+      const wanted = !top || !(first || last) || this.roll() < 0.5, ladder = wanted ? this.beside(this.between(from + INDOORS, to - INDOORS), from + INDOORS, to - INDOORS, [...[...below.flatMap(x => [x - ROUND_LADDER, x, x + ROUND_LADDER]), ...doors].map(spot), ...fixed], INDOORS) : null;
       const manned: number[] = [];
       for (const x of doors) this.door(x, y);
-      for (const x of [from, to]) {
+      for (const x of lift === undefined ? [from, to] : [to]) {
         // a barricade only with another way in, and on from there
         if (storey === 0 || links.some(link => link.x === x && link.storey === storey)) this.door(x, y, undefined, barred && storey === 0 && x === from && (barred === 'sewer' || ladder !== null));
         else if (barred === 'window' && storey === 1 && x === from) this.window(x, y);
@@ -660,7 +720,7 @@ export class Level {
       }
       for (const [i, right] of bounds.slice(1).entries()) {
         const here = this.roll() < 0.35 ? pick() : theme;
-        this.furnish(bounds[i]!, right, y, [...below, ...(ladder === null ? [] : [ladder])].map(spot), here, this.roll() < ROOMS[here].dark * Math.min(1, this.ramp(-0.2, 2.6)), storey > 0);
+        this.furnish(bounds[i]!, right, y, [...[...below, ...(ladder === null ? [] : [ladder])].map(spot), ...fixed], here, this.roll() < ROOMS[here].dark * Math.min(1, this.ramp(-0.2, 2.6)), storey > 0);
       }
       // on top of whatever stands there by now
       this.apart('windows', () => { for (const x of manned) {
@@ -692,6 +752,56 @@ export class Level {
     return this.roll() < this.ramp(...LOOKOUTS);
   }
 
+  // sandbags and a tower between the buildings of the base
+  private camp(): void {
+    const { from, to } = this.floor(this.between(13, 18)), { y } = this, tower = from + this.between(4, 6);
+    this.slab(tower, tower + 3, y + 2.7);
+    this.ladder(tower + 0.8, y, y + 2.7);
+    this.post(tower + 2, y + 2.7, this.choose(['rifle', 'shotgun'], { x: tower + 2, y }));
+    this.stretch.fittings.push({ kind: 'sandbags', x: tower + 5, y });
+    this.guards(tower + 1, to - 1);
+  }
+
+  // Down through a bunker nobody has tidied up in years, along a corridor, and up in a lift on the other side of the wall round the base.
+  private descend(): void {
+    this.floor(5);
+    this.guards(this.x - 3, this.x - 1);
+    this.stretch.fittings.push({ kind: 'warning', x: this.x - 1.6, y: this.y });
+    const { x: left, y } = this, right = left + this.between(34, 44), house = { from: left + this.between(3, 6), to: 0 };
+    house.to = house.from + this.between(13, 17);
+    this.grounds.push(this.open);
+    this.stretch.grounds.push(this.open);
+    const ways = [way('ladder', this.between(house.from + 2.5, house.to - 2.5))], start = right + BASE_WALL, lift = start + 2, rock = lift + CORRIDOR.beyond + CORRIDOR.rock;
+    this.bunker = { from: left, to: rock, y, bottom: y };
+    const site: Site = this.site = { from: left, to: right, y, ways, zones: Array.from({ length: BUNKER_FLOORS.most + 1 }, () => BUNKER), slab: BUNKER.slab, depth: 0, rock, deepest: Math.round(this.between(BUNKER_FLOORS.least - 0.49, BUNKER_FLOORS.most + 0.49)), ...this.nextFloor(ways, left, right, BUNKER) };
+    this.raise({ ...house, storeys: 1, holes: [ways[0]!.x], doors: [] }, y, true, true, ['bunker']);
+    this.guards(house.to + 2, right - 2);
+    this.lay(site, left, right);
+    this.stretch.solids.push({ from: right, to: start, low: y, high: y + START_WALL, edge: right });
+    while (site.depth < site.deepest!) this.dig(site);
+    this.bunker.bottom = site.y;
+    this.elevator({ x: lift, low: site.y, high: y, works: true, main: true, ...this.apart('lifts', () => this.ambush('ahead', lift, site.y)) });
+    this.turns.push({ x: lift, y: site.y, go: 'up' });
+    this.lids.push({ from: left, to: rock, y, thickness: SLAB });
+    this.site = null;
+    this.stage = 'base';
+    this.base = start;
+    this.built = 0;
+    this.wanted = Math.round(this.between(AT_BASE.least, AT_BASE.most));
+    this.last = 'building';
+    this.x = rock;
+    this.open = { from: rock, to: rock, y };
+    const end = start + this.between(12, 16);
+    this.floor(end - rock, { covered: true });
+    this.raise({ from: start, to: end, storeys: 1, holes: [], doors: [], lift }, y, false, true, ['barracks', 'bunker', 'office']);
+    this.floor(3);
+  }
+
+  private elevator(lift: Lift): void {
+    this.lifts.push(lift);
+    this.stretch.lifts.push(lift);
+  }
+
   // The front gate, a yard full of soldiers and their barracks. The way to the right ends here, at a wall nobody gets over.
   private gate(): void {
     this.floor(7);
@@ -711,7 +821,7 @@ export class Level {
     const right = left + this.between(42, 56), house = { from: left + this.between(3, 8), to: 0 };
     house.to = house.from + this.between(14, 19);
     const hatch = this.between(house.to + 4, right - 4), hole = this.between(house.from + 2.5, house.to - 2.5), ways = (this.roll() < 0.6 ? [hole, hatch] : [this.oneOf([hole, hatch])]).map(x => way('ladder', x));
-    this.site = { from: left, to: right, y, ways, zones: ZONES.filter((_, i) => i === 0 || this.roll() > SKIPPED), slab: ZONES[0]!.slab, depth: 0, ...this.nextFloor(ways, left, right, ZONES[0]!) };
+    this.site = { from: left, to: right, y, ways, zones: ZONES.filter((_, i) => i === 0 || this.roll() > SKIPPED), slab: ZONES[0]!.slab, depth: 0, rock: right + BEHIND, ...this.nextFloor(ways, left, right, ZONES[0]!) };
     this.open = { from: left, to: right, y };
     this.x = right;
     this.raise({ ...house, storeys: this.oneOf([1, 2, 2]), holes: ways.map(({ x }) => x).filter(x => x < house.to), doors: [] }, y, true, true, ['barracks', 'barracks', 'bunker']);
@@ -738,6 +848,26 @@ export class Level {
     }
   }
 
+  // somewhere with nothing going up or down through it
+  private planLoft(from: number, to: number, height: number, spans: Span[]): Loft | null {
+    const most = height - LOFT.over, wide = this.between(...LOFT.wide), half = wide / 2;
+    if (most < LOFT.least || this.roll() > LOFT.chance || to - from < wide + 2 * BY_WALL) return null;
+    const least = from + half + BY_WALL, furthest = to - half - BY_WALL, middle = this.beside(this.between(least, furthest), least, furthest, spans, half + GALLERY.clear);
+    if (middle === null) return null;
+    return { from: middle - half, to: middle + half, up: this.between(LOFT.least, most), x: middle + this.oneOf([-1, 1]) * (half - LOFT.aside) };
+  }
+
+  // with something up there that is worth the ride
+  private buildLoft({ from, to, up, x }: Loft, y: number): void {
+    const high = y + up, far = x > (from + to) / 2 ? from + 0.8 : to - 0.8;
+    this.slab(from, to, high);
+    this.clearUnder(from, to, y, high - SLAB);
+    this.elevator({ x, low: y, high, works: true, loft: true });
+    if (this.roll() < LOFT.kit) this.stretch.fittings.push({ kind: 'healthKit', x: far, y: high });
+    else this.weapon(LOOSE, far, high);
+    if (this.roll() < LOFT.guarded) this.post(far, high);
+  }
+
   // no crate that somebody could climb, but not stand on. whatever was on it goes to the floor
   private clearUnder(from: number, to: number, y: number, high: number): void {
     const tight = this.cargo.filter(crate => crate.y === y && crate.to > from && crate.from < to && high - crate.top < STANDING_ROOM);
@@ -758,7 +888,7 @@ export class Level {
   }
 
   // the floor he walks on, with what is under it hanging below, and the ways down through it
-  private lay({ from: left, to: right, y, ways, below, slab: thickness }: Site, from: number, to: number): void {
+  private lay({ from: left, rock, y, ways, below, slab: thickness }: Site, from: number, to: number): void {
     const slab = { from: Math.min(from, below.from - 0.05), to: Math.max(to, below.to + 0.05) }, low = y - thickness - below.height;
     const gaps = ways.filter(({ kind }) => kind !== 'ladder').map(({ above }) => above).sort((a, b) => a.from - b.from);
     const lay = (part: Platform): void => {
@@ -768,7 +898,7 @@ export class Level {
     for (const [i, end] of [...gaps, { from: slab.to }].entries()) lay({ from: gaps[i - 1]?.to ?? slab.from, to: end.from, y, thickness });
     for (const gap of gaps) this.room({ ...gap, y: y - thickness, top: y, dark: false, style: Math.floor(gap.from * 7) % 997, theme: 'shaft' });
     // no higher than the floor, or he would trip over it
-    this.stretch.solids.push({ from: left - 1, to: slab.from, low: y - thickness, high: y }, { from: slab.to, to: right + BEHIND, low: y - thickness, high: y });
+    this.stretch.solids.push({ from: left - 1, to: slab.from, low: y - thickness, high: y }, { from: slab.to, to: rock, low: y - thickness, high: y });
     for (const one of ways) {
       const { kind, x, above } = one;
       if (kind === 'ladder' || kind === 'shaft') this.ladder(x, low, y);
@@ -802,36 +932,65 @@ export class Level {
   private dig(site: Site): void {
     const { from: left, to: right, ways: landings, below: { from, to, height }, zone } = site, top = site.y - site.slab, y = top - height;
     site.depth++;
-    for (const [a, b, edge] of [[left - 1, from, from], [to, right + BEHIND, to]] as const) this.stretch.solids.push({ from: a, to: b, low: y, high: top, edge });
-    const last = --site.left <= 0, zones = last ? site.zones.slice(1) : site.zones, next = !last ? zone : zones[0] ?? this.oneOf(DEEPER), deep = this.roll() < BY_SHAFT, slab = deep ? this.between(...SHAFT.deep) : next.slab, tall = site.stairs ? this.between(...next.height) : this.tall(next);
-    const entries = landings.map(({ below }) => below), stairs = !deep && site.stairs ? this.stairwell(site, entries, slab + tall) : null, ways = stairs ? [stairs.way] : [];
-    for (let i = stairs ? 0 : this.roll() < 0.6 ? 2 : 1; i > 0; i--) {
+    // at the bottom of the bunker the only way on is along the corridor
+    const ends = site.depth === site.deepest, nearly = site.depth + 1 === site.deepest, end = ends ? site.rock - CORRIDOR.rock : to;
+    for (const [a, b, edge] of [[left - 1, from, from], [end, site.rock, end]] as const) this.stretch.solids.push({ from: a, to: b, low: y, high: top, edge });
+    const last = --site.left <= 0, zones = last ? site.zones.slice(1) : site.zones, next = !last ? zone : zones[0] ?? this.oneOf(DEEPER), deep = this.roll() < BY_SHAFT && !site.deepest, slab = deep ? this.between(...SHAFT.deep) : next.slab, tall = nearly ? CEILING : site.stairs ? this.between(...next.height) : this.tall(next);
+    const { lift } = site, entries = [...landings.map(({ below }) => below), ...(lift ? [liftSpan(lift.x)] : [])], stairs = !deep && !ends && !nearly && site.stairs ? this.stairwell(site, entries, slab + tall) : null, ways = stairs ? [stairs.way] : [];
+    if (lift) this.elevator({ ...lift, low: y });
+    for (let i = stairs || ends ? 0 : this.roll() < 0.6 ? 2 : 1; i > 0; i--) {
       // rather at the other end than next to where he came down
       const others = [...landings.map(({ foot }) => foot), ...ways.map(({ x }) => x)], kind = deep ? 'shaft' : slab + tall < HOLE.deepest && this.roll() < BY_HOLE ? 'hole' : 'ladder', half = kind === 'hole' ? HOLE.half : 0;
       const x = [0, 1, 2].map(() => this.between(from + 1.5, to - 1.5)).sort((a, b) => nearest(b, others) - nearest(a, others))[0]!, there = this.beside(x, from + 1.5 + half, to - 1.5 - half, [...entries.map(({ from: a, to: b }) => ({ from: a - 1, to: b + 1 })), ...ways.map(({ above }) => ({ from: above.from - 3, to: above.to + 3 }))], INDOORS + half);
       if (there !== null) ways.push(way(kind, there));
     }
+    const planned = ends ? null : this.nextFloor(ways, left, right, next), under = planned && { ...planned.below, ...(stairs && { from: stairs.from, to: stairs.to }), height: tall };
     const spans = [...entries, ...ways.map(({ above }) => above)], inner: number[] = [];
+    // one more way between these two floors, if it works. never to the last one, which has its own
+    site.lift = undefined;
+    if (under && !nearly) this.apart('lifts', () => {
+      const least = Math.max(from, under.from) + LIFT_ROOM + BY_WALL, most = Math.min(to, under.to) - LIFT_ROOM - BY_WALL;
+      const x = this.roll() < LIFTS && most > least ? this.beside(this.between(least, most), least, most, [...spans, ...ways.map(({ below }) => below)], LIFT_ROOM + 0.5) : null;
+      if (x === null) return;
+      const works = this.roll() < WORKING;
+      site.lift = { x, high: y, works, ...this.ambush(works ? 'ahead' : 'behind', x, y) };
+      spans.push(liftSpan(x));
+    });
+    const loft = this.apart('lifts', () => this.planLoft(from, to, height, [...spans, ...ways.map(({ below }) => below)]));
+    if (loft) spans.push(liftSpan(loft.x));
+    const divided = loft ? [...spans, loft] : spans;
     for (let x = from + this.between(...zone.rooms); x < to - 5; x += this.between(...zone.rooms)) {
-      const door = this.beside(x, from + 3, to - 3, spans, INDOORS);
+      const door = this.beside(x, from + 3, to - 3, divided, INDOORS);
       if (door !== null && door - (inner.at(-1) ?? from) > 3) inner.push(door);
     }
     for (const x of inner) this.door(x, y, height);
     const bounds = [from, ...inner, to], theme = this.oneOf(zone.themes);
     // from wherever he comes down to the nearest way on
-    const routes = landings.flatMap(({ foot }) => ways.length === 0 ? [] : [[foot, ways.map(({ x }) => x).sort((a, b) => Math.abs(a - foot) - Math.abs(b - foot))[0]!].sort((a, b) => a - b)]);
+    const routes = landings.flatMap(({ foot }) => ends ? [[foot, to]] : ways.length === 0 ? [] : [[foot, ways.map(({ x }) => x).sort((a, b) => Math.abs(a - foot) - Math.abs(b - foot))[0]!].sort((a, b) => a - b)]);
     this.unprepared = this.apart('arms', () => this.roll()) < UNPREPARED && isOut('assault', this.hardness({ x: from, y }));
     for (const [i, end] of bounds.slice(1).entries()) this.furnish(bounds[i]!, end, y, spans, this.roll() < 0.4 ? this.oneOf(zone.themes) : theme, this.roll() < zone.dark, !routes.some(([a, b]) => a! < end && b! > bounds[i]!), height);
-    if (height > HALL[0]) for (const [i, end] of bounds.slice(1).entries()) this.galleries(bounds[i]!, end, y, height, spans.filter(span => span.to > bounds[i]! && span.from < end));
+    if (loft) this.apart('lifts', () => this.buildLoft(loft, y));
+    if (height > HALL[0]) for (const [i, end] of bounds.slice(1).entries()) this.galleries(bounds[i]!, end, y, height, divided.filter(span => span.to > bounds[i]! && span.from < end));
     for (const { foot } of this.unprepared ? landings : []) {
       const x = this.beside(foot + 0.7, from + 0.8, to - 0.8, spans, ELBOW_ROOM);
       if (x !== null) this.thing('assault', x, y);
     }
     this.unprepared = false;
     site.mains = this.plumb(from, to, y, height, spans, site.mains);
-    const { below, left: floors, stairs: planned } = this.nextFloor(ways, left, right, next);
-    Object.assign(site, { y, ways, zones, below: { ...below, ...(stairs && { from: stairs.from, to: stairs.to }), height: tall }, zone: next, slab, stairs: planned, left: last ? floors : site.left });
+    if (!planned) return this.corridor(site, from, to, y);
+    Object.assign(site, { y, ways, zones, below: under, zone: next, slab, stairs: planned.stairs, left: last ? planned.left : site.left });
     this.lay(site, from - 0.05, to + 0.05);
+  }
+
+  // from the last door in the bunker to the lift, with nothing but rock under it
+  private corridor(site: Site, from: number, to: number, y: number): void {
+    const end = site.rock - CORRIDOR.rock, floor = { from: from - 0.05, to: end + 0.05, y, thickness: site.slab };
+    this.door(to, y);
+    this.furnish(to, end, y, [liftSpan(end - CORRIDOR.beyond)], 'bunker', false, false);
+    this.platforms.push(floor);
+    this.stretch.platforms.push(floor);
+    this.stretch.solids.push({ from: site.from - 1, to: floor.from, low: y - site.slab, high: y }, { from: floor.to, to: site.rock, low: y - site.slab, high: y }, { from: site.from - 1, to: site.rock, low: y - BEHIND, high: y - site.slab });
+    site.y = y;
   }
 
   // Pipes and cables all along the ceiling. some turn up through it, and go on to one of those on the floor above.
@@ -964,6 +1123,8 @@ export class Level {
 
 const CABLES = PIPE_KINDS.filter(kind => isWired(kind) && PIPES[kind].radius < 0.08);
 const spot = (x: number): Span => ({ from: x, to: x });
+interface Loft extends Span { up: number; x: number }
+const liftSpan = (x: number): Span => ({ from: x - LIFT_ROOM, to: x + LIFT_ROOM });
 const stepsDown = (drop: number): number => Math.round(drop / STEP.rise);
 // straight down. y and low come once it is laid
 const way = (kind: 'ladder' | 'shaft' | 'hole', x: number): Way => {
@@ -971,4 +1132,4 @@ const way = (kind: 'ladder' | 'shaft' | 'hole', x: number): Way => {
   return { kind, x, foot: x, y: 0, low: 0, above: { from: x - half, to: x + half }, below: { from: x - half / 2, to: x + half / 2 } };
 };
 const nearest = (x: number, others: number[]): number => Math.min(...others.map(other => Math.abs(other - x)));
-const blank = (): Stretch => ({ solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], things: [], posts: [] });
+const blank = (): Stretch => ({ solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], lifts: [], things: [], posts: [] });

@@ -83,12 +83,13 @@ export class Signpost {
     // above whichever floor is higher, his own or the one ahead
     const onwards = post(x + AHEAD, Math.max(height, level && Math.abs(level.pathAt(x + AHEAD) - height) < ASTRAY ? level.pathAt(x + AHEAD) : -Infinity), 'right');
     if (!level) return onwards;
-    // to the nearest way down, once down is the way
-    if (level.complex && x > level.complex.from) {
-      const down = level.turns.filter(turn => turn.x > level.complex!.from && Math.abs(turn.y - height) < ASTRAY).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    // to the nearest way down, once down is the way, or to the elevator at the bottom
+    const site = level.downhill(x, height);
+    if (site) {
+      const down = level.turns.filter(turn => turn.x > site.from && turn.x < site.to && Math.abs(turn.y - height) < ASTRAY).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
       if (!down) return post(x + AHEAD, height, 'right');
       const way = down.x > x ? 1 : -1;
-      return Math.abs(down.x - x) < NEXT_TURN ? post(down.x + BESIDE_TURN, down.y, 'down') : post(x + way * AHEAD, height, way > 0 ? 'right' : 'left');
+      return Math.abs(down.x - x) < NEXT_TURN ? post(down.x + (down.go === 'up' ? -BESIDE_TURN : BESIDE_TURN), down.y, down.go) : post(x + way * AHEAD, height, way > 0 ? 'right' : 'left');
     }
     const off = height - level.pathAt(x);
     // down in a cellar the ladder is the way back, and from a roof everything on the right leads down again

@@ -579,7 +579,7 @@ export const enemyColour = (number: number): number => ENEMY_COLOURS[(number - 1
 
 // everybody but the player, those on the floor first
 export function enemies({ crew, fallen }: Simulation): { figure: Stickman; colour: number }[] {
-  return [...fallen, ...crew.map(({ figure }) => figure)].map(figure => ({ figure, colour: enemyColour(figure.number) }));
+  return [...fallen, ...crew.map(({ figure }) => figure)].filter(({ riding }) => !riding).map(figure => ({ figure, colour: enemyColour(figure.number) }));
 }
 
 export type Line = [from: Point, to: Point];

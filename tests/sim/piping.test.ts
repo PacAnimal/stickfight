@@ -9,7 +9,7 @@ import { alone, eventsOf, hangDummy, pickUp } from './helpers.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 
 const levels = Array.from({ length: 20 }, (_, i) => {
-  const level = new Level(i + 1, 0);
+  const level = new Level(i + 1, 0, 'base');
   for (let x = 20; !level.complex; x += 20) level.grow(x);
   const { y } = level.complex!;
   for (let down = 0; down < 40; down += 6) level.grow(0, y - down);
@@ -101,7 +101,7 @@ describe('a fuse box', () => {
   });
 
   it('leaves its own room in the dark, and the others as they were', () => {
-    const sim = new Simulation({ level: true, seed: 2, buildings: 0 }), level = sim.level!;
+    const sim = new Simulation({ level: true, seed: 2, buildings: 0, stage: 'base' }), level = sim.level!;
     const { shift } = sim.stickman.ragdoll as unknown as { shift(dx: number, dy: number): void };
     const go = (x: number, y: number): void => {
       const at = sim.stickman.ragdoll.centre();

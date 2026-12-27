@@ -63,12 +63,12 @@ export class Seen {
   }
 }
 
-type Kind = 'floor' | 'wall' | 'ladder' | 'door' | 'window';
+type Kind = 'floor' | 'wall' | 'ladder' | 'elevator' | 'door' | 'window';
 export interface MapLine { from: Point; to: Point; kind: Kind }
 interface Upright { x: number; y: number; high: number }
 
 // floors, walls, ladders and doors within the window, as far as they have been seen. no people and no furniture
-export function minimap({ grounds, platforms, interiors, solids, ladders, flights }: Level, doors: readonly Upright[], windows: readonly Upright[], seen: Seen, { left, right, low, high }: Rect): MapLine[] {
+export function minimap({ grounds, platforms, interiors, solids, ladders, lifts, flights }: Level, doors: readonly Upright[], windows: readonly Upright[], seen: Seen, { left, right, low, high }: Rect): MapLine[] {
   const lines: MapLine[] = [];
   const add = (kind: Kind, from: Point, to: Point): void => {
     if (Math.max(from.x, to.x) < left || Math.min(from.x, to.x) > right || Math.max(from.y, to.y) < low || Math.min(from.y, to.y) > high) return;
@@ -89,6 +89,7 @@ export function minimap({ grounds, platforms, interiors, solids, ladders, flight
     upright('wall', flight.up > 0 ? near : far, top - (flight.high - flight.low) / flight.steps, top);
   }
   for (const { x, from, to } of ladders) upright('ladder', x, from, to);
+  for (const { x, low: foot, high: top } of lifts) upright('elevator', x, foot, top);
   for (const { x, y, high: tall } of windows) upright('window', x, y, y + tall);
   for (const { x, y, high: tall } of doors) upright('door', x, y, y + tall);
   return lines;

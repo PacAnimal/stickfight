@@ -27,6 +27,7 @@ export const SOUNDS = [
   'sliceSteel1', 'sliceSteel2', 'sliceSteel3', 'sliceWood1', 'sliceWood2', 'sliceWood3', 'sliceStone1', 'sliceStone2', 'sliceStone3', 'sliceCloth', 'slicePaper', 'sliceGlass',
   'batFlesh1', 'batFlesh2', 'batBone', 'batSkull', 'batSteel', 'batWood', 'batStone', 'batSoft', 'batGlass',
   'tankFlesh1', 'tankFlesh2', 'tankBone', 'tankSkull', 'tankSteel', 'tankWood', 'tankStone', 'tankSoft', 'tankGlass',
+  'elevatorPress', 'elevatorDenied', 'elevatorDing', 'elevatorStart', 'elevatorRun1', 'elevatorRun2', 'elevatorRun3', 'elevatorCreak1', 'elevatorCreak2', 'elevatorCreak3', 'elevatorCreak4', 'elevatorStop', 'elevatorOpen', 'elevatorClose', 'elevatorMusic',
   'ladderSlide', 'medicineOpen', 'pillsRattle', 'pillsTake', 'sniperShot', 'sniperBolt', 'laserOn', 'lighter', 'gunSpin', 'snore', 'airGuitar', 'found',
 ] as const;
 export type SoundName = (typeof SOUNDS)[number];
@@ -209,6 +210,12 @@ function impactCue(material: Material, spot?: Spot): Cue {
   return material === 'wood' ? cue('crate', 0.6, 2, 4) : cue(['bulletImpact', 'ricochet'], 0.5, 3);
 }
 
+const ELEVATOR: Record<Extract<SimEvent, { kind: 'elevator' }>['does'], Cue> = {
+  press: cue('elevatorPress', 0.8, 0.5), denied: cue('elevatorDenied', 0.5, 0.1), ding: cue('elevatorDing', 0.6, 0.1), start: cue('elevatorStart', 0.7, 0.5), stop: cue('elevatorStop', 0.7, 0.5),
+  run: layered(cue(['elevatorRun1', 'elevatorRun2', 'elevatorRun3'], 0.5, 0.2), seldom(0.4, after(0.3, cue(['elevatorCreak1', 'elevatorCreak2', 'elevatorCreak3', 'elevatorCreak4'], 0.4, 1)))),
+  open: cue('elevatorOpen', 0.7, 0.4), close: cue('elevatorClose', 0.7, 0.4), music: cue('elevatorMusic', 0.35, 0.1),
+};
+
 export function cueFor(event: SimEvent): Cue | null {
   const { strength } = event;
   switch (event.kind) {
@@ -242,6 +249,7 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'revived': return cue(HALLELUJAHS, 1, 0.1);
     case 'explosion': return layered(cue('explosion', 1, 1), cue('doorBlast', 0.7, 1, -6));
     case 'pills': return { open: cue('medicineOpen', 0.8, 1), take: cue('pillsRattle', 0.8, 1.5), swallow: cue('pillsTake', 1, 1) }[event.does];
+    case 'elevator': return ELEVATOR[event.does];
     case 'grenade': return event.does === 'bounce' ? cue('grenadeDrop', force(strength, 4), 2) : event.does === 'pin' ? layered(cue('grenadePin', 1, 0.5), after(0.1, cue('fuse', 0.7, 0.2))) : event.does === 'take' ? cue('gunPickup', 0.7, 1.5, 3) : cue('batSwing', 0.4, 1.5, 4);
     case 'hoop': return event.does === 'basket' ? cue('netSwish', 0.8, 1) : cue('hoopClang', 0.5 * force(event.strength, 5), 1.5);
     case 'foam':

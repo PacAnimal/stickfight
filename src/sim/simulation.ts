@@ -11,9 +11,10 @@ import { Grenade } from './grenade.ts';
 import { CANISTER, Canister } from './canister.ts';
 import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, OTHER_FLOOR, GROUND_CATEGORY, insideSomething, LITTER_CATEGORY, overlaps, type Point, LIMB } from './ragdoll.ts';
 import { isClub, Door, isGun, Item, ITEMS, type ItemKind, type Runway } from './items.ts';
-import { CRATE, DOORWAY_HEIGHT, Level, LEVEL_START, SLAB, STANDING_ROOM, treads, WINDOW, type Interior, type Platform, type Post, type Stairs, type Stretch } from './level.ts';
+import { CRATE, DOORWAY_HEIGHT, Level, LEVEL_START, SLAB, STANDING_ROOM, treads, WINDOW, type Interior, type Platform, type Post, type Stage, type Stairs, type Stretch } from './level.ts';
 import { HEALTH_KIT, HealthKit } from './healthKit.ts';
 import { holeIn, isWired } from './piping.ts';
+import { AMBUSH, Elevator, type ElevatorSound } from './elevator.ts';
 import type { Ladder } from './ladders.ts';
 import { crosses, Decor, DECOR, type Fire, FIRE, LAMP, Lamp, piecesOff, POWERS, PRINTER, PUNCTURED, type Touches } from './scenery.ts';
 import { ROOMS } from './rooms.ts';
@@ -166,7 +167,7 @@ const KNOCKED_DOWN = 0.3;
 const UPSTAIRS = 1.4;
 const distanceTo = (one: Point, other: Point): number => Math.abs(one.x - other.x) + UPSTAIRS * Math.abs(one.y - other.y);
 const LOUD: SimEvent['kind'][] = ['shot', 'explosion'], QUIET: SimEvent['kind'][] = ['wreck', 'smash', 'shatter', 'slam', 'doorFall'];
-const noiseOf = (event: SimEvent): 'loud' | 'quiet' | null => LOUD.includes(event.kind) ? 'loud' : QUIET.includes(event.kind) || (event.kind === 'door' && event.kicked) ? 'quiet' : null;
+const noiseOf = (event: SimEvent): 'loud' | 'quiet' | null => LOUD.includes(event.kind) ? 'loud' : QUIET.includes(event.kind) || (event.kind === 'door' && event.kicked) || (event.kind === 'elevator' && event.does === 'ding') ? 'quiet' : null;
 // so that it does not depend on what else luck decides about him
 const BOMBERS = 5000;
 const THROWN_REACH = 0.28, LOBBED_REACH = 0.42;
@@ -176,8 +177,8 @@ const THROWN_SPEED = 3;
 
 // the seed picks which moves come out
 // an enemy sends in another when he dies. the hideout has a doorway at either end, and everybody who falls there stays
-// level is the endless way to the right and then down, after that many buildings
-export interface SimulationOptions { level?: boolean; buildings?: number; seed?: number; props?: boolean; hideout?: boolean; enemy?: { x: number; fights?: boolean } }
+// level is the endless way to the right and then down, from that stage of it on, after that many buildings
+export interface SimulationOptions { level?: boolean; buildings?: number; stage?: Stage; seed?: number; props?: boolean; hideout?: boolean; enemy?: { x: number; fights?: boolean } }
 interface Hit { to: Vec2; body: Body | null; direction: Vec2; through: { door: Door; at: Vec2 }[] }
 export interface Entrance { x: number; y?: number; alert?: boolean; fights?: boolean; runs?: boolean; health?: number; armed?: ItemKind; caution?: number; hard?: number }
 export interface Rect { left: number; right: number; low: number; high: number }
@@ -210,6 +211,7 @@ export class Simulation implements Surroundings {
   readonly lamps: Lamp[] = [];
   readonly ledges: Ledge[] = [];
   readonly ladders: Ladder[] = [];
+  readonly elevators: Elevator[] = [];
   readonly windows: Opening[] = [];
   readonly casings: Body[] = [];
   // everything that happened in the latest step
@@ -240,14 +242,14 @@ export class Simulation implements Surroundings {
   private touches: Touch[] = [];
   private readonly lastThud = new Map<Body, number>();
 
-  constructor({ level = false, buildings, props = !level, hideout = false, enemy, seed = 1 }: SimulationOptions = {}) {
+  constructor({ level = false, buildings, stage, props = !level, hideout = false, enemy, seed = 1 }: SimulationOptions = {}) {
     this.seed = seed;
     const ground = this.ground = this.world.createBody();
     madeOf(ground, 'concrete');
     const w = level ? Infinity : hideout ? HIDEOUT_HALF_WIDTH + HIDEOUT_OUTSIDE : ARENA_HALF_WIDTH;
     this.halfWidth = w;
     if (level) {
-      this.level = new Level(seed, buildings);
+      this.level = new Level(seed, buildings, stage);
       this.addEnd(ground, LEVEL_START, -1);
     } else {
       ground.createFixture(new Box(w + 5, 1, new Vec2(0, -1)), { friction: 1, filterCategoryBits: GROUND_CATEGORY });
@@ -326,9 +328,10 @@ export class Simulation implements Surroundings {
     const flying = new Map(this.figures().filter(({ dead, action }) => !dead && (action === 'down' || action === 'pinned')).map(figure => [figure, point(figure.ragdoll.velocity())]));
     this.world.step(STEP, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     this.steps++;
+    this.stepElevators();
     this.stickman.ragdoll.untangle();
     for (const { figure, asleep } of this.crew) if (!asleep) figure.ragdoll.untangle();
-    for (const item of this.items) item.skim();
+    for (const item of this.items) if (item.body.isActive()) item.skim();
     for (const touch of this.touches) {
       this.crash(touch, flying);
       this.feel(touch);
@@ -654,6 +657,7 @@ export class Simulation implements Surroundings {
 
   // a head over the edge of something is enough
   sees(one: Stickman, other: Stickman): boolean {
+    if (one.riding || other.riding) return false;
     const from = one.ragdoll.end('torso', 'start');
     return this.open(from, other.ragdoll.end('torso', 'start')) || this.open(from, other.ragdoll.end('head', 'end'));
   }
@@ -1348,6 +1352,39 @@ export class Simulation implements Surroundings {
   }
 
   // with the glass gone it falls out
+  // he goes wherever the car does
+  private stepElevators(): void {
+    for (const elevator of this.elevators) {
+      const { lift } = elevator, emit = (does: ElevatorSound, y: number): void => this.emit({ kind: 'elevator', does, x: lift.x, y: y + 1, strength: 0 });
+      this.spring(elevator, emit);
+      const { y: before } = elevator;
+      elevator.step(STEP, emit);
+      const { arrived } = elevator;
+      for (const figure of this.figures().filter(({ riding }) => riding === elevator)) {
+        figure.ride(elevator.y - before);
+        if (arrived) figure.alight();
+      }
+    }
+  }
+
+  // whoever has been waiting in one for him to come by
+  private spring(elevator: Elevator, emit: (does: ElevatorSound, y: number) => void): void {
+    const { lift: { x, low, high }, ambush, state } = elevator, { stickman } = this;
+    if (!ambush || state !== 'shut' || stickman.dead || stickman.riding) return;
+    const at = stickman.ragdoll.centre(), floor = [low, high].find(y => Math.abs(at.y - y - NECK_HEIGHT / 2) < 1), off = Math.abs(at.x - x);
+    if (floor === undefined) return;
+    elevator.passed ||= off < AMBUSH.passed;
+    const { left, right } = this.framed ?? { left: at.x - AMBUSH.sight, right: at.x + AMBUSH.sight }, inside = Math.min(x - left, right - x);
+    const room = this.roomAt(at), sees = inside > AMBUSH.margin && off > AMBUSH.nearest && (!this.level || (room !== undefined && x > room.from && x < room.to));
+    if (ambush.when === 'ahead' ? !sees : !elevator.passed || inside > -AMBUSH.margin) return;
+    elevator.deliver(floor, emit);
+    for (const [i, { y: _, ...who }] of ambush.crew.entries()) {
+      const spot = x + (i - (ambush.crew.length - 1) / 2) * AMBUSH.apart;
+      this.sendIn({ ...who, x: spot, y: floor + NECK_HEIGHT, hard: this.hardness }).getIn(elevator);
+      this.crew.at(-1)!.post = { ...who, x: spot, y: floor };
+    }
+  }
+
   private stepCabinets(): void {
     for (const cabinet of this.decor) {
       if (!cabinet.holds) continue;
@@ -1594,10 +1631,12 @@ export class Simulation implements Surroundings {
     member.figure.holding?.body.setActive(awake);
   }
 
-  build({ grounds = [], platforms = [], ledges = [], ladders = [], stairs = [], solids = [], walls = [], fittings = [], things = [], posts = [] }: Partial<Stretch>): void {
+  build({ grounds = [], platforms = [], ledges = [], ladders = [], stairs = [], lifts = [], solids = [], walls = [], fittings = [], things = [], posts = [] }: Partial<Stretch>): void {
     this.posts.push(...posts);
     this.ledges.push(...ledges);
     this.ladders.push(...ladders);
+    // the way on starts at the other end, so that he sees it come
+    for (const lift of lifts) this.elevators.push(new Elevator(lift, lift.main || this.luck(this.elevators.length + 31) < 0.5 ? 'high' : 'low'));
     for (const flight of stairs) this.addStairs(flight);
     const solid = { friction: 1, filterCategoryBits: GROUND_CATEGORY };
     for (const { from, to, y } of grounds.filter(({ step }) => !step)) this.ground.createFixture(new Box((to - from) / 2, DEEP / 2, new Vec2((from + to) / 2, y - DEEP / 2)), solid);

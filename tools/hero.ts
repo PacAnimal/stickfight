@@ -1,3 +1,4 @@
+import { type Elevator, LIFT } from '../src/sim/elevator.ts';
 import { isGun } from '../src/sim/items.ts';
 import type { Way } from '../src/sim/level.ts';
 import { PAINKILLERS } from '../src/sim/painkillers.ts';
@@ -53,7 +54,7 @@ export class Hero {
     if (stickman.mending && !this.mending) this.kits++;
     this.dead = stickman.dead;
     this.mending = stickman.mending;
-    if (this.dead) return NO_INPUT;
+    if (this.dead || stickman.riding) return NO_INPUT;
     const { x, y } = stickman.ragdoll.centre(), towards = (at: number): Input => ({ ...NO_INPUT, [at > x ? 'right' : 'left']: true });
     this.arrive(sim, y);
     if (this.warned(sim) && !stickman.rung) return { ...NO_INPUT, down: true };
@@ -120,9 +121,12 @@ export class Hero {
 
   // to the next way down, or to the right as long as there is none
   private onwards(sim: Simulation, x: number, floor: number, tap: boolean): Input {
-    const level = sim.level!, inside = level.complex && x > level.complex.from;
-    if (this.way && Math.abs(this.way.y - floor) > 1.2 && this.way.kind !== 'stairs') this.way = null;
-    if (!this.way && inside) this.way = level.ways.filter(({ y }) => Math.abs(y - floor) < 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null;
+    const level = sim.level!, inside = level.downhill(x, floor);
+    // on another floor by now, and not because he is on his way down the stairs
+    if (this.way && (floor - this.way.y > 1.2 || (this.way.y - floor > 1.2 && this.way.kind !== 'stairs'))) this.way = null;
+    if (!this.way && inside) this.way = level.ways.filter(({ x: at, y }) => at > inside.from && at < inside.to && Math.abs(y - floor) < 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null;
+    const elevator = inside && !this.way && sim.elevators.find(({ lift }) => lift.main && Math.abs(lift.low - floor) < 0.3);
+    if (elevator) return this.rides(sim, elevator, x, floor, tap);
     // out of a cellar, or up to where the way goes on
     this.lingers = x > this.furthest + 0.5 ? 0 : this.lingers + 1;
     this.furthest = Math.max(this.furthest, this.lingers === 0 ? x : -Infinity);
@@ -141,6 +145,14 @@ export class Hero {
     const climbs = this.way?.kind === 'ladder' || this.way?.kind === 'shaft';
     if (climbs && Math.abs(this.way!.x - x) < 0.15) return { ...NO_INPUT, interact: tap };
     return this.go(sim, !this.way ? x + 5 : climbs || this.way.kind === 'hole' ? this.way.x : this.way.foot, x, floor, tap);
+  }
+
+  // calls it, waits for it and steps in
+  private rides(sim: Simulation, elevator: Elevator, x: number, floor: number, tap: boolean): Input {
+    const { lift, state } = elevator, button = lift.x + LIFT.button.x;
+    if (elevator.opensOn(lift.low) && Math.abs(lift.x - x) < LIFT.within) return { ...NO_INPUT, interact: tap };
+    if (Math.abs(button - x) > LIFT.reach / 2) return this.go(sim, button, x, floor, tap);
+    return { ...NO_INPUT, interact: tap && state === 'shut' };
   }
 
   // up to whatever is across from the window over a barricade, and through it

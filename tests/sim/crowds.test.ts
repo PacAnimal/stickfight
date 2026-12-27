@@ -24,7 +24,7 @@ describe('a room full of people', () => {
   type Crowded = { seed: number; sim: Simulation; room: Interior; everybody: number };
   function* crowded(): Generator<Crowded, undefined> {
     for (let seed = 1; seed <= 80; seed++) {
-      const sim = new Simulation({ level: true, seed, buildings: 0 }), level = sim.level!;
+      const sim = new Simulation({ level: true, seed, buildings: 0, stage: 'base' }), level = sim.level!;
       for (let x = 0; !level.complex; x += 12) {
         put(sim.stickman, x, level.pathAt(x));
         sim.step(NO_INPUT);
@@ -48,6 +48,8 @@ describe('a room full of people', () => {
       const { x, y } = figure.ragdoll.centre();
       return !asleep && x > room.from && x < room.to && y > room.y && y < room.top;
     });
+    // with a wall behind him they all queue up on one side
+    const queue = Math.max(4, everybody * 0.55);
     let most = 0, fighting = 0;
     const met = new Set<number>();
     for (let i = 0; i < 28 / STEP && (i < 14 / STEP || met.size < everybody - 1); i++) {
@@ -58,7 +60,7 @@ describe('a room full of people', () => {
       sim.step(NO_INPUT);
       most = Math.max(most, there().length);
       fighting = Math.max(fighting, there().filter(({ figure }) => figure.attack).length);
-      for (const { figure } of there()) if (Math.abs(figure.ragdoll.centre().x - at) < 4) met.add(figure.number);
+      for (const { figure } of there()) if (Math.abs(figure.ragdoll.centre().x - at) < queue) met.add(figure.number);
     }
     expect(most, `seed ${seed}`).toBeGreaterThanOrEqual(everybody);
     expect(met.size, `seed ${seed}`).toBeGreaterThanOrEqual(everybody - 1);

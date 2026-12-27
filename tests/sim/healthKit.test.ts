@@ -134,7 +134,9 @@ describe('a health kit', () => {
       rooms += level.interiors.length;
       for (const { x, y } of fittings.filter(({ kind }) => kind === 'healthKit')) {
         kits++;
-        expect(level.interiors.some(room => x > room.from + 0.3 && x < room.to - 0.3 && Math.abs(room.y - y) < 1e-6)).toBe(true);
+        // or on a ledge with an elevator to it
+        const loft = level.lifts.find(lift => lift.loft && lift.high === y && Math.abs(lift.x - x) < 6);
+        expect(level.interiors.some(room => x > room.from + 0.3 && x < room.to - 0.3 && Math.abs(room.y - (loft?.low ?? y)) < 1e-6)).toBe(true);
         expect(fittings.filter(({ kind, x: at, y: floor }) => kind !== 'lamp' && kind !== 'healthKit' && floor === y && Math.abs(at - x) < DECOR[kind].width / 2 + 0.2 && (DECOR[kind].hangs !== undefined || DECOR[kind].height > 1.2))).toEqual([]);
       }
     }

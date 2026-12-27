@@ -3,7 +3,7 @@ import { minimap, Seen, type MapLine } from '../../src/render/minimap.ts';
 import { Level } from '../../src/sim/level.ts';
 
 const EVERYTHING = { left: -1e3, right: 1e3, low: -1e3, high: 1e3 };
-const house = { grounds: [{ from: 0, to: 20, y: 0 }], platforms: [{ from: 4, to: 14, y: 3.24, thickness: 0.24 }], interiors: [{ from: 4, to: 14, y: 0, top: 3 }], solids: [], ladders: [{ x: 6, from: 0, to: 3.24 }], flights: [] } as unknown as Level;
+const house = { grounds: [{ from: 0, to: 20, y: 0 }], platforms: [{ from: 4, to: 14, y: 3.24, thickness: 0.24 }], interiors: [{ from: 4, to: 14, y: 0, top: 3 }], solids: [], lifts: [{ x: 12, low: 0, high: 3.24, works: true }], ladders: [{ x: 6, from: 0, to: 3.24 }], flights: [] } as unknown as Level;
 const drawn = (seen: Seen): MapLine[] => minimap(house, [{ x: 4, y: 0, high: 2.1 }], [], seen, EVERYTHING);
 const looked = (...views: [left: number, right: number, low: number, high: number][]): Seen => {
   const seen = new Seen();
@@ -22,6 +22,12 @@ describe('the minimap', () => {
     expect(lines.filter(({ kind }) => kind === 'floor').map(({ from, to }) => [from.x, to.x])).toEqual([[0, 8], [4, 8]]);
     expect(lines.filter(({ kind }) => kind === 'wall').map(({ from }) => from.x)).toEqual([4]);
     expect(lines.map(({ kind }) => kind)).toEqual(expect.arrayContaining(['ladder', 'door']));
+  });
+
+  it('shows an elevator as far as it goes', () => {
+    const [lift, ...others] = drawn(looked([0, 20, -2, 5])).filter(({ kind }) => kind === 'elevator');
+    expect([lift!.from, lift!.to]).toEqual([{ x: 12, y: 0 }, { x: 12, y: 3.24 }]);
+    expect(others).toEqual([]);
   });
 
   it('leaves out what was above the picture', () => {

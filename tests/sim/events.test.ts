@@ -83,6 +83,7 @@ describe('sounds', () => {
     ...(['floor', 'carpet', 'parquet', 'tiles', 'grating', 'street', 'wet', 'stairs', 'rung', 'crate'] as Surface[]).flatMap(surface => (['step', 'land'] as const).map(kind => ({ ...at, kind, material: 'concrete' as const, surface }))),
     ...(['open', 'rummage', 'done'] as const).map(does => ({ ...at, kind: 'kit' as const, does })),
     { ...at, kind: 'explosion' }, ...(['take', 'pin', 'throw', 'bounce'] as const).map(does => ({ ...at, kind: 'grenade' as const, does })),
+    ...(['press', 'denied', 'start', 'run', 'stop', 'ding', 'open', 'close', 'music'] as const).map(does => ({ ...at, kind: 'elevator' as const, does })),
     ...(['slow', 'fast'] as const).map(does => ({ ...at, kind: 'bulletTime' as const, does })), { ...at, kind: 'revived' }, { ...at, kind: 'ladderSlide' }, { ...at, kind: 'rack', bolt: true }, ...(['open', 'take', 'swallow'] as const).map(does => ({ ...at, kind: 'pills' as const, does })),
     ...(['light', 'spin', 'snore', 'strum', 'knock', 'found', 'wear'] as const).map(does => ({ ...at, kind: 'idle' as const, does })),
   ];

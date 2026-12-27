@@ -62,7 +62,7 @@ describe('a gunman at a window upstairs', () => {
     for (let seed = 1; seed <= 12; seed++) {
       const level = new Level(seed);
       let manned = 0;
-      for (let x = 10; x < 400; x += 10) {
+      for (let x = 10; !level.complex; x += 10) {
         const stretch = level.grow(x, -20);
         for (const { kind, x: at, y } of stretch?.things ?? []) if (kind === 'window' && stretch!.posts.some(post => (post.armed === 'gun' || post.armed === 'rifle' || post.armed === 'sniper') && post.y === y && Math.abs(post.x - at) < 1)) manned++;
       }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isOut } from '../../src/sim/arsenal.ts';
 import { Level, type Interior, type Platform, type Stretch, type Way } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { Signpost } from '../../src/sim/signpost.ts';
@@ -60,7 +61,7 @@ describe('looking round', () => {
       tally[where][1] += rooms.length;
     };
     for (const place of places) {
-      const { level, gate } = place, houses = level.interiors.filter(({ to }) => to < gate), street = houses.filter(({ from, to, y }) => Math.abs(level.pathAt((from + to) / 2) - y) < 0.1);
+      const { level, gate } = place, houses = level.interiors.filter(({ from, to, y }) => to < gate && !level.inBunker({ x: (from + to) / 2, y }) && (kind === 'healthKit' || isOut('gun', level.hardness({ x: (from + to) / 2, y })))), street = houses.filter(({ from, to, y }) => Math.abs(level.pathAt((from + to) / 2) - y) < 0.1);
       count('street', place, street);
       count('aside', place, houses.filter(room => !street.includes(room)));
       for (const room of underground(place)) {
@@ -90,7 +91,7 @@ describe('the complex', () => {
       const { level } = place, rooms = underground(place), floors = [...new Set(rooms.map(({ y }) => y))].sort((a, b) => b - a);
       expect(floors.length, `seed ${SEEDS[i]}`).toBeGreaterThan(7);
       for (const y of [level.complex!.y, ...floors.slice(0, -1)]) {
-        const down = level.ways.filter(way => way.y === y);
+        const down = level.ways.filter(way => way.y === y && way.x > place.gate);
         expect(down.length).toBeGreaterThan(0);
         for (const { x, foot, low } of down) {
           expect(level.turns).toContainEqual({ x, y, go: 'down' });
@@ -129,7 +130,7 @@ describe('the complex', () => {
     }
   });
 
-  it('has high halls now and then, with something to climb up on, one within reach of the next', () => {
+  it('has high halls now and then, with something to climb up on, one within reach of the next, or with an elevator to it', () => {
     let halls = 0, rooms = 0;
     for (const place of places) for (const room of underground(place)) {
       rooms++;
@@ -137,7 +138,8 @@ describe('the complex', () => {
       if (slabs.length === 0) continue;
       halls++;
       for (const slab of slabs) {
-        expect(slab.y - Math.max(room.y, ...slabs.filter(({ y }) => y < slab.y).map(({ y }) => y))).toBeLessThan(2.6);
+        const lifted = place.level.lifts.some(({ x, high, loft }) => loft && high === slab.y && x > slab.from && x < slab.to);
+        if (!lifted) expect(slab.y - Math.max(room.y, ...slabs.filter(({ y }) => y < slab.y).map(({ y }) => y))).toBeLessThan(2.6);
         for (const { x, from, to } of place.level.ladders) if (from < room.top && to > room.y) expect(x < slab.from - 0.3 || x > slab.to + 0.3).toBe(true);
       }
     }
@@ -161,7 +163,7 @@ describe('the complex', () => {
 
   // the kinds of way down he used
   const descend = (seed: number, most: number): string[] => {
-    const { sim } = new Playtester({ props: false, seed, level: true, buildings: 0 }), { stickman } = sim, level = sim.level!, used: string[] = [];
+    const { sim } = new Playtester({ props: false, seed, level: true, buildings: 0, stage: 'base' }), { stickman } = sim, level = sim.level!, used: string[] = [];
     const press = (keys: Partial<Input>): void => {
       for (const { figure } of sim.crew) figure.ragdoll.all().forEach(body => body.setActive(false));
       sim.crew.length = 0;

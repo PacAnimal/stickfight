@@ -1,3 +1,4 @@
+import type { Elevator } from '../sim/elevator.ts';
 import Phaser from 'phaser';
 import { blessing, glow, lit } from './blessing.ts';
 import { explosion, EXPLOSION_SECONDS, OLIVE } from './explosion.ts';
@@ -7,7 +8,7 @@ import { Simulation, STEP, WALL_TOP, type Prop, type Rect } from '../sim/simulat
 import { levelOf } from '../sim/temper.ts';
 import { Door, isGun } from '../sim/items.ts';
 import type { SimEvent } from '../sim/events.ts';
-import { BULLET_TIME, MAX_HEALTH, NO_INPUT, type Control } from '../sim/stickman.ts';
+import { BULLET_TIME, MAX_HEALTH, NO_INPUT, type Control, type Stickman } from '../sim/stickman.ts';
 import type { Point } from '../sim/ragdoll.ts';
 import { minimap, Seen, type MapLine } from './minimap.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
@@ -19,7 +20,8 @@ import { SHEDDING_SECONDS, shedding } from './shedding.ts';
 import { interiorShape, sewage, vista } from './walls.ts';
 import { barricade, DARK, doorArt, darkness, inTheDark, ladderShape, lampShape, lightCone, paneArt, wallShape } from './world.ts';
 import { Brush, type Paint } from './brush.ts';
-import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, grenadeShape, itemShapes, keepsakeShape, LABEL_OFFSET, landings, muzzleFlash, propShape, shards, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
+import { carArt, elevatorArt, elevatorLights, floorsOf, insideCar, leavesArt, shaftArt } from './elevator.ts';
+import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, enemyColour, effectLines, enemies, faded, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, grenadeShape, itemShapes, keepsakeShape, LABEL_OFFSET, landings, muzzleFlash, propShape, shards, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
 
 const PIXELS_PER_METRE = 100;
 // of a floor with a ladder through it
@@ -56,9 +58,12 @@ const MAP = {
   width: 3, height: 1.55, margin: 0.2, scale: 15, smallest: 60, large: 0.86, him: 0.05,
   // over everything he has not seen
   unseen: { colour: 0xb9bcc0, hatch: 0x9da1a6, gap: 0.09 },
-  lines: { floor: { colour: 0x222222, width: 2 }, wall: { colour: 0x777777, width: 1.2 }, ladder: { colour: 0x3f7fae, width: 2.5 }, door: { colour: 0xb86a2a, width: 2.5 }, window: { colour: 0x7fc4e0, width: 2.5 } },
+  lines: { floor: { colour: 0x222222, width: 2 }, wall: { colour: 0x777777, width: 1.2 }, ladder: { colour: 0x3f7fae, width: 2.5 }, elevator: { colour: 0x35a04a, width: 3.5 }, door: { colour: 0xb86a2a, width: 2.5 }, window: { colour: 0x7fc4e0, width: 2.5 } },
 };
 const HUD_WIDTH = 3 * BAR.width + 2 * (BAR.gap + BAR.margin);
+
+// into an elevator: how much smaller that makes him, and how long it takes
+const AWAY = { smaller: 0.1, seconds: 0.4 };
 
 const KEYS: Record<string, Control> = {
   LEFT: 'left', RIGHT: 'right', UP: 'up', DOWN: 'down', SPACE: 'interact', SHIFT: 'run',
@@ -123,6 +128,7 @@ export class GameScene extends Phaser.Scene {
   private slowness = 1;
   // when he was last brought back
   private blessed = Infinity;
+  private depths = new Map<Stickman, number>();
   // on his feet since then
   private risen: number | null = null;
   private effects: { event: SimEvent; born: number; floor: number; floors: number[]; lasts: number }[] = [];
@@ -200,16 +206,18 @@ export class GameScene extends Phaser.Scene {
 
   private newGame(): Simulation {
     // the room to practise in, or the way to the right
-    return new Simulation({ seed: this.seed(), ...(this.options.has('arena') ? { enemy: { x: ENEMY_X } } : { level: true, ...(this.options.has('buildings') && { buildings: Number(this.options.get('buildings')) }) }) });
+    return new Simulation({ seed: this.seed(), ...(this.options.has('arena') ? { enemy: { x: ENEMY_X } } : { level: true, ...(this.options.has('buildings') && { buildings: Number(this.options.get('buildings')) }), ...(this.options.get('stage') === 'base' && { stage: 'base' }) }) });
   }
 
   // the fight takes the stage, or hands it back
   private play(show: Showdown | null): void {
     this.show = show;
+    this.sound.stopByKey('elevatorMusic');
     this.sim = show?.sim ?? this.newGame();
     this.effects = [];
     this.healthBars = new HealthBars();
     this.seen = new Seen();
+    this.depths.clear();
     this.tapped.clear();
     this.pending = this.stopped = 0;
     this.blessed = Infinity;
@@ -224,6 +232,7 @@ export class GameScene extends Phaser.Scene {
     if (this.show) this.show.step();
     else this.sim.step(input);
     this.healthBars.update(this.sim, STEP);
+    this.stepAway();
     this.tapped.clear();
     const { stickman } = this.sim;
     if (!stickman.dead && !stickman.helpless && stickman.action !== 'rise') this.risen ??= this.sim.time;
@@ -247,6 +256,7 @@ export class GameScene extends Phaser.Scene {
   private playSound(event: SimEvent): void {
     const whole = cueFor(event);
     if (!whole) return;
+    if (event.kind === 'elevator' && event.does === 'ding' && this.sim.stickman.riding) this.sound.stopByKey('elevatorMusic');
     for (const cue of layersOf(whole)) {
       if (cue.chance !== undefined && Phaser.Math.RND.frac() >= cue.chance) continue;
       const name = Phaser.Math.RND.pick(fresh(cue, this.heard));
@@ -317,7 +327,7 @@ export class GameScene extends Phaser.Scene {
 
   private draw(): void {
     const { stickman, props, doors } = this.sim;
-    const others = enemies(this.sim);
+    const others = enemies(this.sim), { riding } = stickman;
     this.pen.clear();
     this.drawRooms();
     this.pen.lineStyle(2, 0x000000);
@@ -346,9 +356,14 @@ export class GameScene extends Phaser.Scene {
       this.drawCrate(prop);
     }
     for (const slab of slabs) this.polygon(slab, EARTH);
+    for (const elevator of this.sim.elevators) if (this.inView(elevator.lift.x, 2)) this.paint(shaftArt(elevator, this.sim.level?.interiors));
+    this.pen.lineStyle(2, 0x000000);
     // blinks before it goes
-    const drawn = itemShapes(this.sim).filter(({ item }) => Math.floor(item.fading * 10) % 2 === 0), drawItems = (front: boolean): void => {
-      for (const { item, parts, inFront } of drawn) if (inFront === front) for (const [i, part] of parts.entries()) this.polygon(part, itemColour(item, i));
+    const drawn = itemShapes(this.sim).filter(({ item }) => Math.floor(item.fading * 10) % 2 === 0), drawItems = (front: boolean, rider: Stickman | null = null): void => {
+      for (const { item, parts, inFront } of drawn) {
+        const holder = this.sim.figures().find(({ holding }) => holding === item);
+        if (inFront === front && (holder?.riding ? holder : null) === rider) for (const [i, part] of parts.entries()) this.polygon(holder ? part.map(point => holder.riding ? insideCar(holder.riding, this.sunk(holder, point)) : this.sunk(holder, point)) : part, itemColour(item, i));
+      }
     };
     drawItems(false);
     for (const thing of this.sim.decor) if (this.inView(thing.x, 2)) this.paint(cabinetDoor(thing));
@@ -356,17 +371,31 @@ export class GameScene extends Phaser.Scene {
     for (const casing of casingShapes(this.sim)) this.polygon(casing, 0x000000);
     const dark = this.roomsInView().filter(room => room.dark), hidden = (at: Point): boolean => dark.some(room => inTheDark(room, this.sim.lamps, at));
     const light = glow(this.sim.time - this.blessed, this.risen === null ? null : this.sim.time - this.risen), drawHim = (bones: Capsule[]): void => {
-      for (const bone of bones) this.capsule(bone, lit(hidden(bone.to) ? DARK.him : this.skeletons ? faded(0x000000) : 0x000000, light));
+      for (const bone of bones) this.capsule(this.away(stickman, bone), lit(hidden(bone.to) ? DARK.him : this.skeletons ? faded(0x000000) : 0x000000, light));
     };
-    drawHim(buriedShape(stickman));
-    for (const { figure, colour } of others) for (const bone of figureShape(figure)) this.capsule(bone, this.skeletons ? faded(colour) : colour);
+    // behind everybody else
+    for (const elevator of new Set(this.sim.figures().flatMap(({ riding: car }) => car ?? []))) {
+      this.paint(carArt(elevator));
+      for (const figure of this.sim.figures().filter(({ riding: car }) => car === elevator)) {
+        drawItems(false, figure);
+        if (figure === stickman) drawHim(figureShape(figure));
+        else for (const bone of figureShape(figure)) this.capsule(this.away(figure, bone), enemyColour(figure.number));
+        drawItems(true, figure);
+        for (const { shape, colour } of belongings(figure)) this.capsule(this.away(figure, shape), colour);
+      }
+      this.paint(leavesArt(elevator, elevator.y, riding === elevator));
+      this.pen.lineStyle(2, 0x000000);
+    }
+    if (!riding) drawHim(buriedShape(stickman));
+    for (const { figure, colour } of others) for (const bone of figureShape(figure)) this.capsule(this.away(figure, bone), this.skeletons ? faded(colour) : colour);
     this.drawDarkness();
+    for (const [elevator, floor] of this.landings()) this.paint(elevatorLights(elevator, floor));
     if (this.sim.dropped.length > 0) for (const { shape, colour } of this.sim.dropped.flatMap(keepsakeShape)) this.capsule(shape, colour);
     this.paint(blessing(stickman.feet(), this.sim.time - this.blessed));
-    drawHim(unburiedShape(stickman));
+    if (!riding) drawHim(unburiedShape(stickman));
     drawItems(true);
     for (const grenade of this.sim.grenades) this.paint(grenadeShape(grenade));
-    for (const figure of this.sim.figures()) for (const { shape, colour } of belongings(figure)) this.capsule(shape, colour);
+    for (const figure of this.sim.figures()) if (!figure.riding) for (const { shape, colour } of belongings(figure)) this.capsule(this.away(figure, shape), colour);
     for (const { figure } of this.sim.crew) this.drawLaser(this.sim.laser(figure));
     if (stickman.swallowing) this.paint(pillBottle(stickman.ragdoll.end(`${stickman.swallowing}Forearm`, 'end'), 0.17, stickman.ragdoll.facing * 2.2));
     for (const room of this.roomsInView()) this.paint(sewage(room, this.sim.time));
@@ -423,10 +452,37 @@ export class GameScene extends Phaser.Scene {
     for (const run of this.sim.level?.runs ?? []) if (run.points.some(({ y }) => y > low && y < high) && run.points.some(({ x }) => x > left) && run.points.some(({ x }) => x < right)) this.paint(runShape(run, left, right));
   }
 
+  // how far into the wall everybody has stepped who is in an elevator, or has just been, 0 to 1
+  private stepAway(): void {
+    for (const figure of this.sim.figures()) {
+      const { riding } = figure, before = this.depths.get(figure) ?? Number(riding !== null && figure !== this.sim.stickman);
+      const depth = Phaser.Math.Clamp(before + (riding ? 1 : -1) * STEP / AWAY.seconds, 0, 1);
+      if (depth > 0) this.depths.set(figure, depth);
+      else this.depths.delete(figure);
+    }
+  }
+
+  // further from us he is smaller, with his feet higher up and his head lower down
+  private sunk(figure: Stickman, { x, y }: Point): Point {
+    const depth = this.depths.get(figure);
+    if (depth === undefined) return { x, y };
+    const middle = figure.ragdoll.centre(), scale = 1 - AWAY.smaller * depth;
+    return { x: middle.x + (x - middle.x) * scale, y: middle.y + (y - middle.y) * scale };
+  }
+
+  private away(figure: Stickman, { from, to, radius }: Capsule): Capsule {
+    return { from: this.sunk(figure, from), to: this.sunk(figure, to), radius: radius * (1 - AWAY.smaller * (this.depths.get(figure) ?? 0)) };
+  }
+
+  private landings(): [Elevator, number][] {
+    return this.sim.elevators.filter(({ lift }) => this.inView(lift.x, 2)).flatMap(elevator => floorsOf(elevator).filter(y => Math.abs(y - this.view.y) < this.view.height).map((y): [Elevator, number] => [elevator, y]));
+  }
+
   // what is behind everybody, and the walls between the rooms
   private drawFurniture(): void {
     const { decor, lamps, level } = this.sim, hour = hourOf(new Date());
     const high = (y: number): boolean => Math.abs(y - this.view.y) < this.view.height;
+    for (const [elevator, floor] of this.landings()) this.paint(elevatorArt(elevator, floor));
     for (const thing of decor) if (this.inView(thing.x, 2) && high(thing.floor)) {
       this.paint(decorShape(thing, this.sim.time, hour));
       if (thing.fire) this.paint(flames(thing.fire));

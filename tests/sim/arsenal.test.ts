@@ -77,7 +77,7 @@ describe('those without a gun', () => {
 describe('an enemy with nothing in his hands', () => {
   it('often takes a fire extinguisher off the wall', () => {
     const took = SEEDS.filter(seed => {
-      const player = new Playtester({ props: false, seed, buildings: 0 }), { sim } = player;
+      const player = new Playtester({ props: false, seed, buildings: 0, stage: 'base' }), { sim } = player;
       sim.build({ fittings: [{ kind: 'extinguisher', x: 5, y: 0 }] });
       const foe = sim.sendIn({ x: 6.5 });
       for (let t = 0; t < 40 && foe.holding?.kind !== 'extinguisher'; t++) player.wait(0.1);
