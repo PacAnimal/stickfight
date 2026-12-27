@@ -851,6 +851,11 @@ export class Ragdoll {
     return lowest - LIMB_RADIUS - this.floor().height;
   }
 
+  // the underside of whichever part of him is furthest down
+  lowest(): number {
+    return Math.min(...this.own.map(name => this.end(name, 'end').y)) - LIMB_RADIUS;
+  }
+
   // whatever is under the hips
   floor(): { height: number; material: Material } {
     const { x, y } = this.end('torso', 'end');

@@ -192,8 +192,8 @@ export class GameScene extends Phaser.Scene {
     for (const event of this.sim.events) {
       this.effects.push({ event, born: this.sim.time, floor: Math.max(this.sim.floorAt(event.x, event.y + 0.2), event.y - VIEW_HEIGHT_METRES) });
       this.playSound(event);
-      if (event.kind === 'hit' && event.thrown && !this.manual) {
-        const force = event.combo || event.weapon === 'bat' ? 'combo' : 'thrown';
+      if ((event.kind === 'slam' || (event.kind === 'hit' && event.thrown)) && !this.manual) {
+        const force = event.kind === 'slam' || event.combo || event.weapon === 'bat' ? 'combo' : 'thrown';
         this.stopped = HIT_STOP_SECONDS[force];
         this.cameras.main.shake(SHAKE.milliseconds, SHAKE.strength[force]);
       }

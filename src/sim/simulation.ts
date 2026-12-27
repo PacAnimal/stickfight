@@ -53,6 +53,8 @@ const STEPS = 'steps';
 
 const BULLET_RANGE = 60;
 const SIGHT_RANGE = 12;
+// what a crate next to him takes when he comes down on a crowd. one under him is matchwood
+const QUAKE_DAMAGE = 30;
 const AIM_HELP = 0.25;
 const AIM_HELP_SLOPE = 0.18;
 const BULLET_IMPULSE = 10;
@@ -403,7 +405,7 @@ export class Simulation implements Surroundings {
   // the nearest man on either side fights, the others wait for an opening
   private turns(): Set<Stickman> {
     // nobody spoils a good kill
-    if (this.stickman.attack?.duel || this.stickman.doomed || this.stickman.attack?.strikes[0]?.move.touches) return new Set();
+    if (this.stickman.untouchable || this.stickman.attack?.duel || this.stickman.doomed || this.stickman.attack?.strikes[0]?.move.touches) return new Set();
     const { x } = this.stickman.ragdoll.centre();
     const gap = (figure: Stickman): number => figure.ragdoll.centre().x - x;
     const ready = this.crew.map(({ figure }) => figure).filter(figure => !figure.helpless && !figure.clinging && this.sameFloor(figure, this.stickman)).sort((a, b) => Math.abs(gap(a)) - Math.abs(gap(b)));
@@ -639,6 +641,7 @@ export class Simulation implements Surroundings {
       // the crew never hit each other
       if (enemy && this.crew.some(({ figure }) => figure.ragdoll.has(fixture.getBody()))) return -1;
       const { ragdoll } = this.stickman, his = enemy && ragdoll.has(fixture.getBody());
+      if (his && this.stickman.untouchable) return -1;
       // he ducked, and it only parts his hair
       if (dodgeable && fixture.getBody() === ragdoll.bodies.head) return -1;
       if ((fixture.getFilterGroupIndex() === FIGURE_GROUP && !his) || (fixture.getFilterCategoryBits() === LITTER_CATEGORY && !meant?.ragdoll.has(fixture.getBody())) || fixture.isSensor()) return -1;
@@ -764,6 +767,16 @@ export class Simulation implements Surroundings {
     }
   }
 
+  quake({ ragdoll }: Stickman, reach: number): void {
+    const { x, y } = ragdoll.end('torso', 'end'), blow = {};
+    for (const { body } of this.props.filter(breaks)) {
+      const at = body.getPosition();
+      if (Math.abs(at.x - x) < reach && Math.abs(at.y - y) < 1) this.damage(body, Math.abs(at.x - x) < reach / 2 ? Infinity : QUAKE_DAMAGE, Math.sign(at.x - x) || 1);
+    }
+    for (const thing of this.decor) if (Math.abs(thing.middle.x - x) < reach && Math.abs(thing.middle.y - y) < 1.2) this.strike(thing, WRECKING.light, Math.sign(thing.middle.x - x) || 1, blow);
+    for (const lamp of this.lamps) if (Math.abs(lamp.bulb.x - x) < 2 * reach && Math.abs(lamp.bulb.y - y) < 4) lamp.push(Math.sign(lamp.bulb.x - x) || 1);
+  }
+
   // a blade on its way round gets whoever is on the side it is on, as far as it reaches
   private whirl(attacker: Stickman): void {
     const whirling = attacker.whirling();
@@ -874,7 +887,7 @@ export class Simulation implements Surroundings {
     if (!victim && material === 'flesh') return;
     // the crew never hit each other
     if (victim && victim !== this.stickman && attacker !== this.stickman) return;
-    if (strike.struck.has(victim ?? target)) return;
+    if (victim?.untouchable || strike.struck.has(victim ?? target)) return;
     const facing = victim && (move.round || touch) ? Math.sign(victim.ragdoll.centre().x - attacker.ragdoll.centre().x) || 1 : attacker.ragdoll.facing;
     // a foot on its way up brushes his shins
     if (victim && (attacker.attack!.phase === 'windUp' || attacker.early(move))) return;

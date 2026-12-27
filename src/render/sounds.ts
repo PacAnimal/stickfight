@@ -198,6 +198,7 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'skid': return cue('skid', 0.6 * force(strength, 5), 2);
     case 'jump': return cue('leap', 0.4, 2);
     case 'land': return event.surface === 'crate' ? footstep('crate', 0.7 * force(strength, 5), -4) : layered(cue('land', 0.7 * force(strength, 5), 1.5), footstep(event.surface ?? 'floor', 0.6 * force(strength, 5), -2));
+    case 'slam': return layered(cue('land', 1, 1, -7), cue('sandbagBurst', 0.8, 1.5, -6), cue('doorBlast', 0.5, 1, -8), after(0.12, cue('crateBreak', 0.25, 2, -4)));
     case 'swing':
       if (event.weapon === 'sword') return cue(['swordSwing', 'swordSlice'], 0.5, 2, event.round ? -3 : 0);
       if (event.weapon === 'bat' || event.weapon === 'extinguisher') return cue('batSwing', event.attack === 'heavyPunch' ? 0.8 : 0.5, 1.5, event.attack === 'heavyPunch' ? -2 : 1);

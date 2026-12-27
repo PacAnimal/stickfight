@@ -568,10 +568,22 @@ export function hitStar(event: SimEvent, age: number): Point[][] {
 
 // dust off the floor, thrown the way he is going
 export function dustSpecks(event: SimEvent, time: number, floor = 0): Capsule[] {
+  if (event.kind === 'slam') return shockwave(event, time, floor);
   if (event.kind !== 'skid') return [];
   return Array.from({ length: 9 }, (_, i) => {
     const age = time / BLOOD_SECONDS, p = { x: event.x + ((i * 5 % 9) - 4) * 0.09 * (1 + age), y: floor + 0.03 + (i * 7 % 5) * 0.05 * age };
     return { from: p, to: p, radius: (0.02 + (i % 3) * 0.012) * (1 - age) };
+  });
+}
+
+// out along the floor both ways, and up as it slows down
+function shockwave({ x, strength }: SimEvent, time: number, floor: number): Capsule[] {
+  const age = Math.min(1, time / BLOOD_SECONDS), gone = 1 - (1 - age) ** 4, force = Math.min(1, 0.4 + strength / 14);
+  const scatter = (i: number, by: number): number => Math.abs(Math.sin(i * by) * 43758.5) % 1;
+  return Array.from({ length: 46 }, (_, i) => {
+    const way = i % 2 ? 1 : -1, far = 0.15 + scatter(i, 12.99) * 1.9 * force, high = scatter(i, 78.23) ** 2 * 0.6 * force * (1.4 - far / 2);
+    const p = { x: x + way * (0.15 + far * gone), y: floor + 0.03 + high * gone };
+    return { from: p, to: p, radius: (0.02 + scatter(i, 37.72) * 0.08) * (1 - age) };
   });
 }
 

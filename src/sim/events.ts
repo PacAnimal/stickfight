@@ -13,6 +13,8 @@ export type Surface = 'floor' | 'carpet' | 'parquet' | 'tiles' | 'grating' | 'st
 // What just happened, for sounds and effects. Strength is the speed of the impact in m/s.
 export type SimEvent = Point & { strength: number } & (
   | { kind: 'step' | 'land'; material: Material; surface?: Surface }
+  // he comes down on a crowd, and the floor gives
+  | { kind: 'slam' }
   | { kind: 'impact' | 'thud'; material: Material; spot?: Spot; item?: ItemKind }
   | { kind: 'jump' | 'skid' | 'cry' | 'rack' }
   // bleed is a spurt, from a stump or, when it sprays that way in m/s, a nose
