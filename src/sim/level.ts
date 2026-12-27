@@ -14,7 +14,7 @@ export interface Ground { from: number; to: number; y: number; step?: true }
 // a slab hanging in the air, y is its top
 export interface Platform { from: number; to: number; y: number; thickness: number }
 // loose is a door that comes off its hinges
-export type Thing = { kind: 'crate'; x: number; y: number; size: number } | { kind: 'ball' | 'pane'; x: number; y: number } | { kind: 'door'; x: number; y: number; loose: boolean; height?: number } | { kind: ItemKind; x: number; y: number; lean?: number };
+export type Thing = { kind: 'crate'; x: number; y: number; size: number } | { kind: 'ball' | 'pane' | 'window'; x: number; y: number } | { kind: 'door'; x: number; y: number; loose: boolean; height?: number; barred?: 1 | -1 } | { kind: ItemKind; x: number; y: number; lean?: number };
 // somebody who turns up once the player is close enough
 export interface Post { x: number; y: number; armed?: ItemKind; runs?: boolean; health: number }
 // low is where it starts, up which way it goes from there
@@ -53,6 +53,11 @@ const CARGO = { low: 1, high: 1.9 };
 export const STANDING_ROOM = 1.9;
 export const DOORWAY_HEIGHT = 2.1;
 const CEILING = 3;
+// how high up a window starts, and how high it is
+export const WINDOW = { sill: 0.95, high: 1.25 };
+// how many of them have a sill, and somebody with a gun behind them, at first and later on
+const SILLS = 0.7;
+const LOOKOUTS: [number, number] = [0.6, 0.75];
 export const STOREY = CEILING + SLAB;
 const STEP = { rise: 0.18, run: 0.3 };
 // a wall with a ladder on it
@@ -107,15 +112,21 @@ const HOLE = { half: 0.7, deepest: 5.3 };
 const TOP_OF_STAIRS = 1.3, BESIDE_STAIRS = 8;
 
 // holes are ladders down from its lowest floor, doors lead to the house next to it
-interface Lot { from: number; to: number; storeys: number; holes: number[]; doors: { x: number; storey: number }[] }
+// barred is the way in when the front door is not one
+interface Lot { from: number; to: number; storeys: number; holes: number[]; doors: { x: number; storey: number }[]; barred?: 'sewer' | 'window' }
+// how often they have barricaded themselves in, at first and later on
+const BARRICADED: [number, number] = [0.3, 0.45];
+const SEWER: { under: [number, number]; basement: [number, number]; along: [number, number] } = { under: [14, 22], basement: [4.2, 4.9], along: [20, 32] };
+// what he takes off from across the street, and how far he has to fly
+const PERCH: { wide: [number, number]; gap: [number, number] } = { wide: [3.6, 4.6], gap: [2, 2.4] };
 // The complex, as far as it has been dug. y is the lowest floor there is, with ways down through it to one that is not there yet. left is how many more floors like that
 interface Site { from: number; to: number; y: number; ways: Way[]; zones: Zone[]; zone: Zone; slab: number; left: number; depth: number; stairs: boolean; mains?: Main[]; below: { from: number; to: number; height: number } }
 
-type Part = 'yard' | 'step' | 'cliff' | 'drop' | 'pit' | 'terraces' | 'balcony' | 'scaffold' | 'building' | 'stairsUp' | 'stairsDown' | 'ladderUp' | 'ladderDown' | 'cellar';
+type Part = 'yard' | 'step' | 'cliff' | 'drop' | 'pit' | 'terraces' | 'balcony' | 'scaffold' | 'building' | 'stairsUp' | 'stairsDown' | 'ladderUp' | 'ladderDown' | 'cellar' | 'sewer';
 // after is how far along the way it turns up for the first time, from 0 to 1
 const PARTS: { part: Part; weight: number; rises?: number; after?: number }[] = [
   { part: 'yard', weight: 3 }, { part: 'step', weight: 2, rises: 1 }, { part: 'cliff', weight: 3, rises: 1, after: 0.02 }, { part: 'drop', weight: 4, rises: -1 }, { part: 'terraces', weight: 4 },
-  { part: 'pit', weight: 2, after: 0.05 }, { part: 'balcony', weight: 2, after: 0.06 }, { part: 'scaffold', weight: 2, after: 0.15 }, { part: 'building', weight: 8, after: OUTDOORS }, { part: 'cellar', weight: 3, after: 0.38 },
+  { part: 'pit', weight: 2, after: 0.05 }, { part: 'balcony', weight: 2, after: 0.06 }, { part: 'scaffold', weight: 2, after: 0.15 }, { part: 'building', weight: 8, after: OUTDOORS }, { part: 'cellar', weight: 3, after: 0.38 }, { part: 'sewer', weight: 3, after: OUTDOORS },
   { part: 'stairsUp', weight: 4, rises: 1, after: 0.04 }, { part: 'stairsDown', weight: 4, rises: -1, after: 0.04 }, { part: 'ladderUp', weight: 2, rises: 1, after: 0.08 }, { part: 'ladderDown', weight: 2, rises: -1, after: 0.08 },
 ];
 
@@ -137,11 +148,12 @@ export class Level {
   // floors over a cellar, which he walks across
   private readonly lids: Platform[] = [];
   private dice: number;
+  private other: number;
   private x = LEVEL_START;
   private y = 0;
   private last: Part = 'yard';
   private readonly parts: Record<Part, () => void> = {
-    yard: () => this.yard(), step: () => this.step(), cliff: () => this.cliff(), drop: () => this.drop(), pit: () => this.pit(), terraces: () => this.terraces(), balcony: () => this.balcony(), scaffold: () => this.scaffold(), building: () => this.building(), cellar: () => this.cellar(),
+    yard: () => this.yard(), step: () => this.step(), cliff: () => this.cliff(), drop: () => this.drop(), pit: () => this.pit(), terraces: () => this.terraces(), balcony: () => this.balcony(), scaffold: () => this.scaffold(), building: () => this.building(), cellar: () => this.cellar(), sewer: () => this.sewer(),
     stairsUp: () => this.stairs(1), stairsDown: () => this.stairs(-1), ladderUp: () => this.highWall(1), ladderDown: () => this.highWall(-1),
   };
   private open: Ground = { from: LEVEL_START, to: LEVEL_START, y: 0 };
@@ -158,6 +170,7 @@ export class Level {
   constructor(seed: number, buildings = BUILDINGS.least + (seed * 7919 + 3) % (BUILDINGS.most - BUILDINGS.least + 1)) {
     this.wanted = buildings;
     this.dice = (seed * 16807 + 1234577) % 2147483646 + 1;
+    this.other = (seed * 69621 + 7654321) % 2147483646 + 1;
     this.floor(14.5);
     this.thing('sword', 2.4);
     this.crate(5.4);
@@ -197,6 +210,15 @@ export class Level {
   private roll(): number {
     this.dice = this.dice * 48271 % 2147483647;
     return this.dice / 2147483647;
+  }
+
+  // with luck of its own, so that everything else stays where it is
+  private apart(does: () => void): void {
+    const { dice } = this;
+    this.dice = this.other;
+    does();
+    this.other = this.dice;
+    this.dice = dice;
   }
 
   private between(least: number, most: number): number {
@@ -278,8 +300,8 @@ export class Level {
     this.cargo = [...this.cargo.slice(-9), { from: x - size / 2, to: x + size / 2, y, top: y + size }];
   }
 
-  private door(x: number, y: number, height?: number): void {
-    this.stretch.things.push({ kind: 'door', x, y, loose: this.roll() < 0.4, ...(height && { height }) });
+  private door(x: number, y: number, height?: number, barred = false): void {
+    this.stretch.things.push({ kind: 'door', x, y, loose: this.roll() < 0.4, ...(height && { height }), ...(barred && { barred: 1 as const }) });
   }
 
   private flight(stairs: Stairs): void {
@@ -475,13 +497,17 @@ export class Level {
     this.floor(3);
     const { indoors: toughness, y } = this, lots: Lot[] = [];
     let at = this.x;
+    const barred = this.barricade();
+    if (barred) at += barred.street;
     for (let more = true; more;) {
-      const storeys = this.oneOf(toughness < 0.15 ? [1] : toughness < 0.3 ? [1, 2, 2] : toughness < 0.6 ? [1, 2, 2, 3] : [2, 3, 3]), width = this.between(storeys > 1 ? 11 : 9, 18);
-      lots.push({ from: at, to: at + width, storeys, holes: [], doors: [] });
+      const storeys = this.oneOf(toughness < 0.15 ? [1, 2] : toughness < 0.3 ? [1, 2, 2] : toughness < 0.6 ? [1, 2, 2, 3] : [2, 3, 3]), width = this.between(storeys > 1 ? 11 : 9, 18);
+      lots.push({ from: at, to: at + width, storeys: barred?.by === 'window' ? Math.max(2, storeys) : storeys, holes: [], doors: [], ...(barred && lots.length === 0 && { barred: barred.by }) });
       more = ++this.built < this.wanted && lots.length < 3 && this.roll() < NEIGHBOUR;
       at += width + (more ? this.between(4.5, 8) : 0);
     }
     const links = lots.slice(1).map((right, i) => ({ left: lots[i]!, right, way: this.roll() < LINKED ? (lots[i]!.storeys > 1 && right.storeys > 1 && this.roll() < 0.65 ? 'bridge' : 'tunnel') : 'street' }));
+    if (barred?.by === 'sewer') this.sewerInto(lots[0]!);
+    if (barred?.by === 'window') this.perch(lots[0]!.from);
     for (const { left, right, way } of links) {
       if (way === 'tunnel') this.tunnel(left, right);
       if (way === 'bridge') this.bridge(left, right);
@@ -490,6 +516,62 @@ export class Level {
     for (const [i, lot] of lots.entries()) this.raise(lot, y, i === 0, i === lots.length - 1);
     for (const { left, right } of links) if (this.roll() < 0.7) this.guards(left.to + 1.2, right.from - 1.2);
     this.floor(3);
+  }
+
+  // whether they have, what way is left, and how much street that takes
+  private barricade(): { by: 'sewer' | 'window'; street: number } | null {
+    let found: { by: 'sewer' | 'window'; street: number } | null = null;
+    this.apart(() => {
+      if (this.roll() < this.ramp(...BARRICADED)) found = this.roll() < 0.5 ? { by: 'sewer', street: this.between(...SEWER.under) } : { by: 'window', street: this.between(8, 10) };
+    });
+    return found;
+  }
+
+  // down a manhole, along under the street, and up through the basement. that is the way on, the street only leads to the door
+  private sewerInto(house: Lot): void {
+    this.apart(() => {
+      const { y } = this, end = house.from + this.between(...SEWER.basement), { from, ladders: [down, up], lid } = this.sewers(end, house.from);
+      this.lids.push({ ...lid, from: house.from });
+      this.door(house.from, y - STOREY);
+      this.furnish(house.from, end, y - STOREY, [spot(up)], 'works', false, true);
+      house.holes.push(up);
+      this.turns.push({ x: down, y, go: 'down' }, { x: up, y: y - STOREY, go: 'up' });
+      this.guards(from + 3, house.from - 1.5, y - STOREY);
+    });
+  }
+
+  // from here to there, under a lid, with a ladder at either end. the last bit may be something else
+  private sewers(end: number, until = end): { from: number; ladders: [number, number]; lid: Platform } {
+    this.floor(1, { covered: true });
+    const { x: from, y } = this, ladders: [number, number] = [from + 0.9, end - 0.9];
+    this.y = y - STOREY;
+    this.floor(end - from, { covered: true });
+    const lid = this.slab(from - 0.05, end + 0.05, y, false);
+    for (const x of ladders) this.ladder(x, this.y, y);
+    this.furnish(from, until, this.y, ladders.map(spot), 'sewer', this.roll() < this.ramp(0.2, 0.7), true);
+    this.y = y;
+    return { from, ladders, lid };
+  }
+
+  // for whoever would rather not walk along the street, or is curious
+  private sewer(): void {
+    this.floor(2);
+    const { y } = this, { from, ladders, lid } = this.sewers(this.x + this.between(...SEWER.along));
+    this.lids.push(lid);
+    this.guards(from + 3, lid.to - 3, y - STOREY);
+    this.thing(this.oneOf(GUNS), (from + lid.to) / 2 + this.between(-3, 3), y - STOREY);
+    this.guards(ladders[0] + 3, ladders[1] - 2);
+    this.floor(3, { covered: true });
+  }
+
+  // somewhere to jump from, as high as the floor behind the window
+  private perch(house: number): void {
+    this.apart(() => {
+      const right = house - this.between(...PERCH.gap), left = right - this.between(...PERCH.wide), y = this.y + STOREY;
+      this.slab(left, right, y);
+      this.ladderOutside(left, this.y, y, -1);
+      this.turns.push({ x: left - LANDING / 2, y: this.y, go: 'up' });
+    });
   }
 
   // down a ladder in one house and up another in the next
@@ -522,7 +604,7 @@ export class Level {
   }
 
   // Rooms with doors between them, a ladder to every floor above, and windows up there for whoever is in a hurry.
-  private raise({ from, to, storeys, holes, doors: links }: Lot, ground: number, first: boolean, last: boolean, themes?: readonly Theme[]): void {
+  private raise({ from, to, storeys, holes, doors: links, barred }: Lot, ground: number, first: boolean, last: boolean, themes?: readonly Theme[]): void {
     let below = holes, open = false;
     this.at = to;
     for (let storey = 0; storey < storeys; storey++) {
@@ -531,16 +613,23 @@ export class Level {
       // nobody opens a door onto a ladder
       const doors = inner.map(share => this.beside(from + share * (to - from), from + 2, to - 2, below.map(spot), ROUND_LADDER)).filter(x => x !== null), bounds = [from, ...doors, to];
       const wanted = !top || !(first || last) || this.roll() < 0.5, ladder = wanted ? this.beside(this.between(from + INDOORS, to - INDOORS), from + INDOORS, to - INDOORS, [...below.flatMap(x => [x - ROUND_LADDER, x, x + ROUND_LADDER]), ...doors].map(spot), INDOORS) : null;
+      const manned: number[] = [];
       for (const x of doors) this.door(x, y);
       for (const x of [from, to]) {
-        if (storey === 0 || links.some(link => link.x === x && link.storey === storey)) this.door(x, y);
-        else if (x === to || this.roll() < 0.5) this.thing('pane', x, y);
-        else this.wall(x, y);
+        // a barricade only with another way in, and on from there
+        if (storey === 0 || links.some(link => link.x === x && link.storey === storey)) this.door(x, y, undefined, barred && storey === 0 && x === from && (barred === 'sewer' || ladder !== null));
+        else if (barred === 'window' && storey === 1 && x === from) this.window(x, y);
+        else {
+          const glazed = x === to || this.roll() < 0.5;
+          this.apart(() => { if (this.front(x, y, glazed)) manned.push(x + (x === to ? -1 : 1) * INDOORS); });
+        }
       }
       for (const [i, right] of bounds.slice(1).entries()) {
         const here = this.roll() < 0.35 ? pick() : theme;
         this.furnish(bounds[i]!, right, y, [...below, ...(ladder === null ? [] : [ladder])].map(spot), here, this.roll() < ROOMS[here].dark * Math.min(1, this.ramp(-0.2, 2.6)), storey > 0);
       }
+      // on top of whatever stands there by now
+      this.apart(() => { for (const x of manned) this.post(x, y, this.oneOf(['gun', 'rifle'] as const)); });
       const linked = (x: number): boolean => links.some(link => link.x === x && link.storey === storey);
       this.slab(from - (top ? 0.3 : 0.05), to + (top ? 0.3 : 0.05), y + STOREY, top, { left: !linked(from), right: !linked(to) });
       if (ladder !== null) this.ladder(ladder, y, y + STOREY);
@@ -553,6 +642,17 @@ export class Level {
     if (this.roll() < 0.6) this.guards(from + 2, to - 1, roof);
     if (this.roll() < 0.6) this.thing(this.oneOf(['rifle', 'shotgun', 'gun'] as const), this.between((from + to) / 2, to - 1), roof);
     this.at = null;
+  }
+
+  // the outside of an upper floor, and whether somebody keeps an eye on the street from there
+  private front(x: number, y: number, glazed: boolean): boolean {
+    if (this.roll() < SILLS) this.window(x, y);
+    else if (glazed) this.thing('pane', x, y);
+    else {
+      this.wall(x, y);
+      return false;
+    }
+    return this.roll() < this.ramp(...LOOKOUTS);
   }
 
   // The front gate, a yard full of soldiers and their barracks. The way to the right ends here, at a wall nobody gets over.
@@ -710,8 +810,14 @@ export class Level {
     return mains;
   }
 
-  private wall(x: number, y: number): void {
-    const wall = { x, y, top: y + CEILING };
+  private window(x: number, y: number): void {
+    this.wall(x, y, y + WINDOW.sill);
+    this.wall(x, y + WINDOW.sill + WINDOW.high, y + CEILING);
+    this.thing('window', x, y);
+  }
+
+  private wall(x: number, y: number, top = y + CEILING): void {
+    const wall = { x, y, top };
     this.walls.push(wall);
     this.stretch.walls.push(wall);
   }

@@ -16,6 +16,8 @@ const NOWHERE = 90;
 const PATIENCE = 500;
 // steps without getting any further before he tries a ladder
 const LOST = 1500;
+// how far off he sees that a door is no use, and from where he jumps
+const DETOUR = 13, TAKE_OFF = 2.75;
 // steps before he has read that he can come back
 const READS = 60;
 
@@ -100,14 +102,33 @@ export class Hero {
     // out of a cellar, or up to where the way goes on
     this.lingers = x > this.furthest + 0.5 ? 0 : this.lingers + 1;
     this.furthest = Math.max(this.furthest, this.lingers === 0 ? x : -Infinity);
+    const barred = !inside && sim.doors.find(({ barred: shut, x: at, y }) => shut && at > x && at - x < DETOUR && floor > y - 0.3);
+    if (barred && level.pathAt(x + 0.1) >= barred.y - 0.3) {
+      const perch = this.leaps(sim, barred.y, x, floor, tap);
+      if (perch) return perch;
+    }
     const path = level.pathAt(x), lost = this.lingers > LOST, up = !inside && (lost || path - floor > 1.5) && level.ladders.filter(({ from, to }) => Math.abs(from - floor) < 0.3 && (lost || to <= path + 0.3)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
     if (up) {
       this.rises = Math.abs(up.x - x) < 0.15;
       return this.rises ? { ...NO_INPUT, interact: tap } : this.go(sim, up.x, x, floor, tap);
     }
+    const down = !inside && floor - path > 1.5 && level.ladders.filter(({ to, from }) => Math.abs(to - floor) < 0.3 && from >= path - 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    if (down && Math.abs(down.x - x) < 6) return Math.abs(down.x - x) < 0.15 ? { ...NO_INPUT, interact: tap } : this.go(sim, down.x, x, floor, tap);
     const climbs = this.way?.kind === 'ladder' || this.way?.kind === 'shaft';
     if (climbs && Math.abs(this.way!.x - x) < 0.15) return { ...NO_INPUT, interact: tap };
     return this.go(sim, !this.way ? x + 5 : climbs || this.way.kind === 'hole' ? this.way.x : this.way.foot, x, floor, tap);
+  }
+
+  // up to whatever is across from the window over a barricade, and through it
+  private leaps(sim: Simulation, ground: number, x: number, floor: number, tap: boolean): Input | null {
+    const window = sim.windows.find(({ x: at, low }) => at > x && at - x < DETOUR && low - ground > 2);
+    if (!window) return null;
+    if (sim.stickman.action === 'air') return { ...NO_INPUT, right: true };
+    if (floor - ground > 2) return { ...NO_INPUT, right: true, run: !sim.stickman.running && tap, up: window.x - x < TAKE_OFF };
+    const ladder = sim.level!.ladders.filter(({ x: at, from, to }) => at < window.x && window.x - at < DETOUR && Math.abs(from - ground) < 0.3 && to < window.low && to > window.low - 1.5).sort((a, b) => b.x - a.x)[0];
+    if (!ladder) return null;
+    this.rises = Math.abs(ladder.x - x) < 0.15;
+    return this.rises ? { ...NO_INPUT, interact: tap } : this.go(sim, ladder.x, x, floor, tap);
   }
 
   // through doors, and over whatever is in the way

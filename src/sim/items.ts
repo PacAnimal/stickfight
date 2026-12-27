@@ -402,13 +402,16 @@ export class Door {
   readonly serial: number;
   readonly glazed: boolean;
   shattered = false;
+  // the side everything they had is piled up on, until something blows it away
+  barred: 1 | -1 | null;
   // how high up bullets went through it
   readonly holes: number[] = [];
   readonly body: Body;
   private strength = DOOR_STRENGTH;
   private seconds = DOOR_SECONDS;
 
-  constructor(world: World, x: number, y = 0, top = Door.height, loose = false) {
+  constructor(world: World, x: number, y = 0, top = Door.height, loose = false, barred: 1 | -1 | null = null) {
+    this.barred = barred;
     this.x = x;
     this.y = y;
     this.top = top;
@@ -422,7 +425,7 @@ export class Door {
 
   // refuses to shut on somebody standing in it, and says whether it moved
   toggle(figures: { ragdoll: Ragdoll }[], way = this.way): boolean {
-    if (this.fallen || (this.open && figures.some(({ ragdoll }) => ragdoll.within(0.18, this.x) || ragdoll.across(this.x)))) return false;
+    if (this.fallen || this.barred || (this.open && figures.some(({ ragdoll }) => ragdoll.within(0.18, this.x) || ragdoll.across(this.x)))) return false;
     if (!this.open) this.way = way;
     this.move(!this.open, DOOR_SECONDS);
     return true;

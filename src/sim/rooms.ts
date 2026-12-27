@@ -1,7 +1,7 @@
 import type { Surface } from './events.ts';
 import type { DecorKind } from './scenery.ts';
 
-export type Theme = 'bare' | 'office' | 'lounge' | 'kitchen' | 'library' | 'servers' | 'factory' | 'laboratory' | 'tunnel' | 'walkway' | 'barracks' | 'bunker' | 'carpark' | 'works' | 'vault' | 'shaft' | 'washroom' | 'showers';
+export type Theme = 'bare' | 'office' | 'lounge' | 'kitchen' | 'library' | 'servers' | 'factory' | 'laboratory' | 'tunnel' | 'sewer' | 'walkway' | 'barracks' | 'bunker' | 'carpark' | 'works' | 'vault' | 'shaft' | 'washroom' | 'showers';
 // no ordinary building has one
 const ELSEWHERE = { after: Infinity, weight: 0 };
 // after and until say how far along the way it turns up, from 0 to 1. rows are the things that stand side by side in it. piped ones have pipes along the ceiling, wherever they are. in one that repeats, the same thing may stand there twice in a row
@@ -19,6 +19,7 @@ export const ROOMS: Record<Theme, Room> = {
   washroom: { after: 0.16, weight: 1.6, stands: ['cubicle', 'cubicle', 'cubicle', 'sink', 'sink', 'urinal'], hangs: ['clock', 'extinguisher'], dark: 0.3, floor: 'tiles', repeats: true },
   showers: { after: 0.3, weight: 1.2, stands: ['shower', 'shower', 'shower', 'shower', 'locker', 'sink'], hangs: ['clock'], dark: 0.3, floor: 'tiles', repeats: true },
   tunnel: { ...ELSEWHERE, stands: ['barrels', 'sandbags', 'pump'], hangs: ['pipes', 'pipes', 'fusebox', 'junction'], dark: 0.5, floor: 'wet', piped: true },
+  sewer: { ...ELSEWHERE, stands: ['barrels', 'pump', 'barrels'], hangs: ['pipes', 'pipes', 'junction', 'warning'], dark: 0.5, floor: 'wet', piped: true },
   walkway: { ...ELSEWHERE, stands: ['plant', 'plant', 'armchair', 'statue', 'vending'], hangs: ['extinguisher'], dark: 0, floor: 'carpet' },
   barracks: { ...ELSEWHERE, stands: ['locker', 'locker', 'desk', 'sandbags'], hangs: ['clock', 'warning', 'extinguisher', 'fusebox'], rows: 'bunk', dark: 0.3, floor: 'parquet' },
   bunker: { ...ELSEWHERE, stands: ['sandbags', 'sandbags', 'locker', 'console', 'barrels'], hangs: ['warning', 'fusebox', 'junction', 'pipes', 'screen'], dark: 0.4, floor: 'floor' },

@@ -162,6 +162,8 @@ export const LEAPS: Leap[] = [
   // running on nothing
   { move: flying(0.7, PUSH_OFF, [pose(-6, -12, [80, 0, 70], [-40, -80, -20], [-60, -10], [70, 120]), pose(-6, -12, [-40, -80, -20], [80, 0, 70], [70, 120], [-60, -10]), pose(-6, -12, [80, 0, 70], [-40, -80, -20], [-60, -10], [70, 120]), OPEN]), up: 3.4, away: 3, lands: 'roll' },
 ];
+// head first through an opening
+export const THROUGH_WINDOW: Leap = { ...LEAPS.find(({ lands }) => lands === 'hands')!, up: 3, away: 4.2 };
 // off the edge at a run, without a word to anybody
 export const TUMBLES = LEAPS.filter(({ lands }) => lands !== 'kneel');
 

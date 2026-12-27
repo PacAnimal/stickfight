@@ -38,7 +38,7 @@ const COMMITTED_SECONDS = 0.28;
 const RELOADED_REST = 1.5;
 
 // what stands in his way, and how to get past it
-export interface Terrain { emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
+export interface Terrain { emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
 // how far he goes for a weapon, how long he looks at it first, and when he gives up on it
 const TEMPTING_DISTANCE = 4;
 const TEMPTED_SECONDS = 0.7;
@@ -79,7 +79,15 @@ const DIVING_SECONDS = 0.42;
 const HUNTING = { jumps: 4, steps: 1.6 };
 // from another floor: how far he shoots, and how many times before he comes himself
 const SNIPING_DISTANCE = 8;
+// and from a window
+const WATCHING_DISTANCE = 9;
 const SNIPED = { least: 1, most: 3.99 };
+// from a window he keeps at it longer
+const SNIPED_INDOORS = { least: 3, most: 6.99 };
+// he has to be this near a window to break it with his gun
+const WINDOW_REACH = 0.75;
+const AT_SILL = 0.42;
+const STEADY = 0.25;
 // what he needs over an edge to get past it, and to jump off it, metres
 const OVER_THE_EDGE = { out: 0.6, standing: 1.65, jumping: 2.6 };
 // no wall higher than this can be jumped at
@@ -123,6 +131,7 @@ export class Fighter {
   private descent: AttackKind | null | undefined;
   private sniped = 0;
   private patience = 0;
+  private posted = false;
   private heldUp = 0;
   private shoves = 0;
   private fetching: { item: Item; time: number; tempted: number } | null = null;
@@ -204,7 +213,8 @@ export class Fighter {
     const { x } = self.ragdoll.centre(), gap = foe.ragdoll.centre().x - x, side = Math.sign(gap);
     const { height } = self.ragdoll.floor(), indoors = terrain.ledges.length > 0;
     const shut = doors.find(d => !d.open && Math.abs(d.y - height) < 1 && (d.x - x) * side > 0 && Math.abs(d.x - x) < Math.abs(gap));
-    this.alert ||= self.health < MAX_HEALTH || (!shut && Math.abs(gap) < (indoors ? LOOKOUT_DISTANCE : NOTICE_DISTANCE) && (!indoors || terrain.sees(self, foe)));
+    const window = Math.abs(self.feet().y - foe.feet().y) > OTHER_FLOOR && isGun(self.holding?.kind) && !self.holding!.spent ? terrain.lookout(self, foe) : null;
+    this.alert ||= self.health < MAX_HEALTH || (!shut && Math.abs(gap) < (window ? WATCHING_DISTANCE : indoors ? LOOKOUT_DISTANCE : NOTICE_DISTANCE) && (!indoors || window !== null || terrain.sees(self, foe)));
     if (self.action === 'down') return this.getUp(self, dt);
     if (foe.action !== 'down') this.stomped = false;
     if (this.alert && turn && !shut && !self.helpless && self.above(foe) && !foe.dead && !this.stomped) return this.stomp(self, foe, gap);
@@ -225,11 +235,14 @@ export class Fighter {
     if (errand) return errand;
     const swagger = this.swagger(self, foe, Math.abs(gap));
     if (swagger) return swagger;
+    const leans = window && !shut ? this.breakOut(self, window.x - x, window.glazed) : null;
+    if (leans) return leans;
     const snipes = shut ? null : this.snipe(self, foe, terrain, gap, aimed, dt, turn);
     if (snipes) return snipes;
-    const way = terrain.ledges.length > 0 && !shut ? this.travel(self, foe, terrain) : null;
+    const way = terrain.ledges.length > 0 && (!shut || shut.barred) ? this.travel(self, foe, terrain) : null;
     if (way) return way;
     const input = { ...NO_INPUT };
+    if (shut?.barred) return input;
     if (isGun(self.holding?.kind) && !self.holding!.spent && !shut && self.ragdoll.facing === side && Math.abs(gap) < SHOOTING_DISTANCE) return this.gunplay(self, foe, Math.abs(gap), aimed, dt, turn);
     if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
     if (self.running !== (this.runs && Math.abs(gap) > RUN_UP)) input.run = true;
@@ -396,14 +409,27 @@ export class Fighter {
   // with a gun and a clear view he has a few goes from up there first
   private snipe(self: Stickman, foe: Stickman, terrain: Terrain, gap: number, aimed: number, dt: number, turn: boolean): Input | null {
     const high = Math.abs(self.feet().y - foe.feet().y) > OTHER_FLOOR;
-    if (!high && self.action !== 'air') this.sniped = 0;
-    if (!high || !isGun(self.holding?.kind) || self.holding!.spent || self.clinging || self.action === 'air' || Math.abs(gap) > SNIPING_DISTANCE || !terrain.sees(self, foe)) return null;
-    if (this.sniped === 0) this.patience = Math.floor(this.between(SNIPED));
+    if (!high && self.action !== 'air') {
+      this.sniped = 0;
+      this.posted = false;
+    }
+    if (!high || !isGun(self.holding?.kind) || self.holding!.spent || self.clinging || self.action === 'air' || Math.abs(gap) > (this.posted ? WATCHING_DISTANCE : SNIPING_DISTANCE) || !terrain.sees(self, foe)) return null;
+    if (this.sniped === 0) this.patience = Math.floor(this.between(this.posted ? SNIPED_INDOORS : SNIPED));
     if (this.sniped > 0 && this.sniped >= this.patience) return null;
     if (Math.abs(gap) > ON_TOP && self.ragdoll.facing !== Math.sign(gap)) return { ...NO_INPUT, [gap > 0 ? 'right' : 'left']: true };
     const input = this.gunplay(self, foe, Math.max(REACH, Math.abs(gap)), aimed, dt, turn);
     if (input.lightPunch) this.sniped++;
     return input;
+  }
+
+  // up to the window, and out with the glass
+  private breakOut(self: Stickman, off: number, glazed: boolean): Input | null {
+    this.posted = true;
+    if (self.attack) return NO_INPUT;
+    if (Math.abs(off) > (glazed ? WINDOW_REACH : AT_SILL) || self.ragdoll.facing !== Math.sign(off)) return { ...NO_INPUT, [off > 0 ? 'right' : 'left']: true };
+    // or the swing takes him along with it
+    if (Math.abs(self.ragdoll.velocity().x) > STEADY) return NO_INPUT;
+    return glazed ? { ...NO_INPUT, heavyPunch: true } : null;
   }
 
   private plans({ holding, armless }: Stickman): AttackKind | null {

@@ -15,8 +15,8 @@ import { runShape } from './piping.ts';
 import { ballArt, cabinetDoor, hourOf, canisterArt, kitArt, decorShape } from './furniture.ts';
 import { flames } from './fire.ts';
 import { SHEDDING_SECONDS, shedding } from './shedding.ts';
-import { interiorShape, vista } from './walls.ts';
-import { DARK, doorArt, darkness, inTheDark, ladderShape, lampShape, lightCone, paneArt, wallShape } from './world.ts';
+import { interiorShape, sewage, vista } from './walls.ts';
+import { barricade, DARK, doorArt, darkness, inTheDark, ladderShape, lampShape, lightCone, paneArt, wallShape } from './world.ts';
 import { Brush, type Paint } from './brush.ts';
 import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, effectLines, enemies, faded, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, grenadeShape, itemShapes, keepsakeShape, LABEL_OFFSET, landings, muzzleFlash, propShape, shards, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
 
@@ -322,6 +322,7 @@ export class GameScene extends Phaser.Scene {
       const half = Door.thickness / 2, low = door.y + Door.height, high = door.y + door.top;
       this.polygon([{ x: door.x - half, y: low }, { x: door.x - half, y: high }, { x: door.x + half, y: high }, { x: door.x + half, y: low }], 0xffffff);
       this.paint(doorArt(door));
+      this.paint(barricade(door));
       this.pen.lineStyle(2, 0x000000);
     }
     for (const prop of props) {
@@ -356,6 +357,7 @@ export class GameScene extends Phaser.Scene {
     drawItems(true);
     for (const grenade of this.sim.grenades) this.paint(grenadeShape(grenade));
     for (const figure of this.sim.figures()) for (const { shape, colour } of belongings(figure)) this.capsule(shape, colour);
+    for (const room of this.roomsInView()) this.paint(sewage(room, this.sim.time));
     // over whoever is on his way through
     for (const hole of holes) {
       this.pen.fillStyle(EARTH, HOLE_OPACITY);

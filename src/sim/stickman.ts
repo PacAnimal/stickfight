@@ -7,7 +7,7 @@ import { idlesFor, PATCHING, SMOKE_BLOWN, type Errand, type Idle, type Trinket }
 import { descentsWith } from './descents.ts';
 import { CRAMPED, HEADBUTTS, KNEES, UPHILL, DOWNHILL, GUARDS, BACK_KICK, BULLET_DIVE, BULLET_LEAN, DIVE_SHOT, FOUND, GUN_KATAS, CLUB_DROPS, CLUB_SLIDES, THROW, PUSHED_OFF, FLOOR_KICK, STOMP, TAUNTS, type Taunt, type Touch, AIR_PUNCHES, ATTACK_KINDS, HANGING_KICKS, hangingAt, CLIMBING_KICKS, RAPID_KICKS, RAPID_SECONDS, GUN_SHOVES, GUN_THROW, KATA_SHOTS, KATA_TURNS, LOW_PUNCHES, RISING_UPPERCUT, ATTACKS, BULLETS, FLIP_KICK, drawingAt, DRILLS, FLYING_KICKS, IN_LINE, JUMP_KICKS, LOW_KICKS, MULE_KICK, VAULT, SLIDE_KICK, SWORD_SLIDES, SWORD_DROPS, SWORD_SPINS, BLIND_THRUST, RAISED_BLADE, CROUCHED_SPIN, THROWS, type AttackKind, type AttackPhase, type Blow, type Move, type Spot } from './attacks.ts';
 import { ascending, bracing, holdAt, reachUp, TOPS, type Ascent, type Climbing, type Limb as Holding, type Start, type Top } from './ascents.ts';
-import { climbingAt, CLIMBS, DIVE_ROLL, HANDSTAND, hanging, KNELT, LEAPS, ROLL_OUT, TUMBLES, type Climb, type Leap, type Ledge } from './climbs.ts';
+import { climbingAt, CLIMBS, DIVE_ROLL, HANDSTAND, hanging, KNELT, LEAPS, ROLL_OUT, THROUGH_WINDOW, TUMBLES, type Climb, type Leap, type Ledge } from './climbs.ts';
 import { COMBOS, type Combo } from './combos.ts';
 import { CROWDED_MOVES, type CrowdedMove } from './crowded.ts';
 import type { Gore, SimEvent } from './events.ts';
@@ -30,11 +30,17 @@ export const NO_INPUT: Readonly<Input> = { left: false, right: false, up: false,
 
 export type Action = 'idle' | 'walk' | 'duck' | 'crawl' | 'slide' | 'skid' | 'gather' | 'air' | 'hang' | 'climb' | 'ladder' | 'land' | 'hurt' | 'pinned' | 'held' | 'down' | 'rise';
 
+// a window with a sill, whether there is glass in it or not
+export interface Opening { x: number; low: number; high: number }
+// How far off he can jump at one from the floor, and in the air, how much too high or low he may be, and when he is clear of it
+const DIVING_THROUGH = { from: 1.6, near: 1.1, off: 1.1, clear: 1, steepest: 6 };
+
 export interface Surroundings {
   items: readonly Item[];
   doors: readonly Door[];
   ledges: readonly Ledge[];
   ladders: readonly Ladder[];
+  windows: readonly Opening[];
   figures(): Stickman[];
   emit(event: SimEvent): void;
   // whom the bullet hit
@@ -62,6 +68,8 @@ export interface Surroundings {
   duds(figure: Stickman): Grenade[];
   pocket(grenade: Grenade): void;
   pull(figure: Stickman): Grenade;
+  // from the inside he can clear it away
+  unbar(door: Door): void;
   // what he has lost and could put on again
   keepsakes(figure: Stickman): Keepsake[];
   loses(kind: Keepsake['kind'], at: Point, velocity: Point, burnt?: number): void;
@@ -127,6 +135,8 @@ const GATHER_SECONDS = 0.1;
 const LAND_SECONDS = 0.14;
 // a fall this fast is no ordinary jump: he rolls out of it if he is going anywhere, or takes a moment
 const HARD_LANDING = 6;
+// and out of one from this high up he rolls whether he was going anywhere or not
+const LONG_FALL = 8.5;
 // the chance that he blows the smoke away, for every time he has not since he last did, and how long after the shot it is still there
 const SMOKE_BLOWING_CHANCE = 0.25;
 const SAVOURING_SECONDS = 0.55;
@@ -803,6 +813,8 @@ export class Stickman {
   // on his way down through a floor
   private sinks = false;
   private leap: Leap | null = null;
+  // on his way through it
+  private opening: Opening | null = null;
   private kneels = false;
   private stillTime = 0;
   private downTime = 0;
@@ -1431,7 +1443,8 @@ export class Stickman {
 
   update(told: Input, dt: number, around: Surroundings): void {
     this.stunned = Math.max(0, this.stunned - dt);
-    const input = this.stunned > 0 ? NO_INPUT : told, downPressed = input.down && !this.held.down;
+    // nothing breaks off a dive halfway through the wall
+    const input = this.stunned > 0 ? NO_INPUT : this.opening ? { ...NO_INPUT, left: told.left, right: told.right } : told, downPressed = input.down && !this.held.down;
     const jumpPressed = input.up && !this.held.up;
     const interactPressed = input.interact && !this.held.interact;
     this.actionTime += dt;
@@ -1979,6 +1992,8 @@ export class Stickman {
     if (this.attack?.duel) return;
     if (this.action === 'air') {
       if (this.sinks) return;
+      if (this.passesThrough()) return;
+      if (this.divesThrough(steer, DIVING_THROUGH.near, around)) return;
       if (this.meetsWall(steer, around) || this.catches(steer, around)) return;
       if (this.risesFromAir(steer, around)) return;
       if (this.ragdoll.ghost && !this.hold && this.actionTime > KICKED_OFF_SECONDS) this.ragdoll.ghost = false;
@@ -1997,6 +2012,8 @@ export class Stickman {
     } else if (onFeet && !this.grounded) {
       if (this.action === 'walk' && this.gait > SLIDING_GAIT && !this.hunting && this.deepAhead(this.ragdoll.end('torso', 'end').y - STANDING_HIPS, around) && this.roll() < TUMBLE_CHANCE) return this.leapOff(this.pick(TUMBLES), around);
       this.enter('air', 0.15);
+    } else if (onFeet && jumpPressed && this.divesThrough(steer || this.ragdoll.facing, DIVING_THROUGH.from, around)) {
+      return;
     } else if (onFeet && this.risesAhead(steer, jumpPressed, around)) {
       return;
     } else if (onFeet && (jumpPressed || (this.held.up && steer === this.ragdoll.facing && this.ledgeAhead(steer, around)))) {
@@ -2473,7 +2490,7 @@ export class Stickman {
     if (this.ragdoll.ghost) this.sinceHold = 0;
     // half through the floor at the top of a ladder he falls the rest of the way, whatever made him let go
     this.sinks = this.ragdoll.ghost = this.rung !== null && this.ragdoll.end('torso', 'end').y > this.rung.ladder.from + THROUGH_THE_TOP && this.ragdoll.embedded;
-    this.hold = this.rung = this.rising = null;
+    this.hold = this.rung = this.rising = this.opening = null;
   }
 
   // the drawing he is at, and where his hips and hands belong
@@ -2816,10 +2833,35 @@ export class Stickman {
     }
   }
 
+  // through the window he is heading for, glass or no glass
+  private divesThrough(steer: number, reach: number, around: Surroundings): boolean {
+    const { x, y } = this.ragdoll.centre(), { facing } = this.ragdoll, off = (opening: Opening): number => facing * (opening.x - x);
+    if (steer !== facing || (this.attack && !this.leap) || this.hold || this.lame || this.helpless || this.armless || (this.action === 'air' && facing * this.ragdoll.velocity().x < 1)) return false;
+    const opening = around.windows.find(one => off(one) > 0.1 && off(one) < reach && Math.abs((one.low + one.high) / 2 - y) < DIVING_THROUGH.off);
+    if (!opening) return false;
+    this.leapOff(THROUGH_WINDOW, around);
+    this.opening = opening;
+    this.ragdoll.ghost = true;
+    // so that he is in the middle of it when he gets there
+    const { x: across, y: rising } = this.ragdoll.velocity(), seconds = off(opening) / Math.abs(across);
+    this.ragdoll.addVelocity(0, clamp(((opening.low + opening.high) / 2 - y) / seconds + GRAVITY * seconds / 2, DIVING_THROUGH.steepest) - rising);
+    return true;
+  }
+
+  private passesThrough(): boolean {
+    if (!this.opening) return false;
+    const beyond = this.ragdoll.facing * (this.ragdoll.centre().x - this.opening.x) > DIVING_THROUGH.clear;
+    if (beyond) {
+      this.opening = null;
+      this.ragdoll.ghost = false;
+    }
+    return !beyond;
+  }
+
   // jumps off for show, and is down when it is over
-  private leapOff({ move, up, away }: Leap, around: Surroundings): void {
-    const { facing } = this.ragdoll, v = this.ragdoll.velocity(), high = Math.max(0.2, this.ragdoll.end('torso', 'end').y - this.floorAhead(around) - STANDING_HIPS);
-    this.leap = LEAPS.find(leap => leap.move === move)!;
+  private leapOff(leap: Leap, around: Surroundings): void {
+    const { move, up, away } = leap, { facing } = this.ragdoll, v = this.ragdoll.velocity(), high = Math.max(0.2, this.ragdoll.end('torso', 'end').y - this.floorAhead(around) - STANDING_HIPS);
+    this.leap = leap;
     this.ragdoll.addVelocity(facing * Math.max(away, facing * v.x) - v.x, up - v.y);
     around.emit({ kind: 'jump', ...this.feet(), strength: up });
     const seconds = (up + Math.sqrt(up * up + 2 * GRAVITY * high)) / GRAVITY;
@@ -2847,7 +2889,7 @@ export class Stickman {
     }
     const busy = this.attack !== null || this.lame !== null;
     if (!busy && leap?.lands === 'hands') return this.rollOut(DIVE_ROLL);
-    if (!busy && (leap ? leap.lands === 'roll' : hard && moving)) return this.rollOut(ROLL_OUT);
+    if (!this.attack && (this.fallSpeed > LONG_FALL || (!busy && (leap ? leap.lands === 'roll' : hard && moving)))) return this.rollOut(ROLL_OUT);
     // on one foot, and he runs on
     if (!busy && !leap && !hard && moving && this.gait > SLIDING_GAIT && (this.ragdoll.facing === 1 ? this.held.right : this.held.left)) {
       this.stridePhase = nearestPhase(this.target, runPose);
@@ -2880,6 +2922,11 @@ export class Stickman {
     const door = around.doors.find(d => !d.fallen && Math.abs(d.x - x) < DOOR_REACH && Math.abs(d.y - y) < 1 && Math.sign(d.x - x) === this.ragdoll.facing);
     if (this.stretchFor(around, door ? Math.abs(door.x - x) : LADDER.stretch)) return true;
     if (!door) return this.throwSword(around);
+    if (door.barred && door.barred !== this.ragdoll.facing) around.unbar(door);
+    if (door.barred) {
+      around.emit({ kind: 'thud', x: door.x, y: door.y + 1, strength: 3, material: 'wood' });
+      return true;
+    }
     if (!door.toggle(around.figures(), this.ragdoll.facing)) return false;
     around.emit({ kind: 'door', open: door.open, kicked: false, x: door.x, y: door.y + 1, strength: 0 });
     return true;
@@ -3731,6 +3778,13 @@ export class Stickman {
       const from = ragdoll.end(name, 'start'), to = ragdoll.end(name, 'end'), t = clamp01((x - from.x) / (to.x - from.x || 1));
       return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
     }).reduce((a, b) => off(b) < off(a) ? b : a);
+  }
+
+  // into a wall or the floor, with nothing he could do about it
+  crashed(damage: number): void {
+    if (this.untouchable) return;
+    this.health = Math.max(0, this.health - damage);
+    this.rattled ||= damage >= HARD_KNOCK;
   }
 
   // hit where he lies

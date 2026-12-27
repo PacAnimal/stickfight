@@ -63,6 +63,22 @@ export function doorArt(door: Door): Paint[] {
   return brush.round(x, y, 0.035, HANDLE, BLACK).line([[x, y], [x - (free.x - hinge.x) * 0.13, y]], BLACK, 4).line([[x, y], [x - (free.x - hinge.x) * 0.13, y]], HANDLE, 2).paints;
 }
 
+// boards across it, seen from the edge, and behind them everything they could carry
+export function barricade({ x, y, barred, serial }: Door): Paint[] {
+  if (!barred) return [];
+  const brush = new Brush({ x, y }), wood = 0xc79a62, box = (from: number, low: number, to: number, high: number, fill: number): void => void brush.box(Math.min(barred * from, barred * to), low, Math.max(barred * from, barred * to), high, fill, BLACK, 1.5);
+  const beam = (high: number, out: number): void => void brush.shape([[barred * 0.05, high], [barred * 0.05, high - 0.14], [barred * (out - 0.12), 0], [barred * out, 0]], wood, BLACK, 1.5);
+  beam(1.75, 1.15);
+  for (const [i, up] of [0.45, 1.05, 1.65].entries()) {
+    box(-0.11, up + (serial + i) % 3 * 0.03, -0.04, up + 0.16, wood);
+    box(0.04, up - 0.08, 0.11, up + 0.1, wood);
+  }
+  box(0.12, 0, 0.66, 0.5, 0x8d9aa4);
+  box(0.16, 0.5, 0.52, 0.86, PAINTS[(serial + 3) % PAINTS.length]!);
+  beam(0.95, 0.85);
+  return brush.paints;
+}
+
 export const wallShape = ({ x, y, top }: Wall, thickness: number): Paint[] => new Brush({ x, y }).box(-thickness / 2, 0, thickness / 2, top - y, WHITE).paints;
 
 export function lampShape(lamp: Lamp): Paint[] {

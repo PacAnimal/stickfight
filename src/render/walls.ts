@@ -1,5 +1,6 @@
 import { Brush, type Corner, type Paint, WHITE } from './brush.ts';
 import type { Interior } from '../sim/level.ts';
+import type { Point } from '../sim/ragdoll.ts';
 import type { Theme } from '../sim/rooms.ts';
 
 // What is behind it all: the walls of the rooms, and what can be seen far away outdoors. Pale, so that he stands out.
@@ -96,6 +97,17 @@ const WALLS: Record<Theme, (wall: Wall) => void> = {
   tunnel: wall => {
     concrete(wall, 0xe3e3df, 0xcfcfca);
   },
+  // brick under an arch every few metres, green as far up as it has ever been
+  sewer: ({ brush, from, to, high, style }) => {
+    brush.box(from, 0, to, high, 0xdde0d6, null);
+    every(0, high, 0.3, (y, i) => {
+      brush.line([[from, y], [to, y]], 0xcbd0c2, 1);
+      every(from, to, 0.9, (x, n) => brush.line([[x - (i % 2) * 0.45, y - 0.3], [x - (i % 2) * 0.45, y]], (n * 5 + i + style) % 7 ? 0xcbd0c2 : 0xb7bfa9, 1));
+    });
+    every(from, to, 4.2, x => brush.box(x - 0.2, 0, Math.min(to, x + 0.2), high, 0xc9cdbf, 0xb4b9a8, 1));
+    every(from + 2.1, to, 4.2, x => brush.round(x - 0.3, 0.85, 0.34, 0x8f9688, 0x6f766a).round(x - 0.3, 0.85, 0.24, 0x3c423a, null).box(x - 0.42, 0.1, x - 0.18, 0.72, 0xa9c79a, null));
+    brush.box(from, 0, to, 0.32, 0xb4c49f, null);
+  },
   // glass all along, with the street below
   walkway: ({ brush, from, to, high }) => {
     brush.box(from, 0, to, high, 0xe4f3f9, null).box(from, 0, to, 0.5, 0xd3dde2, null).box(from, high - 0.25, to, high, 0xd3dde2, null);
@@ -151,6 +163,16 @@ export function interiorShape({ from, to, y, top, style, theme }: Interior): Pai
   const brush = new Brush({ x: 0, y });
   WALLS[theme]({ brush, from, to, high: top - y, style });
   return brush.paints;
+}
+
+// what they wade through in there, in front of them
+export function sewage({ from, to, y, theme }: Interior, time: number): Paint[] {
+  if (theme !== 'sewer') return [];
+  const top = Array.from({ length: Math.ceil((to - from) / 0.25) + 1 }, (_, i): Point => {
+    const x = Math.min(to, from + i * 0.25);
+    return { x, y: y + 0.13 + 0.018 * Math.sin(x * 3.1 + time * 1.7) + 0.01 * Math.sin(x * 7.3 - time * 2.3) };
+  });
+  return [{ points: [{ x: from, y }, ...top, { x: to, y }], fill: 0x7fa06a, opacity: 0.6 }];
 }
 
 // how far it is between two kinds of view, and how much slower than him they go by

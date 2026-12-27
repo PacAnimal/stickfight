@@ -10,7 +10,7 @@ import { Grenade } from './grenade.ts';
 import { CANISTER, Canister } from './canister.ts';
 import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, OTHER_FLOOR, GROUND_CATEGORY, insideSomething, LITTER_CATEGORY, overlaps, type Point, LIMB } from './ragdoll.ts';
 import { isClub, Door, isGun, Item, ITEMS, type ItemKind, type Runway } from './items.ts';
-import { CRATE, DOORWAY_HEIGHT, Level, LEVEL_START, SLAB, STANDING_ROOM, treads, type Interior, type Platform, type Post, type Stairs, type Stretch } from './level.ts';
+import { CRATE, DOORWAY_HEIGHT, Level, LEVEL_START, SLAB, STANDING_ROOM, treads, WINDOW, type Interior, type Platform, type Post, type Stairs, type Stretch } from './level.ts';
 import { HEALTH_KIT, HealthKit } from './healthKit.ts';
 import { holeIn, isWired } from './piping.ts';
 import type { Ladder } from './ladders.ts';
@@ -18,7 +18,7 @@ import { crosses, Decor, DECOR, type Fire, FIRE, LAMP, Lamp, piecesOff, POWERS, 
 import { ROOMS } from './rooms.ts';
 import { Signpost } from './signpost.ts';
 import { HEAD_RADIUS, LIMB_RADIUS, SKELETON } from './skeleton.ts';
-import { markedAt, MAX_HEALTH, NO_INPUT, CIGARETTE_SECONDS, Stickman, TAKING_REACH, type Mark, type Input, type Strike, type Surroundings } from './stickman.ts';
+import { markedAt, MAX_HEALTH, NO_INPUT, CIGARETTE_SECONDS, Stickman, TAKING_REACH, type Mark, type Input, type Opening, type Strike, type Surroundings } from './stickman.ts';
 
 export const STEP = 1 / 120;
 // enough to hold an ankle together when a fast foot meets the floor
@@ -101,6 +101,11 @@ const DROPPED_FROM = 4;
 const GUNMAN_CHANCE = 0.15;
 // or a sword
 const SWORDSMAN_CHANCE = 0.15;
+
+// What it does to somebody knocked off his feet to end up against something: nothing below a safe speed, then in step with how high a fall of that speed is.
+// how near a window he stands to look out of it
+const AT_WINDOW = 0.45;
+const CRASHING = { floor: { safe: 5, harm: 0.7 }, wall: { safe: 3.2, harm: 0.8 }, again: 0.3 };
 
 // approach is each one's own share of the closing speed
 interface Touch { a: Body; b: Body; speed: number; approach: [a: number, b: number]; normal: Vec2; at: Vec2 }
@@ -193,6 +198,7 @@ export class Simulation implements Surroundings {
   readonly lamps: Lamp[] = [];
   readonly ledges: Ledge[] = [];
   readonly ladders: Ladder[] = [];
+  readonly windows: Opening[] = [];
   readonly casings: Body[] = [];
   // everything that happened in the latest step
   events: SimEvent[] = [];
@@ -213,6 +219,7 @@ export class Simulation implements Surroundings {
   private readonly frozen = new Set<Stickman>();
   private readonly seed: number;
   private deadSeconds = 0;
+  private readonly lastCrash = new WeakMap<Stickman, number>();
   private called = false;
   private kindled = 0;
   private pressed: Input = NO_INPUT;
@@ -302,12 +309,16 @@ export class Simulation implements Surroundings {
     this.stepCanisters();
     this.stepItems();
     this.keepApart();
+    const flying = new Map(this.figures().filter(({ dead, action }) => !dead && (action === 'down' || action === 'pinned')).map(figure => [figure, point(figure.ragdoll.velocity())]));
     this.world.step(STEP, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     this.steps++;
     this.stickman.ragdoll.untangle();
     for (const { figure, asleep } of this.crew) if (!asleep) figure.ragdoll.untangle();
     for (const item of this.items) item.skim();
-    for (const touch of this.touches) this.feel(touch);
+    for (const touch of this.touches) {
+      this.crash(touch, flying);
+      this.feel(touch);
+    }
     this.hitTouching();
     this.landThrows();
     this.puncture();
@@ -601,11 +612,22 @@ export class Simulation implements Surroundings {
     return this.open(from, other.ragdoll.end('torso', 'start')) || this.open(from, other.ragdoll.end('head', 'end'));
   }
 
+  // the nearest window he would have a clear view from, and whether there is glass in it, when he has none where he is
+  lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null {
+    if (this.sees(one, other)) return null;
+    const from = one.ragdoll.end('torso', 'start'), to = other.ragdoll.end('torso', 'start');
+    const panes = this.props.flatMap(prop => prop.kind === 'pane' ? [{ x: prop.body.getPosition().x, low: prop.body.getPosition().y - prop.size / 2, high: prop.body.getPosition().y + prop.size / 2, glazed: true }] : []);
+    const openings = [...panes, ...this.windows.filter(({ x, low }) => !panes.some(pane => pane.x === x && Math.abs(pane.low - low) < 0.1)).map(one => ({ ...one, glazed: false }))];
+    const { x, glazed } = openings.filter(({ x, low, high }) => (x - from.x) * (x - to.x) < 0 && from.y > low && from.y < high && this.open(from, { x, y: from.y }, true) && this.open({ x: x + Math.sign(from.x - x) * AT_WINDOW, y: from.y }, to, true)).sort((a, b) => Math.abs(a.x - from.x) - Math.abs(b.x - from.x))[0] ?? {};
+    return x === undefined ? null : { x, glazed: glazed! };
+  }
+
   // nothing solid in between, or only a door without its glass
-  open(from: Point, to: Point): boolean {
+  open(from: Point, to: Point, glass = false): boolean {
     let clear = true;
     this.world.rayCast(new Vec2(from.x, from.y), new Vec2(to.x, to.y), (fixture, at) => {
       const door = this.doors.find(({ body }) => body === fixture.getBody());
+      if (glass && materialOf(fixture.getBody()) === 'glass') return -1;
       if (door ? door.open || (door.shattered && door.inGlass(at.y - door.y)) : fixture.isSensor() || fixture.getBody().isDynamic()) return -1;
       clear = false;
       return 0;
@@ -725,6 +747,20 @@ export class Simulation implements Surroundings {
     const normal = Vec2.clone(manifold.normal), point = Vec2.clone(at);
     const approach: Touch['approach'] = [Vec2.dot(a.getLinearVelocityFromWorldPoint(point), normal), -Vec2.dot(b.getLinearVelocityFromWorldPoint(point), normal)];
     this.touches.push({ a, b, normal, at: point, approach, speed: approach[0] + approach[1] });
+  }
+
+  // all of him counts, whichever part of him gets there first
+  private crash({ a, b, normal, at }: Touch, flying: Map<Stickman, Point>): void {
+    for (const [figure, { x, y }] of flying) {
+      const side = figure.ragdoll.has(a) ? 1 : figure.ragdoll.has(b) ? -1 : 0, thing = side > 0 ? b : a;
+      if (side === 0 || !thing.isStatic() || materialOf(thing) === 'glass' || this.time - (this.lastCrash.get(figure) ?? -1) < CRASHING.again) continue;
+      const speed = side * (x * normal.x + y * normal.y), { safe, harm } = CRASHING[Math.abs(normal.y) > 0.5 ? 'floor' : 'wall'];
+      if (speed <= safe) continue;
+      this.lastCrash.set(figure, this.time);
+      // his trunk is heard anyway
+      if (!figure.ragdoll.isTrunk(side > 0 ? a : b)) this.emit({ kind: 'thud', x: at.x, y: at.y, strength: speed, material: 'flesh' });
+      figure.crashed(harm * (speed * speed - safe * safe) * figure.feels);
+    }
   }
 
   private feel(touch: Touch): void {
@@ -988,6 +1024,7 @@ export class Simulation implements Surroundings {
 
   // away from the boot or the gun, into whoever stands behind it
   private kickIn(door: Door, by: Stickman | null, way: 1 | -1, blow: { y: number; strength: number; blasted?: true }): void {
+    if (door.barred) return this.emit({ kind: 'thud', x: door.x, y: blow.y, strength: 6, material: 'wood' });
     if (blow.blasted) this.breakGlass(door, way);
     door.kickOpen(way, this.runway(door, way), blow.blasted ? blow.y - door.y : null);
     this.emit({ kind: 'door', open: true, kicked: true, direction: way, x: door.x, ...blow, ...(door.fallen && { torn: true as const }) });
@@ -997,6 +1034,14 @@ export class Simulation implements Surroundings {
       victim.hurt(DOOR_SWUNG, way, this);
       this.emit({ kind: 'thud', x, y: victim.ragdoll.centre().y, strength: 5, material: 'flesh' });
     }
+  }
+
+  // boards and all
+  unbar(door: Door): void {
+    const { x, y, barred } = door;
+    if (!barred) return;
+    door.barred = null;
+    for (const up of [0.4, 1, 1.6]) this.emit({ kind: 'smash', x: x + barred * 0.3, y: y + up, size: 0.4, angle: up, direction: barred, strength: 5 });
   }
 
   // the clear way for a door that comes off
@@ -1212,7 +1257,10 @@ export class Simulation implements Surroundings {
       else lamp.push(2 * way(lamp.bulb.x));
     }
     for (const kit of this.kits) if (off(kit.at) < BLAST.reach) kit.hangs = false;
-    for (const door of this.doors) if (!door.open && !door.fallen && Math.abs(door.x - at.x) < BLAST.wrecks && at.y > door.y - 0.2 && at.y < door.y + Door.height) this.kickIn(door, null, way(door.x), { y: at.y, strength: 8, blasted: true });
+    for (const door of this.doors) if (!door.open && !door.fallen && Math.abs(door.x - at.x) < BLAST.wrecks && at.y > door.y - 0.2 && at.y < door.y + Door.height) {
+      this.unbar(door);
+      this.kickIn(door, null, way(door.x), { y: at.y, strength: 8, blasted: true });
+    }
   }
 
   private toss(body: Body, at: Point): void {
@@ -1291,6 +1339,11 @@ export class Simulation implements Surroundings {
           else if (thing.near(at, 0)) hit(thing, touching(half > 0 ? point : at), power, ragdoll.facing, strike, half > 0 && thing.kind !== PUNCTURED, strike.weapon);
         }
         if (!strike.weapon) this.knockLamps(figure, strike, limb, 0);
+        // what he holds goes through things rather than into them
+        else for (const prop of this.props) if (prop.kind === 'pane') {
+          const { x, y } = prop.body.getPosition();
+          if (Math.abs(x - at.x) < ITEMS[strike.weapon].length / 2 && Math.abs(y - at.y) < prop.size / 2 && (x - middle.x) * ragdoll.facing > 0) this.damage(prop.body, prop.strength, ragdoll.facing);
+        }
       }
     }
   }
@@ -1425,7 +1478,7 @@ export class Simulation implements Surroundings {
     let awake = this.crew.filter(({ asleep }) => !asleep).length;
     for (const member of this.crew.filter(({ asleep }) => asleep)) {
       const at = member.figure.ragdoll.centre(), heard = noise && Math.abs(at.x - x) < ASLEEP.heard;
-      if (!here(member) && (awake >= MOST_AWAKE || !(heard || (Math.abs(at.x - x) < ASLEEP.away && (Math.abs(at.y - y) < ASLEEP.height || (Math.abs(at.y - y) < ASLEEP.seen && this.sees(member.figure, this.stickman))))))) continue;
+      if (!here(member) && (awake >= MOST_AWAKE || !(heard || (Math.abs(at.x - x) < ASLEEP.away && (Math.abs(at.y - y) < ASLEEP.height || (Math.abs(at.y - y) < ASLEEP.seen && (this.sees(member.figure, this.stickman) || (isGun(member.figure.holding?.kind) && this.lookout(member.figure, this.stickman))))))))) continue;
       this.rouse(member, true);
       if (heard) member.mind?.startle();
       awake++;
@@ -1474,8 +1527,12 @@ export class Simulation implements Surroundings {
       if (kind === 'crate' && thing.size > CRATE) this.addCargo(x, y, thing.size);
       else if (kind === 'crate') this.addCrate(x, y + thing.size / 2, thing.size);
       else if (kind === 'ball') this.addBall(x, y);
-      else if (kind === 'door') this.addDoor(this.ground, x, y, thing.height ?? DOORWAY_HEIGHT + 0.9, thing.loose);
+      else if (kind === 'door') this.addDoor(this.ground, x, y, thing.height ?? DOORWAY_HEIGHT + 0.9, thing.loose, thing.barred);
       else if (kind === 'pane') this.addPane(x, y);
+      else if (kind === 'window') {
+        this.addPane(x, y + WINDOW.sill, WINDOW.high);
+        this.windows.push({ x, low: y + WINDOW.sill, high: y + WINDOW.sill + WINDOW.high });
+      }
       else {
         const item = this.lay(kind, x, y);
         if ('lean' in thing && thing.lean !== undefined) item.prop({ x, y: y + ITEMS[kind].length / 2 * Math.cos(thing.lean * Math.PI / 180) + 0.02 }, thing.lean);
@@ -1544,8 +1601,8 @@ export class Simulation implements Surroundings {
     for (const door of this.doors) door.kickOpen();
   }
 
-  private addDoor(ground: Body, x: number, y = 0, top = WALL_TOP, loose = false): void {
-    this.doors.push(new Door(this.world, x, y, top, loose));
+  private addDoor(ground: Body, x: number, y = 0, top = WALL_TOP, loose = false, barred?: 1 | -1): void {
+    this.doors.push(new Door(this.world, x, y, top, loose, barred));
     const wall = (top - Door.height) / 2;
     ground.createFixture(new Box(Door.thickness / 2, wall, new Vec2(x, y + Door.height + wall)), { friction: 0 });
   }
@@ -1557,11 +1614,11 @@ export class Simulation implements Surroundings {
     this.props.push({ kind: 'crate', body, size, strength: CRATE_STRENGTH, pushed: 1, ledges: [], serial: serialOf(x, y), full: CRATE_STRENGTH });
   }
 
-  private addPane(x: number, y: number): void {
-    const body = this.world.createBody({ type: 'static', position: new Vec2(x, y + PANE.height / 2) });
+  private addPane(x: number, y: number, height = PANE.height): void {
+    const body = this.world.createBody({ type: 'static', position: new Vec2(x, y + height / 2) });
     madeOf(body, 'glass');
-    body.createFixture(new Box(PANE.width / 2, PANE.height / 2), { friction: 0 });
-    this.props.push({ kind: 'pane', body, width: PANE.width, size: PANE.height, strength: PANE.strength, pushed: 1, ledges: [], serial: serialOf(x, y) });
+    body.createFixture(new Box(PANE.width / 2, height / 2), { friction: 0 });
+    this.props.push({ kind: 'pane', body, width: PANE.width, size: height, strength: PANE.strength, pushed: 1, ledges: [], serial: serialOf(x, y) });
   }
 
   // too heavy to move, and part of the floor for as long as it is in one piece

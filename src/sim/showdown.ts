@@ -4,7 +4,7 @@ import { isGun, type Door, type ItemKind } from './items.ts';
 import { ON_TOP, STOMPING_DISTANCE } from './fighter.ts';
 import { HIDEOUT_HALF_WIDTH, Simulation, STEP, type Entrance } from './simulation.ts';
 import { NO_INPUT, type Control, type Input, type Stickman } from './stickman.ts';
-import { BALCONY, BOTH_WAYS, COUP_DE_GRACE, DIVE_AND_SHOOT, LAST_DRAG, LEAN_BACK, LIGHT_UP, press, RAISE_THE_BLADE, SAVOUR, SCOOP_UP, SLIDE_TACKLE, SLIDING_CUT, THROW_THE_SWORD, type Stage, type Stunt } from './stunts.ts';
+import { BALCONY, BELOW_THE_EDGE, BOTH_WAYS, COUP_DE_GRACE, DIVE_AND_SHOOT, LAST_DRAG, LEAN_BACK, LIGHT_UP, press, RAISE_THE_BLADE, SAVOUR, SCOOP_UP, SLIDE_TACKLE, SLIDING_CUT, THROW_THE_SWORD, type Stage, type Stunt } from './stunts.ts';
 
 interface Act {
   // seconds into the act each of them turns up
@@ -410,10 +410,12 @@ export class Showdown implements Stage {
       return NO_INPUT;
     }
     const item = sim.items.find(({ kind, spent }) => kind === wanted && !spent), gap = item ? item.position().x - x : 0;
-    if (!hero.holding && item && (Math.abs(gap) > 0.3 || item.position().y > 0.6)) {
+    if (!hero.holding && item && (Math.abs(gap) > 0.3 || item.position().y - hero.ragdoll.floor().height > 0.6)) {
       this.crouched = 0;
       // out of reach on top of something, or behind somebody
       if (this.time > PATIENCE_SECONDS) this.armed = true;
+      const { balcony } = sim;
+      if (balcony && item.position().y > balcony.y && item.position().x < balcony.to && hero.ragdoll.floor().height < balcony.y - 0.1) return this.goUp(balcony.to + BELOW_THE_EDGE);
       return this.go(gap);
     }
     // used up, so his hands will have to do
@@ -425,6 +427,16 @@ export class Showdown implements Stage {
     if (this.crouched < CROUCH_SECONDS) return press('down');
     this.crouched = 0;
     return press('down', 'interact');
+  }
+
+  // to the balcony, by the edge
+  private goUp(start: number): Input {
+    const { action, ragdoll } = this.sim.stickman, gap = start - ragdoll.centre().x;
+    if (action === 'hang') return press('up');
+    if (action !== 'idle' && action !== 'walk') return NO_INPUT;
+    if (Math.abs(gap) > 0.12) return this.go(gap);
+    if (action === 'walk') return NO_INPUT;
+    return press(ragdoll.facing > 0 ? 'left' : 'up');
   }
 
   private go(gap: number): Input {

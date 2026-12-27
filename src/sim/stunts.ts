@@ -56,7 +56,7 @@ const ITEM_CLEARANCE = 0.8;
 // a dive takes him this far
 const DIVE_LIMIT = 4.5;
 const DIVE_LENGTH = 3.2;
-const BELOW_THE_EDGE = 0.45;
+export const BELOW_THE_EDGE = 0.45;
 
 export const press = (...controls: Control[]): Input => ({ ...NO_INPUT, ...Object.fromEntries(controls.map(control => [control, true])) });
 const xOf = ({ ragdoll }: Stickman): number => ragdoll.centre().x;
