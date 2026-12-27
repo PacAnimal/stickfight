@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { GUN_SHOVES } from '../../src/sim/attacks.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
+import { STEP } from '../../src/sim/simulation.ts';
 import type { Stickman } from '../../src/sim/stickman.ts';
+import { JankWatch } from '../../tools/jank.ts';
 import { eventsOf, expectIntact } from './helpers.ts';
 
 const GUNS = ['gun', 'shotgun', 'rifle'] as const;
@@ -54,6 +56,27 @@ describe.each(GUNS)('with a %s', kind => {
       expectIntact(player.frames);
     }
   });
+});
+
+it.each(GUNS)('stays on somebody shot out of the air with a %s, and hits him again before he lands', kind => {
+  for (const x of [2, 3.5]) {
+    const player = armed(kind), { sim } = player, foe = sim.sendIn({ x, y: 4.6, fights: false, health: 1000 });
+    player.wait(0.25);
+    // in the chest, or a shotgun may kill him at once
+    foe.shot('chest', foe.ragdoll.bodies.torso, 1, sim);
+    player.wait(STEP);
+    expect(foe.action, `${x} m`).toBe('down');
+    const { health } = foe, watch = new JankWatch();
+    for (let i = 0; i < 120 && !foe.floored && foe.health === health; i++) {
+      player.hold(i % 12 ? [] : 'lightPunch', STEP);
+      watch.look(sim);
+      expect(sim.stickman['watched'], `${x} m, ${i}`).toBe(foe);
+    }
+    expect(foe.floored, `${x} m`).toBe(false);
+    expect(foe.health, `${x} m`).toBeLessThan(health);
+    expect(watch.found).toEqual([]);
+    expectIntact(player.frames);
+  }
 });
 
 describe.each(LONG_GUNS)('somebody right up against him, with a %s', kind => {

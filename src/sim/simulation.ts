@@ -577,7 +577,7 @@ export class Simulation implements Surroundings {
   downed(shooter: Stickman): Stickman | null {
     const { ragdoll } = shooter;
     const { x } = ragdoll.end('torso', 'start'), ahead = (figure: Stickman): number => ragdoll.facing * (figure.aimPoint('chest').x - x);
-    return this.crew.map(({ figure }) => figure).filter(figure => figure.floored && !figure.dead && ahead(figure) > 0 && ahead(figure) < SIGHT_RANGE && (!this.level || this.sees(shooter, figure))).sort((a, b) => ahead(a) - ahead(b))[0] ?? null;
+    return this.crew.map(({ figure }) => figure).filter(figure => figure.action === 'down' && !figure.dead && ahead(figure) > 0 && ahead(figure) < SIGHT_RANGE && (!this.level || this.sees(shooter, figure))).sort((a, b) => ahead(a) - ahead(b))[0] ?? null;
   }
 
   fire(gun: Item, mark: Mark | null): Stickman | null {

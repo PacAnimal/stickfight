@@ -37,7 +37,7 @@ export interface Surroundings {
   fire(gun: Item, mark: Mark | null): Stickman | null;
   // the nearest one on his feet that he is facing
   inSights(shooter: Stickman, facing?: number): Stickman | null;
-  // or on the floor, and still alive
+  // or on the floor or on his way there, and still alive
   downed(shooter: Stickman): Stickman | null;
   open(from: Point, to: Point): boolean;
   wallBehind(figure: Stickman, direction: number): boolean;

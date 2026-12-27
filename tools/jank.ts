@@ -31,6 +31,9 @@ const BURIED = { limbs: 2, seconds: 0.7 };
 const GOING_THROUGH = ['ladder', 'climb', 'hang'];
 const LETS_GO = { seconds: 0.22, distance: 0.3 };
 const HANGING = 35;
+// how near the muzzle a shot is his, and how near somebody has to be to be worth it
+const IN_HAND = 0.3;
+const IGNORED = 8;
 // the dead lie flat, unless there is a wall to lean on
 const PROPPED = { height: 0.6, seconds: 1.5, speed: 0.1 };
 
@@ -165,6 +168,9 @@ export class JankWatch {
         if (!met) this.report(sim, 'he', `takes a ${event.bone === 'head' ? 'head off' : 'man in two'} without the blade being there`);
       }
     }
+    const { holding: gun, ragdoll: { facing } } = hero, shot = gun && attack && !duel && events.some(event => event.kind === 'shot' && event.weapon === gun.kind && distance(event, gun.muzzle()) < IN_HAND);
+    const falling = ({ figure }: { figure: Stickman }): boolean => figure.action === 'down' && !figure.dead && !figure.floored && facing * (figure.aimPoint('chest').x - hero.ragdoll.end('torso', 'start').x) > 0 && distance(figure.ragdoll.centre(), hero.ragdoll.centre()) < IGNORED && sim.sees(hero, figure);
+    if (shot && !attack.mark && !attack.strikes[0]!.move.kata && sim.crew.some(falling)) this.report(sim, 'he', 'shoots at nothing with somebody falling right in front of him');
     // where he can't miss
     const sure = duel?.plan.end === 'shoot' || attack?.strikes[0]?.move.kata;
     if (sure && events.some(({ kind }) => kind === 'shot') && !events.some(event => event.kind === 'impact' && event.material === 'flesh')) this.report(sim, 'he', `misses somebody ${duel ? 'he is executing' : `with round ${attack!.fired} of ${KATA_SHOTS.length}`}`);
