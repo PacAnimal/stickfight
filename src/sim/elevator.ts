@@ -15,7 +15,7 @@ export const LIFT = {
   // the button and the light over it, from the middle
   button: { x: 0.95, y: 1.1 }, light: { x: 0.95, y: 1.32 },
   // how near he has to be to press it, or to step in
-  reach: 0.6, within: 1.1,
+  reach: 0.6, within: 1.6,
 };
 // seconds, and metres a second
 const DOORS = { takes: 0.8, stays: 5, boarded: 0.5 };

@@ -82,6 +82,15 @@ describe('riding an elevator', () => {
     expect(sim.sees(foe, stickman)).toBe(false);
   });
 
+  it.each([-0.5, 0.45])('wherever he can reach the button from, he can also step in, %f m from it', off => {
+    const player = place();
+    player.goTo(X + LIFT.button.x + off);
+    player.wait(0.6);
+    expect(Math.abs(player.sim.stickman.ragdoll.centre().x - X - LIFT.button.x - off)).toBeLessThan(0.15);
+    board(player);
+    expect(player.sim.stickman.riding).not.toBeNull();
+  });
+
   it('somebody who was running walks in just the same', () => {
     const player = place();
     player.tap('run');
