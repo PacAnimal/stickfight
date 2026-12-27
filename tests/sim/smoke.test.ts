@@ -83,6 +83,22 @@ describe('the smoke off his gun', () => {
     expect(times).toBeLessThan(22);
   });
 
+  it('never comes twice in a row, and never stays away for long', () => {
+    const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim, blows: boolean[] = [];
+    const rolls = [0, 0, 0, 0.99, 0.99, 0.99, 0.99, 0.99];
+    player.wait(0.2);
+    stickman.take(sim['lay']('gun', 0));
+    for (const roll of rolls) {
+      const foe = sim.sendIn({ x: stickman.ragdoll.centre().x + 2.2 * stickman.ragdoll.facing, fights: false, health: 5 });
+      stickman.holding!.rounds = 9;
+      player.wait(0.4);
+      stickman['roll'] = () => roll;
+      blows.push(blown(player.play('lightPunch 0.03, wait 3')).length > 0);
+      expect(foe.dead).toBe(true);
+    }
+    expect(blows).toEqual([true, false, true, false, false, false, false, true]);
+  });
+
   it('is something an enemy who has shot him does too', () => {
     const player = new Playtester({ props: false }), { sim } = player;
     player.wait(0.2);

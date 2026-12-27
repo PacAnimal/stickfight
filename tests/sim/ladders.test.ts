@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { eyeOn, figureShape } from '../../src/render/shapes.ts';
+import { Door } from '../../src/sim/items.ts';
 import { RUNG } from '../../src/sim/ladders.ts';
 import { LIMB_RADIUS } from '../../src/sim/skeleton.ts';
 import { expectIntact, expectStanding } from './helpers.ts';
@@ -140,5 +141,44 @@ describe('on his way out of a window', () => {
     rush(player, 1.6);
     player.wait(0.3);
     expect(player.now.action).not.toBe('ladder');
+  });
+});
+
+describe('taking hold of one', () => {
+  const beside = (off: number, extras: (player: Playtester) => void = () => {}): Playtester => {
+    const player = new Playtester({ props: false }), { sim } = player, x = sim.stickman.ragdoll.end('torso', 'end').x - off;
+    sim.build({ platforms: [{ from: x - 0.6, to: x + 5, y: FLOOR, thickness: 0.24 }], ladders: [{ x, from: 0, to: FLOOR }] });
+    extras(player);
+    player.wait(0.2);
+    return player;
+  };
+
+  it.each([-0.55, -0.45, -0.26, 0.26, 0.45, 0.55])('works from %f m to the side of it', off => {
+    const player = beside(off);
+    expectIntact(player.play('interact 0.05, wait 0.6'));
+    expect(player.now.action).toBe('ladder');
+    expect(Math.abs(player.sim.stickman.rung!.off)).toBeLessThan(0.05);
+  });
+
+  it.each([-0.75, 0.75])('does not from %f m', off => {
+    const player = beside(off);
+    player.play('interact 0.05, wait 0.3');
+    expect(player.now.action).toBe('idle');
+  });
+
+  it.each(['left', 'right'] as const)('lasts with %s still held, until it is pressed again', way => {
+    const player = beside(-0.26);
+    player.play(`${way} 0.05, ${way}+interact 0.05, ${way} 0.4`);
+    expect(player.now.action).toBe('ladder');
+    player.play(`wait 0.1, ${way} 0.1`);
+    expect(player.now.action).not.toBe('ladder');
+  });
+
+  it('waits its turn when a door is nearer', () => {
+    let door!: Door;
+    const player = beside(-0.55, ({ sim }) => { sim.doors.push(door = new Door(sim.world, sim.stickman.ragdoll.centre().x + 0.45, 0)); });
+    player.play('interact 0.05, wait 0.3');
+    expect(door.open).toBe(true);
+    expect(player.now.action).toBe('idle');
   });
 });

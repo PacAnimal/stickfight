@@ -10,7 +10,7 @@ import { BULLET_TIME, MAX_HEALTH, NO_INPUT, type Control } from '../sim/stickman
 import type { Point } from '../sim/ragdoll.ts';
 import { minimap, Seen, type MapLine } from './minimap.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
-import { cueFor, layersOf, SOUNDS } from './sounds.ts';
+import { cueFor, fresh, layersOf, SOUNDS } from './sounds.ts';
 import { runShape } from './piping.ts';
 import { ballArt, cabinetDoor, hourOf, canisterArt, kitArt, decorShape } from './furniture.ts';
 import { flames } from './fire.ts';
@@ -223,7 +223,7 @@ export class GameScene extends Phaser.Scene {
     const whole = cueFor(event);
     if (!whole) return;
     for (const cue of layersOf(whole)) {
-      const name = Phaser.Math.RND.pick(cue.sounds);
+      const name = Phaser.Math.RND.pick(fresh(cue, this.heard));
       this.heard.push(name);
       // a locked browser would save them all up for the first key press
       if (this.sound.locked) continue;

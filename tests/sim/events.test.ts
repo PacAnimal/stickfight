@@ -4,7 +4,7 @@ import { ATTACK_KINDS } from '../../src/sim/attacks.ts';
 import type { Gore, Material, SimEvent, Surface } from '../../src/sim/events.ts';
 import { ITEMS, type ItemKind } from '../../src/sim/items.ts';
 import { DECOR, type DecorKind } from '../../src/sim/scenery.ts';
-import { cueFor, layersOf, GORE, SOUNDS } from '../../src/render/sounds.ts';
+import { cueFor, fresh, layersOf, GORE, SOUNDS } from '../../src/render/sounds.ts';
 import { alone, eventsOf, withProps } from './helpers.ts';
 
 describe('footsteps', () => {
@@ -121,4 +121,12 @@ describe('sounds', () => {
     const volume = (strength: number): number => cueFor({ ...at, kind: 'thud', material: 'wood', strength })!.volume;
     expect(volume(5)).toBeGreaterThan(volume(1));
   });
+});
+
+it('brings him back with five kinds of hallelujah, never the same twice in a row', () => {
+  const back = cueFor({ kind: 'revived', x: 0, y: 0, strength: 0 })!;
+  expect(back.sounds).toHaveLength(5);
+  expect(fresh(back, [])).toEqual(back.sounds);
+  for (const last of back.sounds) expect(fresh(back, [last, 'step'])).toEqual(back.sounds.filter(name => name !== last));
+  expect(fresh({ ...back, sounds: ['hallelujah'] }, ['hallelujah'])).toEqual(['hallelujah']);
 });

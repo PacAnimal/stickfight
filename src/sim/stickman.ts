@@ -127,8 +127,8 @@ const GATHER_SECONDS = 0.1;
 const LAND_SECONDS = 0.14;
 // a fall this fast is no ordinary jump: he rolls out of it if he is going anywhere, or takes a moment
 const HARD_LANDING = 6;
-// how often he blows the smoke away, and how long after the shot it is still there
-const SMOKE_BLOWING_CHANCE = 0.4;
+// the chance that he blows the smoke away, for every time he has not since he last did, and how long after the shot it is still there
+const SMOKE_BLOWING_CHANCE = 0.25;
 const SAVOURING_SECONDS = 0.55;
 const SMOKING_SECONDS = 2.5;
 const WISP_SECONDS = 0.07;
@@ -179,7 +179,7 @@ const RISING_PULL = { stiffness: 900, damping: 60, most: 320 };
 const THROUGH_THE_TOP = 1.3;
 // how high over the floor he has to be to come down on somebody, how near the top to come up through it, how fast, and how far up a fist reaches a chin
 const LADDER_FIGHT = { meets: 1.9, over: 1.9, under: 0.95, done: 0.3, bursts: 5.5, chin: 0.9 };
-const LADDER = { reach: 0.4, speed: 1.5, quick: 2.7, sliding: 4.6, end: 0.2 };
+const LADDER = { reach: 0.4, stretch: 0.6, speed: 1.5, quick: 2.7, sliding: 4.6, end: 0.2 };
 // Catching one on his way past, faster than rushing. He may ask for it this many seconds early, or late, and takes it once it is right in front of him.
 // It swings him about before he hangs still, sooner the higher settles is
 const SNATCHING = { rushing: 2, early: 0.3, late: 0.13, ahead: 0.1, settles: 9 };
@@ -779,6 +779,7 @@ export class Stickman {
   // he has fired the last round
   // whom he shot last, and how long ago
   private smoking: { victim: Stickman; time: number } | null = null;
+  private unblown = 1;
   private emptied: { time: number; throws: boolean } | null = null;
   private stepping: 'nearFoot' | 'farFoot' | null = null;
   // gives ground slowly this way, his feet under him
@@ -797,8 +798,8 @@ export class Stickman {
   private rising: { ledge: Ledge; course: Course; landed: boolean } | null = null;
   private risen: Rise | null = null;
   private sinceHold = Infinity;
-  // the ladder he is on, and how high his hips belong
-  rung: { ladder: Ladder; hips: number; off: number; speed: Point; blow: { kind: LadderBlow; time: number; struck: Set<Stickman> } | null } | null = null;
+  // the ladder he is on, how high his hips belong, and the direction that has been held since he took hold
+  rung: { ladder: Ladder; hips: number; off: number; speed: Point; steered: number | null; blow: { kind: LadderBlow; time: number; struck: Set<Stickman> } | null } | null = null;
   // on his way down through a floor
   private sinks = false;
   private leap: Leap | null = null;
@@ -2343,14 +2344,20 @@ export class Stickman {
     return false;
   }
 
-  private takeHold(around: Surroundings): boolean {
+  // a ladder further off, with nothing nearer to do and nothing in between
+  private stretchFor(around: Surroundings, nearest: number): boolean {
+    const { x, y } = this.ragdoll.end('torso', 'end');
+    return !this.guard && around.ladders.some(ladder => within(ladder, y) && Math.abs(ladder.x - x) < nearest && around.open({ x, y }, { x: ladder.x, y })) && this.takeHold(around, Math.min(nearest, LADDER.stretch));
+  }
+
+  private takeHold(around: Surroundings, reach = LADDER.reach): boolean {
     const flying = this.action === 'air';
     if ((this.attack && (!flying || this.attack.duel)) || this.armless || this.sinceHold < LET_GO_OF_LEDGE_SECONDS) return false;
     const { x, y } = this.ragdoll.end('torso', 'end'), { x: speed, y: rising } = this.ragdoll.velocity(), rushes = flying && Math.abs(speed) > SNATCHING.rushing;
     const near = around.ladders.filter(ladder => {
       const ahead = (ladder.x - x) * (rushes ? Math.sign(speed) : 1);
       if (!within(ladder, y)) return false;
-      return rushes ? ahead < SNATCHING.ahead && ahead > -LADDER.reach - Math.abs(speed) * SNATCHING.late && around.open({ x, y }, { x: ladder.x, y }) : Math.abs(ahead) < LADDER.reach;
+      return rushes ? ahead < SNATCHING.ahead && ahead > -LADDER.reach - Math.abs(speed) * SNATCHING.late && around.open({ x, y }, { x: ladder.x, y }) : Math.abs(ahead) < reach;
     });
     // up rather than down, where one ends and another begins
     const ladder = near.sort((a, b) => b.to - a.to)[0];
@@ -2361,7 +2368,7 @@ export class Stickman {
     this.release();
     this.queued = [];
     this.turning = this.showing = this.leap = null;
-    this.rung = { ladder, hips: y, off: x - ladder.x, speed: { x: speed, y: flying ? rising : 0 }, blow: null };
+    this.rung = { ladder, hips: y, off: x - ladder.x, speed: { x: speed, y: flying ? rising : 0 }, steered: null, blow: null };
     this.ragdoll.ghost = true;
     this.enter('ladder', 0.14);
     return true;
@@ -2376,13 +2383,14 @@ export class Stickman {
     this.queued = [];
     this.standing = {};
     if (letsGo) return this.dropDown();
+    rung.steered = steer === (rung.steered ?? steer) ? steer : 0;
     const { speed } = rung, quick = this.fightOn(rung, climbs, kicks, steer, top, bottom, dt, around), settled = Math.abs(speed.y) < LADDER.speed;
     speed.x -= SNATCHING.settles * (2 * speed.x + SNATCHING.settles * rung.off) * dt;
     speed.y -= SNATCHING.settles * speed.y * dt;
     rung.off += speed.x * dt;
     const goes = speed.y * dt + (quick ? quick * dt : !settled ? 0 : climbs === 0 ? clamp(this.footed(rung, bottom, top) - rung.hips, dt * LADDER.speed) : climbs * dt * (slides ? LADDER.sliding : this.running ? LADDER.quick : LADDER.speed));
     rung.hips = Math.max(Math.min(bottom, rung.hips), Math.min(top, rung.hips + goes));
-    if (((climbs > 0 || quick) && rung.hips >= top) || ((climbs < 0 || quick) && rung.hips <= bottom) || (climbs === 0 && steer !== 0 && Math.min(Math.abs(top - rung.hips), Math.abs(bottom - rung.hips)) < LADDER.end)) return this.stepOff(around);
+    if (((climbs > 0 || quick) && rung.hips >= top) || ((climbs < 0 || quick) && rung.hips <= bottom) || (climbs === 0 && steer !== rung.steered && steer !== 0 && Math.min(Math.abs(top - rung.hips), Math.abs(bottom - rung.hips)) < LADDER.end)) return this.stepOff(around);
     if (!slides && rungsPassed(ladder, rung.hips) !== before) around.emit({ kind: 'step', ...this.feet(), y: rung.hips - standing, strength: 1.5, material: 'steel' });
     this.ragdoll.dropping = false;
     this.ragdoll.swinging = [];
@@ -2870,6 +2878,7 @@ export class Stickman {
     if (this.grab(around) || this.takeHold(around) || this.kneelBy(around) || this.smashIn(around) || this.reachIn(around) || this.takeDown(around)) return true;
     const { x } = this.ragdoll.centre(), { y } = this.feet();
     const door = around.doors.find(d => !d.fallen && Math.abs(d.x - x) < DOOR_REACH && Math.abs(d.y - y) < 1 && Math.sign(d.x - x) === this.ragdoll.facing);
+    if (this.stretchFor(around, door ? Math.abs(door.x - x) : LADDER.stretch)) return true;
     if (!door) return this.throwSword(around);
     if (!door.toggle(around.figures(), this.ragdoll.facing)) return false;
     around.emit({ kind: 'door', open: door.open, kicked: false, x: door.x, y: door.y + 1, strength: 0 });
@@ -3226,7 +3235,8 @@ export class Stickman {
       this.smoking = null;
       const at = this.ragdoll.centre();
       const next = !this.guard && around.figures().some(({ guard, dead, ragdoll }) => guard && !dead && Math.abs(ragdoll.centre().x - at.x) < ONSCREEN.x && Math.abs(ragdoll.centre().y - at.y) < ONSCREEN.y);
-      if (next || this.roll() >= SMOKE_BLOWING_CHANCE) return;
+      if (next || this.roll() >= SMOKE_BLOWING_CHANCE * this.unblown++) return;
+      this.unblown = 0;
       this.showing = { taunt: SMOKE_BLOWN[gun.kind === 'gun' ? 'short' : 'long'], time: 0 };
       this.startBlend(0.2);
     }

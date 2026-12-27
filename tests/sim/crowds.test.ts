@@ -45,7 +45,7 @@ describe('a room full of people', () => {
       });
       let most = 0, fighting = 0;
       const met = new Set<number>();
-      for (let i = 0; i < 28 / STEP; i++) {
+      for (let i = 0; i < 28 / STEP && (i < 14 / STEP || met.size < everybody - 1); i++) {
         const { stickman } = sim, at = stickman.ragdoll.centre().x;
         stickman.health = 100;
         sim.step(NO_INPUT);

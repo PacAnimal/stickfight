@@ -76,7 +76,7 @@ it.each([[1, 'down'], [-1, 'up']] as const)('gets past somebody on the same ladd
   player.tap('interact');
   player.hold('up', way > 0 ? 1.4 : 0.3);
   const foe = sim.sendIn({ x: X, y: 1.45, fights: false }), hips = stickman.rung!.hips - way * 1.5;
-  foe.rung = { ladder: ladder!, hips, off: 0, speed: { x: 0, y: 0 }, blow: null };
+  foe.rung = { ladder: ladder!, hips, off: 0, speed: { x: 0, y: 0 }, steered: null, blow: null };
   foe['enter']('ladder', 0);
   foe.ragdoll['shift'](X - foe.ragdoll.centre().x, hips - foe.ragdoll.end('torso', 'end').y);
   player.hold(key, 1.2);
