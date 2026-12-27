@@ -71,6 +71,36 @@ describe('a gunman at a window upstairs', () => {
   });
 });
 
+describe('an enemy upstairs, with him down in the street', () => {
+  // whether he is one of those who jump
+  function waits(jumper: boolean, armed?: ItemKind): { dived: boolean; health: number; x: number; y: number } {
+    const { player, sim } = house('window');
+    stand(sim, -1, 0);
+    const foe = sim.sendIn({ x: FRONT + 2.5, y: UPSTAIRS + NECK_HEIGHT, ...(armed && { armed }) });
+    Object.assign(sim.crew.at(-1)!.mind!, { jumper });
+    let dived = false;
+    for (let i = 0; i < 20 * 120 && !(dived && foe.action === 'idle'); i++) {
+      player.wait(1 / 120);
+      sim.stickman.health = 100;
+      const { x, y } = foe.ragdoll.centre();
+      dived ||= x < FRONT && x > FRONT - 1.5 && y > UPSTAIRS + WINDOW.sill - 0.5;
+    }
+    return { dived, health: foe.health, ...foe.ragdoll.centre() };
+  }
+
+  it.each([undefined, 'sword', 'gun'] as const)('comes out through the window with %s, and lands on his feet', armed => {
+    const { dived, health, x, y } = waits(true, armed);
+    expect(dived).toBe(true);
+    expect(health).toBe(100);
+    expect(x).toBeLessThan(FRONT);
+    expect(y).toBeLessThan(1.2);
+  });
+
+  it('stays inside if he is not the kind', () => {
+    expect(waits(false).dived).toBe(false);
+  });
+});
+
 describe('diving through a window', () => {
   const dives = [
     { name: 'out from a standstill', x: FRONT + 1.2, keys: 'left+up 0.1, left 0.6, wait 2.5', upstairs: false },

@@ -7,7 +7,7 @@ import type { Ledge } from './climbs.ts';
 import { isGun, type Door, type Item, type ItemKind } from './items.ts';
 import type { Ladder } from './ladders.ts';
 import type { Point } from './ragdoll.ts';
-import { MAX_HEALTH, NO_INPUT, type Input, type Stickman } from './stickman.ts';
+import { MAX_HEALTH, NO_INPUT, type Input, type Opening, type Stickman } from './stickman.ts';
 
 const NOTICE_DISTANCE = 2.4;
 const REACH = 1.1;
@@ -38,7 +38,7 @@ const COMMITTED_SECONDS = 0.28;
 const RELOADED_REST = 1.5;
 
 // what stands in his way, and how to get past it
-export interface Terrain { emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
+export interface Terrain { windows: readonly Opening[]; emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
 // how far he goes for a weapon, how long he looks at it first, and when he gives up on it
 const TEMPTING_DISTANCE = 4;
 const TEMPTED_SECONDS = 0.7;
@@ -88,6 +88,9 @@ const SNIPED_INDOORS = { least: 3, most: 6.99 };
 const WINDOW_REACH = 0.75;
 const AT_SILL = 0.42;
 const STEADY = 0.25;
+// how many would rather jump out of one than take the ladder, from how far in, and how far away he may be
+const JUMPERS = 0.5;
+const JUMPING_OUT = { from: 1.3, nearest: 0.6, farthest: 9 };
 // what he needs over an edge to get past it, and to jump off it, metres
 const OVER_THE_EDGE = { out: 0.6, standing: 1.65, jumping: 2.6 };
 // no wall higher than this can be jumped at
@@ -132,6 +135,8 @@ export class Fighter {
   private sniped = 0;
   private patience = 0;
   private posted = false;
+  // whether he is one of them, once it comes up
+  private jumper: boolean | null = null;
   private heldUp = 0;
   private shoves = 0;
   private fetching: { item: Item; time: number; tempted: number } | null = null;
@@ -239,6 +244,8 @@ export class Fighter {
     if (leans) return leans;
     const snipes = shut ? null : this.snipe(self, foe, terrain, gap, aimed, dt, turn);
     if (snipes) return snipes;
+    const out = shut ? null : this.jumpOut(self, foe, terrain, gap);
+    if (out) return out;
     const way = terrain.ledges.length > 0 && (!shut || shut.barred) ? this.travel(self, foe, terrain) : null;
     if (way) return way;
     const input = { ...NO_INPUT };
@@ -420,6 +427,18 @@ export class Fighter {
     const input = this.gunplay(self, foe, Math.max(REACH, Math.abs(gap)), aimed, dt, turn);
     if (input.lightPunch) this.sniped++;
     return input;
+  }
+
+  // through the window and down to him, glass or no glass
+  private jumpOut(self: Stickman, foe: Stickman, terrain: Terrain, gap: number): Input | null {
+    if (!self.grounded || self.clinging || self.attack || self.feet().y - foe.feet().y < 2 * OTHER_FLOOR || Math.abs(gap) > JUMPING_OUT.farthest) return null;
+    const { x, y } = self.ragdoll.centre(), side = Math.sign(gap);
+    const window = terrain.windows.find(({ x: at, low, high }) => (at - x) * side > 0 && (at - x) * side < Math.abs(gap) && low < y + 0.5 && high > y && terrain.open({ x, y: low + 0.3 }, { x: at - side * 0.15, y: low + 0.3 }));
+    if (!window || !(this.jumper ??= this.roll() < JUMPERS)) return null;
+    const off = Math.abs(window.x - x), ahead = side > 0 ? 'right' : 'left';
+    // room to get off the ground
+    if (off < JUMPING_OUT.nearest) return { ...NO_INPUT, [side > 0 ? 'left' : 'right']: true };
+    return { ...NO_INPUT, [ahead]: true, up: off < JUMPING_OUT.from && self.ragdoll.facing === side && !this.jumped };
   }
 
   // up to the window, and out with the glass
