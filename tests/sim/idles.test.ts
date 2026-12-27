@@ -19,7 +19,7 @@ function idling(idle: Idle, weapon: ItemKind | null = null): { player: Playteste
 }
 const called = (wanted: string): Idle => Object.values(IDLES).flat().find(({ name }) => name === wanted)!;
 
-const HANDS: [keyof typeof IDLES, ItemKind | null][] = [['fists', null], ['pistol', 'gun'], ['long', 'rifle'], ['long', 'shotgun'], ['blade', 'sword']];
+const HANDS: [keyof typeof IDLES, ItemKind | null][] = [['fists', null], ['pistol', 'gun'], ['long', 'rifle'], ['long', 'assault'], ['long', 'shotgun'], ['blade', 'sword']];
 describe('what he gets up to', () => {
   it.each(HANDS.flatMap(([hands, weapon]) => IDLES[hands].map(idle => [idle.name, weapon, idle] as const)))('%s, with %s', (_, weapon, idle) => {
     const { player, him } = idling(idle, weapon), from = player.now.time;

@@ -6,11 +6,11 @@ import type { Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact } from './helpers.ts';
 
 type Gun = GunKind;
-const GUNS: Gun[] = ['gun', 'shotgun', 'rifle'];
+const GUNS: Gun[] = ['gun', 'shotgun', 'rifle', 'assault'];
 
 function armed(kind: Gun, { seed = 1, rounds, foe }: { seed?: number; rounds?: number; foe?: number } = {}): { player: Playtester; gun: Item; foe: Stickman | null } {
   const player = new Playtester({ hideout: true, seed }), { sim } = player;
-  const gun = sim.items.find(item => item.kind === kind)!;
+  const gun = sim.items.find(item => item.kind === kind) ?? sim['lay'](kind, -3);
   if (rounds !== undefined) gun.rounds = rounds;
   sim.stickman.take(gun);
   const victim = foe === undefined ? null : sim.sendIn({ x: foe, fights: false, health: 1e6 });
@@ -22,8 +22,8 @@ const shots = (player: Playtester): number => eventsOf(player.frames, 'shot').le
 const seeds = Array.from({ length: 30 }, (_, i) => (i + 1) ** 3 * 37 + 1);
 
 describe('a gun he finds', () => {
-  it.each([['gun', 12, 21], ['rifle', 20, 30], ['shotgun', 5, 8]] as const)('is a %s with %d to %d rounds, not always the same', (kind, fewest, most) => {
-    const loads = seeds.map(seed => new Playtester({ hideout: true, seed }).sim.items.find(item => item.kind === kind)!.rounds);
+  it.each([['gun', 12, 21], ['rifle', 20, 30], ['assault', 30, 60], ['shotgun', 5, 8]] as const)('is a %s with %d to %d rounds, not always the same', (kind, fewest, most) => {
+    const loads = seeds.map(seed => armed(kind, { seed }).gun.rounds);
     expect(Math.min(...loads)).toBeGreaterThanOrEqual(fewest);
     expect(Math.max(...loads)).toBeLessThanOrEqual(most);
     expect(new Set(loads).size).toBeGreaterThan(2);
@@ -32,7 +32,7 @@ describe('a gun he finds', () => {
 
 describe('the rifle', () => {
   it('does not send anybody flying faster for every round', () => {
-    const { player, foe } = armed('rifle', { rounds: 20, foe: 2 });
+    const { player, foe } = armed('assault', { rounds: 20, foe: 2 });
     let fastest = 0;
     for (let i = 0; i < 240; i++) {
       player.hold('lightPunch', 1 / 120);
@@ -43,13 +43,13 @@ describe('the rifle', () => {
   });
 
   it('fires once for a tap', () => {
-    const { player } = armed('rifle');
+    const { player } = armed('assault');
     player.play('lightPunch 0.1, wait 0.6');
     expect(shots(player)).toBe(1);
   });
 
   it('fires once for each of a few quick taps, two in the chest and one in the head', () => {
-    const { player, foe } = armed('rifle', { foe: 2.5 });
+    const { player, foe } = armed('assault', { foe: 2.5 });
     Object.defineProperty(player.sim.stickman, 'planShots', { value: () => ['chest', 'chest', 'head'] });
     player.play('lightPunch 0.06, wait 0.3, lightPunch 0.06, wait 0.3, lightPunch 0.06, wait 0.5');
     expect(eventsOf(player.frames, 'impact').flatMap(({ spot }) => spot ?? [])).toEqual(['chest', 'chest', 'head']);
@@ -57,13 +57,13 @@ describe('the rifle', () => {
   });
 
   it('keeps firing for as long as the key is held, and stops when it is let go', () => {
-    const { player } = armed('rifle');
+    const { player } = armed('assault');
     player.hold('lightPunch', 1.2);
     expect(shots(player)).toBeGreaterThan(9);
     const fired = shots(player);
     player.wait(0.5);
     expect(shots(player)).toBe(fired);
-    expect(player.now.holding).toBe('rifle');
+    expect(player.now.holding).toBe('assault');
     expectIntact(player.frames);
   });
 
@@ -95,14 +95,14 @@ describe('when it is empty', () => {
     // a dead man is not worth it
     Object.defineProperty(player.sim.stickman, 'planShots', { value: () => ['chest'] });
     for (let i = 0; i < 120; i++) {
-      player.hold(kind === 'rifle' || i % 12 < 6 ? 'lightPunch' : [], 1 / 120);
+      player.hold(kind === 'assault' || i % 12 < 6 ? 'lightPunch' : [], 1 / 120);
       threw ||= player.sim.stickman.attack?.strikes[0]!.move === GUN_THROW;
     }
     player.wait(1);
     return { ...setup, threw };
   };
 
-  it.each(['gun', 'rifle'] as const)('sometimes throws the %s in his face if he was in a hurry', kind => {
+  it.each(['gun', 'rifle', 'assault'] as const)('sometimes throws the %s in his face if he was in a hurry', kind => {
     const runs = seeds.map(seed => rush(kind, seed)), thrown = runs.filter(({ threw }) => threw);
     expect(thrown.length).toBeGreaterThan(seeds.length * 0.3);
     expect(thrown.length).toBeLessThan(seeds.length * 0.9);
@@ -118,7 +118,7 @@ describe('when it is empty', () => {
     for (const seed of seeds.slice(0, 12)) {
       const calm = armed('gun', { seed, rounds: 1, foe: 2 });
       calm.player.play('lightPunch 0.05, wait 0.8');
-      const alone = armed('rifle', { seed, rounds: 5, foe: -2 });
+      const alone = armed('assault', { seed, rounds: 5, foe: -2 });
       alone.player.hold('lightPunch', 1.2);
       for (const { player, gun } of [calm, alone]) {
         expect(player.now.holding).toBeNull();

@@ -62,7 +62,7 @@ describe('sounds', () => {
     ...(['groin', 'head'] as const).flatMap(spot => [{ ...at, kind: 'hit' as const, attack: 'lightKick' as const, weapon: null, material: 'flesh' as const, thrown: false, spot }, { ...at, kind: 'impact' as const, material: 'flesh' as const, spot }]),
     ...(['jump', 'skid', 'cry', 'rack', 'laser'] as const).map(kind => ({ ...at, kind })), { ...at, kind: 'sever', bone: 'head' }, ...[true, false].map(out => ({ ...at, kind: 'stab' as const, direction: 1, out })), { ...at, kind: 'thud', material: 'flesh' }, { ...at, kind: 'impact', material: 'flesh', spot: 'chest' },
     { ...at, kind: 'hit', attack: 'heavyKick', weapon: null, material: 'flesh', thrown: true }, { ...at, kind: 'hit', attack: 'heavyKick', weapon: null, material: 'flesh', thrown: true, combo: 'Clinch' },
-    ...(['gun', 'shotgun', 'rifle', 'sniper'] as const).flatMap(weapon => [
+    ...(['gun', 'shotgun', 'rifle', 'sniper', 'assault'] as const).flatMap(weapon => [
       { ...at, kind: 'shot' as const, weapon, others: [], to: { x: 1, y: 0 } }, { ...at, kind: 'pickup' as const, item: weapon }, { ...at, kind: 'hit' as const, attack: 'heavyPunch' as const, weapon, material: 'flesh' as const, thrown: false },
     ]),
     ...[true, false].map(kicked => ({ ...at, kind: 'door' as const, open: true, kicked })), { ...at, kind: 'door', open: false, kicked: false }, { ...at, kind: 'pickup', item: 'sword' }, { ...at, kind: 'smash', direction: 1, size: 0.5, angle: 0 }, { ...at, kind: 'shatter', direction: 1, middle: { x: 0, y: 0 } }, { ...at, kind: 'smoke', drift: { x: 1, y: 0 }, blown: true },
@@ -78,6 +78,7 @@ describe('sounds', () => {
       ...[...materials, 'flesh' as const].map(material => against(weapon, material)), ...(['lightPunch', 'heavyPunch'] as const).flatMap(attack => [true, false].flatMap(thrown => ([undefined, 'head', 'groin'] as const).map(spot => ({ ...at, kind: 'hit' as const, attack, weapon, material: 'flesh' as const, thrown, ...(spot && { spot }) })))),
       ...(Object.keys(DECOR) as DecorKind[]).flatMap(what => [{ ...at, kind: 'chip' as const, what, by: weapon, off: true, direction: 1, width: 0.5, height: 0.5, serial: 3 }, { ...at, kind: 'wreck' as const, what, by: weapon, direction: 1, width: 0.5, height: 0.5, serial: 3 }]),
     ]),
+    ...(['beheaded', 'headshot', 'other'] as const).map(how => ({ ...at, kind: 'death' as const, how })), { ...at, kind: 'plummet' },
     { ...at, kind: 'hoop', does: 'basket' }, { ...at, kind: 'hoop', does: 'rim' }, { ...at, kind: 'doorFall', way: 1 }, { ...at, kind: 'lampOn' }, { ...at, kind: 'clash' }, { ...at, kind: 'print' },
     ...(['floor', 'carpet', 'parquet', 'tiles', 'grating', 'street', 'wet', 'stairs', 'rung', 'crate'] as Surface[]).flatMap(surface => (['step', 'land'] as const).map(kind => ({ ...at, kind, material: 'concrete' as const, surface }))),
     ...(['open', 'rummage', 'done'] as const).map(does => ({ ...at, kind: 'kit' as const, does })),

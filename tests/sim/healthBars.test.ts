@@ -54,3 +54,10 @@ it('takes the bar away a moment after he dies, and the rest move up', () => {
   expect(bars).toHaveLength(1);
   expect(bars[0]!.row).toBeCloseTo(0, 1);
 });
+
+it('is full for somebody who has not been hurt, however little he can take', () => {
+  const { player, wait } = fight(3), foe = player.sim.sendIn({ x: 4, fights: false, health: 50 });
+  expect(wait(1).map(({ health }) => health)).toEqual([100, 100]);
+  foe.health = 25;
+  expect(wait(0.1)[1]!.health).toBe(50);
+});

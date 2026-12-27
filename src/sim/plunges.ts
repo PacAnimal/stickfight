@@ -332,27 +332,27 @@ const LONG_GUNS: Plunge[] = [
       { drawing: pose(-10, -8, [55, 12, 90], [-5, -74, 40], [-30, 127], [27, 131]), seconds: 0.4, arrives: 0.12, blade: 91, shots: [{ at: 0.14, to: 'front', spot: 'chest' }] },
     ] },
   // round and round on one leg, at whoever comes past
-  { name: 'Carousel', arms: ['rifle'], key: 'lightPunch',
+  { name: 'Carousel', arms: ['assault'], key: 'lightPunch',
     fall: { windUp: pose(4, -6, [70, -50, 20], [10, -60, 0], [-45, 98], [12, 104]), drawings: [pose(-6, -20, [98, -30, 40], [2, -6, 30], [-44, 99], [2, 85])], spins: 2.4, blade: [70], shots: [{ at: 0.25, to: 'front', spot: 'chest' }, { at: 0.4, to: 'back', spot: 'chest' }, { at: 0.6, to: 'front', spot: 'chest' }, { at: 0.75, to: 'back', spot: 'chest' }] },
     lands: [
       { drawing: KNELT_AT([-78, 81], [14, 139], -14, -10), seconds: 0.34, arrives: 0.07, blade: 94, shocks: [{ to: 0.4, blow: FLAT }, { to: 1.3, blow: blow(14, 2, 1.8) }], shots: [{ at: 0.12, to: 'front', spot: 'chest' }, { at: 0.22, to: 'front', spot: 'chest' }] },
       { drawing: KNELT_AT([6, 117], [-30, 20], 4, -22), seconds: 0.36, arrives: 0.16, blade: 172 },
     ] },
-  { name: 'Shooting star', arms: ['shotgun', 'rifle', 'sniper'], key: 'lightPunch',
+  { name: 'Shooting star', arms: ['shotgun', 'rifle', 'sniper', 'assault'], key: 'lightPunch',
     fall: { windUp: pose(-6, -10, [104, -20, 40], [-20, -92, -40], [-60, 80], [-10, 90]), drawings: [pose(-10, -20, [104, -20, 40], [-24, -92, -40], [-70, 60], [-14, 66])], blade: [60], shots: [{ at: 0.45, to: 'front', spot: 'chest' }] },
     lands: [
       { drawing: KNELT_AT([-78, 81], [14, 139], -30, -30), seconds: 0.3, arrives: 0.06, blade: 92, shocks: ring(blow(18, 2.6, 2.4), blow(10, 1.6, 1.4)) },
       { drawing: KNELT_AT([-78, 81], [14, 139], -14, -10), seconds: 0.4, arrives: 0.12, blade: 92, shots: [{ at: 0.12, to: 'front', spot: 'head' }] },
     ] },
   // stock first, like a man with a post to put up
-  { name: 'Planted', arms: ['shotgun', 'rifle', 'sniper'], key: 'heavyPunch', short: 0.5,
+  { name: 'Planted', arms: ['shotgun', 'rifle', 'sniper', 'assault'], key: 'heavyPunch', short: 0.5,
     fall: { windUp: pose(6, 0, [90, -40, 20], [60, -70, 0], [-2, 115], [49, 170]), drawings: [pose(-10, -24, [124, -14, 50], [108, -34, 30], [-13, 55], [-22, 107])], blade: [180] },
     lands: [
       { drawing: pose(-40, -66, [94, -28, 90], [-25, -104, -62], [-15, 58], [-21, 110]), seconds: 0.44, arrives: 0.05, blade: 180, shocks: [{ to: 0.8, side: 'front', most: 1, blow: FLAT }, ...ring(blow(24, 3.5, 2.8), blow(12, 2, 1.5))] },
       { drawing: pose(0, 12, [52, 20, 90], [-2, -74, 40], [57, 141], [2, 139]), seconds: 0.34, arrives: 0.13, blade: 302, shocks: [{ at: 0.08, to: 1.1, side: 'front', most: 1, blow: blow(28, 1.8, 4.8, 4) }] },
     ] },
   // onto the heads either side, and two chins on the way back up
-  { name: 'Barbell', arms: ['shotgun', 'rifle', 'sniper'], key: 'heavyPunch', between: true, headroom: 2.4,
+  { name: 'Barbell', arms: ['shotgun', 'rifle', 'sniper', 'assault'], key: 'heavyPunch', between: true, headroom: 2.4,
     fall: { windUp: pose(4, 2, [80, -40, 20], [10, -80, -10], [134, 243], [101, 195]), drawings: [pose(0, -4, [96, 0, 60], [-68, -140, -90], [171, 219], [141, 191])], blade: [90] },
     lands: [
       { drawing: pose(-4, -30, [87, 26, 90], [-24, -102, -40], [-91, 28], [-38, 85]), seconds: 0.26, arrives: 0.08, blade: 90, shocks: [{ to: 1, blow: reels(26, 0) }, { to: 2, blow: blow(12, 2, 1.4) }] },

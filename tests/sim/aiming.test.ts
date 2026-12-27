@@ -7,7 +7,7 @@ import type { Stickman } from '../../src/sim/stickman.ts';
 import { JankWatch } from '../../tools/jank.ts';
 import { eventsOf, expectIntact } from './helpers.ts';
 
-const GUNS = ['gun', 'shotgun', 'rifle', 'sniper'] as const;
+const GUNS = ['gun', 'shotgun', 'rifle', 'sniper', 'assault'] as const;
 const LONG_GUNS = ['shotgun', 'rifle'] as const;
 
 function armed(kind: ItemKind): Playtester {
@@ -139,7 +139,7 @@ it.each(GUNS)('is thrown up a little by every shot of a %s, and comes back down'
   const player = armed(kind), { stickman } = player.sim;
   player.sim.sendIn({ x: 4, fights: false, health: 1000 });
   // or he blows the smoke off it after a shot that kills
-  if (kind === 'sniper') player.sim.sendIn({ x: 5.5, fights: false });
+  if (kind === 'sniper') player.sim.sendIn({ x: 5.5, fights: false, health: 1000 });
   player.wait(0.8);
   const up = (): number => Math.asin(stickman.holding!.direction().y) * 180 / Math.PI, level = up();
   let highest = -Infinity;
@@ -156,7 +156,7 @@ it.each(GUNS)('is thrown up a little by every shot of a %s, and comes back down'
   expect(up() - level).toBeLessThan(4);
 });
 
-describe.each(['gun', 'rifle', 'shotgun'] as const)('with a %s and somebody far away', kind => {
+describe.each(['gun', 'rifle', 'shotgun', 'assault'] as const)('with a %s and somebody far away', kind => {
   it.each([
     ['a crate', { things: [{ kind: 'crate', x: 0.75, y: 0, size: 0.5 }] }],
     ['a big crate', { things: [{ kind: 'crate', x: 1.1, y: 0, size: 1 }] }],

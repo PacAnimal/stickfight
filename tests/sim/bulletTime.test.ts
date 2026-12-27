@@ -15,7 +15,7 @@ function runAndShoot(weapon: ItemKind, seed: number, away: number | null = 7): {
 }
 const SEEDS = Array.from({ length: 24 }, (_, i) => i + 1);
 
-describe.each(['gun', 'rifle', 'shotgun'] as const)('shooting a %s from a running jump', weapon => {
+describe.each(['gun', 'rifle', 'shotgun', 'assault'] as const)('shooting a %s from a running jump', weapon => {
   it('now and then slows time down, always ends in a hole in his head, and in a roll', () => {
     let dives = 0;
     for (const seed of SEEDS) {

@@ -20,7 +20,7 @@ function gunfight(weapon: ItemKind, { others = [] as number[], rounds = 9 } = {}
 const blown = (frames: Frame[]): Frame[] => frames.filter(({ events }) => events.some(event => event.kind === 'smoke' && event.blown));
 
 describe('the smoke off his gun', () => {
-  it.each(['gun', 'shotgun', 'rifle', 'sniper'] as const)('is blown away once the last of them is down: %s', weapon => {
+  it.each(['gun', 'shotgun', 'rifle', 'sniper', 'assault'] as const)('is blown away once the last of them is down: %s', weapon => {
     const player = gunfight(weapon), foe = player.sim.enemy!, frames = player.play('lightPunch 0.03, wait 2.6');
     expect(foe.dead).toBe(true);
     const [puff, ...more] = blown(frames);
@@ -33,7 +33,7 @@ describe('the smoke off his gun', () => {
     expect(player.sim.stickman.taunting).toBe(false);
   });
 
-  it.each(['gun', 'shotgun', 'rifle', 'sniper'] as const)('never has him look down the barrel: %s', weapon => {
+  it.each(['gun', 'shotgun', 'rifle', 'sniper', 'assault'] as const)('never has him look down the barrel: %s', weapon => {
     const player = gunfight(weapon), { sim } = player, { ragdoll } = sim.stickman;
     player.play('lightPunch 0.03');
     let steps = 0;

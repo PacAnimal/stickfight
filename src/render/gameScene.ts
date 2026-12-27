@@ -248,6 +248,7 @@ export class GameScene extends Phaser.Scene {
     const whole = cueFor(event);
     if (!whole) return;
     for (const cue of layersOf(whole)) {
+      if (cue.chance !== undefined && Phaser.Math.RND.frac() >= cue.chance) continue;
       const name = Phaser.Math.RND.pick(fresh(cue, this.heard));
       this.heard.push(name);
       // a locked browser would save them all up for the first key press

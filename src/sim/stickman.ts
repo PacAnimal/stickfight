@@ -665,6 +665,8 @@ export class Stickman {
   readonly number: number;
   readonly ragdoll: Ragdoll;
   health = MAX_HEALTH;
+  // what he had when he came, which is all of it
+  fullHealth = MAX_HEALTH;
   // bottles on him, and how much of what he has taken is still to work. whatever hurts him takes as much off where it will get him
   painkillers = 0;
   relief = 0;

@@ -14,7 +14,7 @@ function slideAt(kind: ItemKind, side: 1 | -1, ahead = 0.9): { player: Playteste
 }
 
 describe.each([['right', 1], ['left', -1]] as const)('sliding to the %s', (_, side) => {
-  it.each(['gun', 'shotgun', 'rifle', 'sniper'] as const)('kicks up a %s and catches it', kind => {
+  it.each(['gun', 'shotgun', 'rifle', 'sniper', 'assault'] as const)('kicks up a %s and catches it', kind => {
     const { player, slide } = slideAt(kind, side), item = player.sim.items[0]!;
     let high = 0;
     for (let i = 0; i < 70 && !player.now.holding; i++) {

@@ -1398,7 +1398,8 @@ export const GUN_SHOVES: Shove[] = [
   BOOTED, KNEED,
 ];
 export const SHOTGUN_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.16, 0.42), heavyPunch: LONG_GUN_BLOWS };
-export const RIFLE_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.18, 0.1), heavyPunch: LONG_GUN_BLOWS };
+export const RIFLE_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.18, 0.14), heavyPunch: LONG_GUN_BLOWS };
+export const ASSAULT_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.18, 0.1), heavyPunch: LONG_GUN_BLOWS };
 export const SNIPER_MOVES: Partial<Record<AttackKind, Move[]>> = { lightPunch: shouldered(0.2, 0.4), heavyPunch: LONG_GUN_BLOWS };
 
 const BULLET: Blow = { damage: 34, launch: [1.8, 0.3], spin: 0, knockdown: false };

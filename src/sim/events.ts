@@ -24,6 +24,9 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'gore'; what: Gore }
   // nothing left of a head
   | { kind: 'burst' }
+  | { kind: 'death'; how: 'beheaded' | 'headshot' | 'other' }
+  // knocked off something high
+  | { kind: 'plummet' }
   | { kind: 'bleed'; spray?: Point }
   // a blade through somebody, and which way the blood goes
   | { kind: 'stab'; direction: number; out: boolean }

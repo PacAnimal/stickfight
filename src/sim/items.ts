@@ -1,11 +1,11 @@
 import { Box, RevoluteJoint, Vec2, type Body, type World } from 'planck';
-import { BAT_MOVES, EXTINGUISHER_MOVES, GUN_MOVES, RIFLE_MOVES, SNIPER_MOVES, SHOTGUN_MOVES, SWORD_MOVES, type AttackKind, type Move } from './attacks.ts';
+import { ASSAULT_MOVES, BAT_MOVES, EXTINGUISHER_MOVES, GUN_MOVES, RIFLE_MOVES, SNIPER_MOVES, SHOTGUN_MOVES, SWORD_MOVES, type AttackKind, type Move } from './attacks.ts';
 import { madeOf } from './events.ts';
 import type { Arm } from './poses.ts';
 import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, GROUND_CATEGORY, LITTER_CATEGORY, TANGLED_GAP, insideSomething, type Point, type Ragdoll, place } from './ragdoll.ts';
 import { SKELETON } from './skeleton.ts';
 
-export type GunKind = 'gun' | 'shotgun' | 'rifle' | 'sniper';
+export type GunKind = 'gun' | 'shotgun' | 'rifle' | 'sniper' | 'assault';
 export type ItemKind = GunKind | 'sword' | 'bat' | 'extinguisher';
 
 export interface Firearm {
@@ -26,6 +26,8 @@ export interface Firearm {
   pierces?: true;
   // one hit, wherever it is, in points of health: them, and him
   harm?: { them: number; him: number };
+  // goes through people too: what it would do to the first, if that did not kill him anyway, and how much of it is left after each
+  passes?: { harm: number; left: number };
   // seconds after a shot that he works the slide or the bolt
   racks?: number;
   // and how long before he can fire again, if he has to do it by hand
@@ -70,11 +72,15 @@ export const ITEMS: Record<ItemKind, ItemSpec> = {
   },
   rifle: {
     length: 0.9, height: 0.12, density: 20, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: RIFLE_MOVES,
-    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 0.7, load: [20, 30], auto: 0.085, pierces: true, recoil: { climb: 7, back: 0.06, seconds: 0.16 }, fore: 0.14 },
+    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 1.1, load: [20, 30], pierces: true, recoil: { climb: 11, back: 0.08, seconds: 0.2 }, fore: 0.14 },
+  },
+  assault: {
+    length: 0.9, height: 0.12, density: 20, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: ASSAULT_MOVES,
+    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 0.7, load: [30, 60], auto: 0.085, pierces: true, recoil: { climb: 7, back: 0.06, seconds: 0.16 }, fore: 0.14 },
   },
   sniper: {
     length: 1.14, height: 0.15, density: 11, grip: 0.13, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SNIPER_MOVES,
-    fires: { muzzle: { x: 0.57, y: 0.034 }, pellets: 1, spread: 0, power: 2, load: [4, 6], pierces: true, harm: { them: Infinity, him: 80 }, racks: 0.42, bolt: 0.85, scoped: true, recoil: { climb: 24, back: 0.12, seconds: 0.34 }, fore: 0.12 },
+    fires: { muzzle: { x: 0.57, y: 0.034 }, pellets: 1, spread: 0, power: 2, load: [4, 6], pierces: true, harm: { them: Infinity, him: 80 }, passes: { harm: 200, left: 0.5 }, racks: 0.42, bolt: 0.85, scoped: true, recoil: { climb: 24, back: 0.12, seconds: 0.34 }, fore: 0.12 },
   },
 };
 

@@ -51,7 +51,7 @@ describe.each([1, 2, 3])('fight scene %i', seed => {
     const { attacks, sides, weapons, thrown, shots, sweeps, crowd } = result.seen;
     expect([...attacks].sort()).toEqual(['heavyKick', 'heavyPunch', 'lightKick', 'lightPunch']);
     expect([...sides].sort()).toEqual([-1, 1]);
-    expect([...weapons].sort()).toEqual(['gun', 'rifle', 'shotgun', 'sword']);
+    expect([...weapons].sort()).toEqual(['assault', 'gun', 'shotgun', 'sword']);
     expect(thrown).toBeGreaterThan(4);
     expect(shots).toBeGreaterThan(3);
     expect(sweeps).toBeGreaterThan(0);

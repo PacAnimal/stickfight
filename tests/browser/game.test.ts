@@ -316,28 +316,33 @@ test('the map grows with what has been in the picture, and M makes it large', as
 });
 
 test('the corner says how hard it is', async ({ game }) => {
-  await game.open('?manual&buildings=0');
+  await game.open('?manual');
   await game.advance(0.2);
   const says = () => game.page.evaluate(() => window.__game!.difficulty);
   expect(await says()).toBe('Difficulty 1');
   await game.page.evaluate(() => Object.defineProperty(window.__game!.sim, 'hardness', { value: 1 }));
   await game.advance(0.1);
-  expect(await says()).toBe('Difficulty 6');
+  expect(await says()).toBe('Difficulty 7');
 });
 
 test('he only aims at somebody who is in the picture', async ({ game }) => {
   await game.open('?manual');
   await game.advance(0.2);
-  const aims = (off: number) => game.page.evaluate(off => {
-    const { sim } = window.__game!, { x, y } = sim.stickman.ragdoll.centre();
+  // from the edge of the picture, a negative number is inside it
+  const aims = (off: number, everything = false) => game.page.evaluate(({ off, everything }) => {
+    const { sim } = window.__game!, { framed } = sim, { y } = sim.stickman.ragdoll.centre();
     sim.crew.length = 0;
-    sim.sendIn({ x: x + off, y: y + 0.5, fights: false });
+    sim.sendIn({ x: framed!.right + off, y: y + 0.5, fights: false });
+    if (everything) sim.framed = null;
     const seen = sim.inSights(sim.stickman, 1) !== null;
+    sim.framed = framed;
     sim.crew.length = 0;
     return seen;
-  }, off);
-  expect(await aims(4)).toBe(true);
-  expect(await aims(9)).toBe(false);
+  }, { off, everything });
+  expect(await aims(-3)).toBe(true);
+  expect(await aims(0.6)).toBe(false);
+  // it is only the picture that stops him
+  expect(await aims(0.6, true)).toBe(true);
 });
 
 test('the arena has no map', async ({ game }) => {

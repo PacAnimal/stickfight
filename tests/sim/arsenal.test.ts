@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { DEBUTS, isOut } from '../../src/sim/arsenal.ts';
+import { ITEMS, type ItemKind } from '../../src/sim/items.ts';
+import { Level } from '../../src/sim/level.ts';
+import type { Point } from '../../src/sim/ragdoll.ts';
+import { levelOf } from '../../src/sim/temper.ts';
+import { Playtester } from '../../src/sim/playtester.ts';
+
+const SEEDS = Array.from({ length: 16 }, (_, i) => i + 1);
+interface Found { kind: ItemKind; difficulty: number; hardness: number; how: 'carried' | 'lying' | 'cabinet' | 'wall' }
+interface Man extends Point { armed?: ItemKind; difficulty: number }
+
+const levels = SEEDS.map(seed => {
+  const level = new Level(seed), found: Found[] = [], men: Man[] = [], lying: (Point & { kind: string })[] = [];
+  let depth = -60;
+  for (let x = 20; x < 1000 || depth > -130; x += 20) {
+    if (level.complex) depth -= 10;
+    const stretch = level.grow(x, level.complex ? depth : -60);
+    if (!stretch) continue;
+    const at = ({ x, y }: Point): { hardness: number; difficulty: number } => ({ hardness: level.hardness({ x, y }), difficulty: levelOf(level.hardness({ x, y })) });
+    for (const post of stretch.posts) {
+      men.push({ x: post.x, y: post.y, difficulty: at(post).difficulty, ...(post.armed && { armed: post.armed }) });
+      if (post.armed) found.push({ kind: post.armed, how: 'carried', ...at(post) });
+    }
+    for (const thing of stretch.things) if (thing.kind in ITEMS) {
+      found.push({ kind: thing.kind as ItemKind, how: 'lying', ...at(thing) });
+      lying.push(thing);
+    }
+    for (const fitting of stretch.fittings) {
+      if (fitting.holds) found.push({ kind: fitting.holds, how: 'cabinet', ...at(fitting) });
+      if (fitting.kind === 'extinguisher') found.push({ kind: 'extinguisher', how: 'wall', ...at(fitting) });
+    }
+  }
+  return { found, men, lying };
+});
+const found = levels.flatMap(level => level.found), men = levels.flatMap(level => level.men);
+const share = (difficulty: number, which: (man: Man) => boolean): number => {
+  const there = men.filter(man => man.difficulty === difficulty);
+  return there.filter(which).length / there.length;
+};
+
+describe('weapons', () => {
+  it('are nowhere to be seen at first', () => {
+    expect(men.filter(({ difficulty }) => difficulty === 1).length).toBeGreaterThan(50);
+    expect(found.filter(({ difficulty }) => difficulty === 1)).toEqual([]);
+  });
+
+  it.each(Object.keys(DEBUTS) as ItemKind[])('turn up when they are meant to, and stay: %s', kind => {
+    const these = found.filter(one => one.kind === kind), first = Math.floor(DEBUTS[kind]);
+    // a room goes by its middle
+    expect(these.filter(({ hardness }) => !isOut(kind, hardness + 0.04))).toEqual([]);
+    for (let difficulty = first; difficulty <= 7; difficulty++) expect(these.filter(one => one.difficulty === difficulty).length, `at ${difficulty}`).toBeGreaterThan(0);
+  });
+
+  it('only come with a sniper if they are a sniper rifle', () => {
+    expect(new Set(found.filter(({ kind }) => kind === 'sniper').map(({ how }) => how))).toEqual(new Set(['carried']));
+  });
+});
+
+describe('those without a gun', () => {
+  const melee = ({ armed }: Man): boolean => armed === 'bat' || armed === 'sword' || armed === 'extinguisher';
+
+  it('get fewer, but never disappear', () => {
+    expect(share(1, ({ armed }) => !armed)).toBe(1);
+    expect(share(7, ({ armed }) => !armed)).toBeLessThan(share(3, ({ armed }) => !armed));
+    expect(share(7, ({ armed }) => !armed)).toBeGreaterThan(0.3);
+    expect(share(7, melee)).toBeLessThan(share(3, melee));
+    expect(share(7, melee)).toBeGreaterThan(0);
+  });
+
+  it('now and then fill a whole floor, with an automatic rifle where he comes in', () => {
+    const floors = levels.flatMap(level => level.lying.filter(({ kind, y }) => kind === 'assault' && y < 0).map(({ y }) => level.men.filter(man => Math.abs(man.y - y) < 0.01)));
+    expect(floors.filter(there => there.length > 5 && there.every(({ armed }) => !armed)).length).toBeGreaterThan(2);
+  });
+});
+
+describe('an enemy with nothing in his hands', () => {
+  it('often takes a fire extinguisher off the wall', () => {
+    const took = SEEDS.filter(seed => {
+      const player = new Playtester({ props: false, seed, buildings: 0 }), { sim } = player;
+      sim.build({ fittings: [{ kind: 'extinguisher', x: 5, y: 0 }] });
+      const foe = sim.sendIn({ x: 6.5 });
+      for (let t = 0; t < 40 && foe.holding?.kind !== 'extinguisher'; t++) player.wait(0.1);
+      return foe.holding?.kind === 'extinguisher';
+    });
+    expect(took.length).toBeGreaterThan(4);
+    expect(took.length).toBeLessThan(SEEDS.length);
+  });
+});
+
+describe('a round from a sniper rifle', () => {
+  const lineUp = (weapon: 'sniper' | 'rifle', health: number): number[] => {
+    const player = new Playtester({ props: false }), { sim } = player;
+    sim.stickman.take(sim['lay'](weapon, 0));
+    const foes = [3, 4.2, 5.4].map(x => sim.sendIn({ x, fights: false, health }));
+    player.wait(0.8);
+    Object.defineProperty(sim.stickman, 'planShots', { value: () => ['chest'] });
+    player.hold('lightPunch', 0.05);
+    player.wait(0.4);
+    return foes.map(foe => foe.dead ? Infinity : health - foe.health);
+  };
+
+  it('kills the first, and does half as much to each one behind him', () => {
+    expect(lineUp('sniper', 1000)).toEqual([Infinity, 100, 50]);
+    expect(lineUp('sniper', 90)).toEqual([Infinity, Infinity, 50]);
+  });
+
+  it('is the only one that does', () => {
+    const [first, ...others] = lineUp('rifle', 1000);
+    expect(first).toBeGreaterThan(0);
+    expect(others).toEqual([0, 0]);
+  });
+});
+
+describe('a semi-automatic rifle', () => {
+  it('fires once, however long he holds the trigger', () => {
+    const shots = (weapon: 'rifle' | 'assault'): number => {
+      const player = new Playtester({ props: false }), { sim } = player;
+      sim.stickman.take(sim['lay'](weapon, 0));
+      sim.sendIn({ x: 4, fights: false, health: 1e6 });
+      player.wait(0.5);
+      player.hold('lightPunch', 1);
+      return player.frames.flatMap(({ events }) => events).filter(({ kind }) => kind === 'shot').length;
+    };
+    expect(shots('rifle')).toBe(1);
+    expect(shots('assault')).toBeGreaterThan(5);
+  });
+});

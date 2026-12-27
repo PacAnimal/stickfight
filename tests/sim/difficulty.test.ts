@@ -17,7 +17,7 @@ describe('the further he gets', () => {
       for (const values of [way, down]) expect(values).toEqual(values.toSorted((a, b) => a - b));
       expect(levelOf(way[0]!)).toBe(1);
       expect(way.at(-1)).toBeLessThanOrEqual(down[0]!);
-      expect(levelOf(down.at(-1)!)).toBe(6);
+      expect(levelOf(down.at(-1)!)).toBe(7);
     }
   });
 

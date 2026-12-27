@@ -3,7 +3,13 @@ import type { Gore, Material, SimEvent, Surface } from '../sim/events.ts';
 import type { GunKind, ItemKind } from '../sim/items.ts';
 import type { Shed } from '../sim/scenery.ts';
 
+const takes = <Name extends string>(name: Name, count: number): `${Name}${number}`[] => Array.from({ length: count }, (_, i) => `${name}${i + 1}` as const);
+// most people go quietly
+const QUIET_DEATHS = takes('dieQuiet', 37), GARGLES = takes('dieGargle', 5), SCREAMS = takes('dieScream', 6);
+const WHEEZES = takes('wheeze', 4), SPURTS = takes('spurt', 7), BULLET_HITS = takes('bulletHit', 26), CARVES = takes('carve', 7), MEAT_THUDS = takes('meatThud', 8);
+
 export const SOUNDS = [
+  ...QUIET_DEATHS, ...GARGLES, ...SCREAMS, ...WHEEZES, ...SPURTS, ...BULLET_HITS, ...CARVES, ...MEAT_THUDS, 'wilhelm',
   'slowDown', 'speedUp', 'hallelujah', 'hallelujahPreacher', 'hallelujahGospel', 'hallelujahTenor', 'hallelujahMonks',
   'hallelujahDiva', 'hallelujahChildren', 'hallelujahBarbershop', 'hallelujahMetal', 'hallelujahDrunk', 'explosion', 'grenadePin', 'fuse', 'grenadeDrop',
   'stepFloor1', 'stepFloor2', 'stepWood', 'leap', 'land', 'skid', 'punchSwing', 'kickSwing', 'spinSwing',
@@ -35,6 +41,8 @@ export interface Cue {
   spread: number;
   // seconds after the event
   delay?: number;
+  // how often it is heard at all, always unless it says so
+  chance?: number;
   // heard on top of it
   layers?: Cue[];
 }
@@ -43,11 +51,13 @@ const cue = (sounds: SoundName | SoundName[], volume: number, spread = 1.5, pitc
 
 const after = (delay: number, late: Cue): Cue => ({ ...late, delay });
 const layered = (first: Cue, ...layers: Cue[]): Cue => ({ ...first, layers });
+const seldom = (chance: number, rare: Cue): Cue => ({ ...rare, chance });
 const HALLELUJAHS = SOUNDS.filter(name => name.startsWith('hallelujah'));
-// not the same one twice in a row, unless there are too few of them to notice anything but the pattern
+// none of those heard lately, unless there are too few of them to notice anything but the pattern
+const LATELY = 200;
 export const fresh = ({ sounds }: Cue, heard: readonly string[]): SoundName[] => {
-  const last = heard.findLast(name => (sounds as string[]).includes(name));
-  return sounds.length > 2 ? sounds.filter(name => name !== last) : sounds;
+  const lately = heard.slice(-LATELY).filter(name => (sounds as string[]).includes(name)).slice(-Math.floor(sounds.length / 2));
+  return sounds.length > 2 ? sounds.filter(name => !lately.includes(name)) : sounds;
 };
 export const layersOf = (whole: Cue): Cue[] => [whole, ...(whole.layers ?? [])];
 
@@ -81,7 +91,7 @@ const DROPPED: Record<ItemKind, (strength: number) => Cue> = {
   sword: s => cue('swordDrop', 0.7 * force(s, 4), 1.5),
   bat: s => cue('batDrop', 0.8 * force(s, 4), 2),
   extinguisher: s => cue('tankDrop', 0.8 * force(s, 4), 1.5),
-  gun: THUDS.steel, shotgun: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -3), rifle: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -2), sniper: s => cue('weaponDrop', 0.8 * force(s, 4), 1.5, -4),
+  gun: THUDS.steel, shotgun: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -3), rifle: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -2), assault: s => cue('weaponDrop', 0.7 * force(s, 4), 1.5, -2), sniper: s => cue('weaponDrop', 0.8 * force(s, 4), 1.5, -4),
 };
 
 const SWINGS: Record<AttackKind, Cue> = {
@@ -91,10 +101,10 @@ const HITS: Record<AttackKind, Cue> = {
   lightPunch: cue(['jabHit', 'punchHit1', 'punchHit2', 'punchHit3'], 0.7, 2), heavyPunch: cue(['punchHit2', 'punchHit3', 'bodyHit'], 0.9, 1.5, -2), lightKick: cue(['kickHit', 'jabHit'], 0.75, 1.5, -1), heavyKick: cue(['kickHit', 'bodyHit'], 0.95, 1.5, -2),
 };
 
-const SHOTS: Record<GunKind, Cue> = { gun: cue('pistolShot', 0.8, 0.8), shotgun: cue('shotgunShot', 1, 0.8), rifle: cue('rifleShot', 0.7, 0.8), sniper: cue('sniperShot', 1, 0.5) };
+const SHOTS: Record<GunKind, Cue> = { gun: cue('pistolShot', 0.8, 0.8), shotgun: cue('shotgunShot', 1, 0.8), rifle: cue('rifleShot', 0.85, 0.8, -3), assault: cue('rifleShot', 0.7, 0.8), sniper: cue('sniperShot', 1, 0.5) };
 const IDLING = { light: cue('lighter', 0.6, 0.6), spin: cue('gunSpin', 0.5, 1), snore: cue('snore', 0.6, 1), strum: cue('airGuitar', 0.5, 0.3), knock: cue('crate', 0.5, 0.6, 5), found: cue('found', 0.5, 0.3), wear: cue('rugSnap', 0.25, 1, 5) };
 const KIT = { open: cue('kitOpen', 0.7, 1), rummage: cue(['kitTape', 'kitGauze', 'kitSpray', 'kitPills'], 0.6, 1), done: cue('kitDone', 0.4, 0.2) };
-const PICKUPS: Record<ItemKind, Cue> = { sword: cue(['swordDraw', 'swordPickup'], 0.6, 1), gun: cue('gunPickup', 0.6, 1), shotgun: cue('shotgunPump', 0.6, 1), rifle: cue('rifleRack', 0.6, 1), sniper: cue('sniperBolt', 0.7, 1, -1), bat: cue('batDrop', 0.4, 1, 3), extinguisher: cue('tankBonk', 0.35, 1, 3) };
+const PICKUPS: Record<ItemKind, Cue> = { sword: cue(['swordDraw', 'swordPickup'], 0.6, 1), gun: cue('gunPickup', 0.6, 1), shotgun: cue('shotgunPump', 0.6, 1), rifle: cue('rifleRack', 0.6, 1), assault: cue('rifleRack', 0.6, 1), sniper: cue('sniperBolt', 0.7, 1, -1), bat: cue('batDrop', 0.4, 1, 3), extinguisher: cue('tankBonk', 0.35, 1, 3) };
 
 // what a blade, a bat and a steel bottle each sound like against everything else
 type Stuff = 'steel' | 'wood' | 'stone' | 'glass' | 'cloth' | 'paper';
@@ -169,13 +179,13 @@ export const GORE: Record<Gore, Cue> = {
 
 // a weapon against somebody. the big ones go through to the bone
 function woundCue(weapon: Armed, heavy: boolean, thrown: boolean, spot?: Spot): Cue {
-  if (weapon === 'sword') return heavy || thrown ? layered(cue(['swordCut', 'sliceFlesh1', 'sliceFlesh2'], 0.8, 2, thrown ? -3 : -1), cue(['sliceBone1', 'sliceBone2', 'sliceBone3'], 0.7, 2)) : cue(['swordCut', 'sliceFlesh1', 'sliceFlesh2', 'sliceFlesh3'], 0.75, 2);
+  if (weapon === 'sword') return heavy || thrown ? layered(cue(['swordCut', 'sliceFlesh1', 'sliceFlesh2', ...CARVES], 0.8, 2, thrown ? -3 : -1), cue(['sliceBone1', 'sliceBone2', 'sliceBone3'], 0.7, 2), after(0.05, cue(SPURTS, 0.5, 2))) : cue(['swordCut', 'sliceFlesh1', 'sliceFlesh2', 'sliceFlesh3', ...CARVES], 0.75, 2);
   if (weapon === 'bat') {
     if (thrown) return layered(cue('batCrack', 1, 1, spot === 'groin' ? 3 : 0), cue('batHomer', 0.7, 1), cue('batBone', 0.7, 1.5));
-    return spot === 'head' ? layered(cue('batSkull', 1, 1.5), cue('batThud', 0.5, 2)) : layered(cue(['batFlesh1', 'batFlesh2', 'batThud'], 1, 2), ...(heavy ? [cue('batBone', 0.5, 2)] : []));
+    return spot === 'head' ? layered(cue('batSkull', 1, 1.5), cue(MEAT_THUDS, 0.5, 2)) : layered(cue(['batFlesh1', 'batFlesh2', 'batThud'], 0.9, 2), cue(MEAT_THUDS, 0.8, 2), ...(heavy ? [cue('batBone', 0.5, 2)] : []));
   }
   if (spot === 'head') return layered(cue('tankSkull', 0.9, 1.5, thrown ? -2 : 0), cue('tankBonk', 0.4, 1.5));
-  return heavy || thrown ? layered(cue(['tankFlesh1', 'tankBonk'], 0.9, 1.5, thrown ? -2 : 0), cue('tankBone', 0.7, 1.5)) : cue(['tankFlesh1', 'tankFlesh2', 'tankBonk'], 0.9, 1.5);
+  return heavy || thrown ? layered(cue(['tankFlesh1', 'tankBonk'], 0.9, 1.5, thrown ? -2 : 0), cue('tankBone', 0.7, 1.5), cue(MEAT_THUDS, 0.8, 2, -2)) : layered(cue(['tankFlesh1', 'tankFlesh2', 'tankBonk'], 0.8, 1.5), cue(MEAT_THUDS, 0.7, 2, -2));
 }
 
 function hitCue({ attack, weapon, material, thrown, combo, spot, clonks }: SimEvent & { kind: 'hit' }): Cue {
@@ -194,7 +204,7 @@ function doorCue({ open, kicked, torn, blasted }: SimEvent & { kind: 'door' }): 
 }
 
 function impactCue(material: Material, spot?: Spot): Cue {
-  if (material === 'flesh') return cue(spot === 'head' ? 'headHit' : 'bulletFlesh', spot === 'head' ? 0.9 : 0.7, 2, spot === 'groin' ? 4 : 0);
+  if (material === 'flesh') return spot === 'head' ? layered(cue(BULLET_HITS, 0.8, 2), cue('headHit', 0.6, 2)) : cue([...BULLET_HITS, 'bulletFlesh'], 0.8, 2.5, spot === 'groin' ? 4 : 0);
   if (material === 'glass') return cue('glassSmall', 0.7, 2);
   return material === 'wood' ? cue('crate', 0.6, 2, 4) : cue(['bulletImpact', 'ricochet'], 0.5, 3);
 }
@@ -216,7 +226,13 @@ export function cueFor(event: SimEvent): Cue | null {
     // it takes him a moment to feel it
     case 'cry': return cue('groinCry', 0.8, 2);
     case 'burst': return cue(['swordSlice', 'crateBreak'], 1, 1.5, -9);
-    case 'sever': return event.torn ? cue('limbTear', 1, 1) : layered(cue('swordSlice', 0.8, 1.5, -5), cue(['sliceBone1', 'sliceBone3'], 0.9, 1.5, -2));
+    case 'sever': return event.torn ? layered(cue('limbTear', 1, 1), cue(SPURTS, 0.7, 2)) : layered(cue('swordSlice', 0.8, 1.5, -5), cue(['sliceBone1', 'sliceBone3'], 0.9, 1.5, -2), after(0.05, cue(SPURTS, 0.7, 2)));
+    case 'death':
+      if (event.how === 'beheaded') return layered(cue(WHEEZES, 0.7, 1.5), cue(SPURTS, 0.8, 2), after(0.4, cue(SPURTS, 0.5, 2, -2)));
+      if (event.how === 'headshot') return layered(cue(SPURTS, 0.6, 2), seldom(0.35, after(0.1, cue(QUIET_DEATHS, 0.4, 2))));
+      return after(0.08, cue([...QUIET_DEATHS, ...GARGLES, ...SCREAMS], 0.5, 2));
+    // nobody should wait for it
+    case 'plummet': return layered(seldom(0.01, cue('wilhelm', 0.7, 0.2)), seldom(0.2, cue(SCREAMS, 0.35, 2)));
     case 'gore': return GORE[event.what];
     case 'bleed': return null;
     case 'smoke': return event.blown ? cue('breath', 0.8, 1) : null;
@@ -230,7 +246,7 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'hoop': return event.does === 'basket' ? cue('netSwish', 0.8, 1) : cue('hoopClang', 0.5 * force(event.strength, 5), 1.5);
     case 'foam':
     case 'hat': return null;
-    case 'stab': return event.out ? cue(['stabOut', 'swordSlice'], 0.6, 1.5, -3) : layered(cue('stabIn', 1, 1.5), cue('bulletFlesh', 0.5, 1.5, -5));
+    case 'stab': return event.out ? layered(cue(['stabOut', 'swordSlice'], 0.6, 1.5, -3), cue(SPURTS, 0.6, 2)) : layered(cue('stabIn', 1, 1.5), cue('bulletFlesh', 0.5, 1.5, -5));
     case 'rack': return event.bolt ? cue('sniperBolt', 0.8, 0.8) : cue('shotgunPump', 0.7, 0.8);
     case 'laser': return cue('laserOn', 0.7, 0.5);
     case 'shot': return SHOTS[event.weapon as GunKind];

@@ -99,6 +99,10 @@ const NEXT_ENEMY_DISTANCE = 8;
 const MAX_FALLEN = 4;
 const DROPPED_FROM = 4;
 // how often the next one brings a pistol
+// how far from where his head starts a bullet in it lands
+const HEADSHOT_REACH = 0.5;
+// How high over the floor and how fast somebody falls before he cries out, when that is over, and how long after he died he still does
+const PLUMMET = { high: 2, over: 1, speed: 1.5, dead: 1 };
 const GUNMAN_CHANCE = 0.15;
 // or a sword
 const SWORDSMAN_CHANCE = 0.15;
@@ -174,6 +178,7 @@ const THROWN_SPEED = 3;
 // an enemy sends in another when he dies. the hideout has a doorway at either end, and everybody who falls there stays
 // level is the endless way to the right and then down, after that many buildings
 export interface SimulationOptions { level?: boolean; buildings?: number; seed?: number; props?: boolean; hideout?: boolean; enemy?: { x: number; fights?: boolean } }
+interface Hit { to: Vec2; body: Body | null; direction: Vec2; through: { door: Door; at: Vec2 }[] }
 export interface Entrance { x: number; y?: number; alert?: boolean; fights?: boolean; runs?: boolean; health?: number; armed?: ItemKind; caution?: number; hard?: number }
 export interface Rect { left: number; right: number; low: number; high: number }
 interface Member { figure: Stickman; mind: Fighter | null; temper: Temper; deadSeconds: number; asleep: boolean; post: Post | null }
@@ -226,6 +231,8 @@ export class Simulation implements Surroundings {
   private readonly frozen = new Set<Stickman>();
   private readonly seed: number;
   private deadSeconds = 0;
+  private readonly died = new WeakMap<Stickman, number>();
+  private readonly plummeting = new WeakSet<Stickman>();
   private readonly lastCrash = new WeakMap<Stickman, number>();
   private called = false;
   private kindled = 0;
@@ -337,7 +344,26 @@ export class Simulation implements Surroundings {
     this.stepKeepsakes();
     this.breakCrates();
     this.signpost?.update(this, STEP);
+    this.cryOut();
     if (this.level) this.listen();
+  }
+
+  // what is heard of those who die, and of those who are knocked off something
+  private cryOut(): void {
+    for (const figure of this.figures()) {
+      const { ragdoll, dead, action } = figure, { x, y } = ragdoll.centre(), at = { ...point(ragdoll.end('head', 'start')), strength: 0 };
+      if (!dead) this.died.delete(figure);
+      else if (!this.died.has(figure)) {
+        this.died.set(figure, this.time);
+        this.emit({ kind: 'death', how: ragdoll.lost.includes('head') ? 'beheaded' : this.events.some(event => event.kind === 'impact' && event.spot === 'head' && Math.hypot(event.x - at.x, event.y - at.y) < HEADSHOT_REACH) ? 'headshot' : 'other', ...at });
+      }
+      const knocked = (action === 'down' || action === 'hurt') && this.time - (this.died.get(figure) ?? this.time) < PLUMMET.dead && !ragdoll.lost.includes('head'), high = y - this.floorAt(x, y);
+      if (high < PLUMMET.over) this.plummeting.delete(figure);
+      else if (knocked && high > PLUMMET.high && ragdoll.velocity().y < -PLUMMET.speed && !this.plummeting.has(figure)) {
+        this.plummeting.add(figure);
+        this.emit({ kind: 'plummet', ...at });
+      }
+    }
   }
 
   // from 0 to 1, for the nth of something
@@ -433,7 +459,7 @@ export class Simulation implements Surroundings {
     this.met++;
     const figure = new Stickman(this.world, { x, y }, { number: this.met, group: FIGURE_GROUP - this.met, guard: true, seed: this.seed });
     if (x > this.stickman.ragdoll.centre().x) figure.ragdoll.turn();
-    figure.health = health;
+    figure.health = figure.fullHealth = health;
     if (this.crowded) figure.ragdoll.joinCrowd();
     if (armed) {
       figure.take(this.lay(armed, x, y - NECK_HEIGHT));
@@ -662,19 +688,20 @@ export class Simulation implements Surroundings {
   }
 
   fire(gun: Item, mark: Mark | null): Stickman | null {
-    const { pellets, spread, power, pierces = false, harm } = ITEMS[gun.kind].fires!;
+    const { pellets, spread, power, pierces = false, harm, passes } = ITEMS[gun.kind].fires!;
     const shooter = this.figures().find(({ holding }) => holding === gun), enemy = shooter !== undefined && shooter !== this.stickman, dodgeable = enemy && !shooter.attack?.duel;
     const close = mark !== null && Math.hypot(markedAt(mark).x - gun.position().x, markedAt(mark).y - gun.position().y) < ARMS_LENGTH ? ARMS_LENGTH : 0;
     const aim = mark !== null && this.inLine(gun, markedAt(mark), close);
     if (aim && !close) gun.aimAt(markedAt(mark));
     const muzzle = Vec2.clone(gun.muzzle()), from = Vec2.clone(gun.breech(close)), { x, y } = gun.direction();
-    const hits = Array.from({ length: pellets }, (_, i) => {
+    const shots = Array.from({ length: pellets }, (_, i) => {
       // uneven, or they would look like a rake
       const angle = pellets > 1 ? spread * Math.PI / 180 * (2 * i / (pellets - 1) - 1 + 0.3 * Math.sin(i * 2.7 + this.steps)) : 0;
       const direction = new Vec2(x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle));
       return this.trace(from, muzzle, direction, aim ? mark.figure : null, enemy, dodgeable, pierces, pellets > 1);
     });
-    this.emit({ kind: 'shot', weapon: gun.kind, x: muzzle.x, y: muzzle.y, to: point(hits[0]!.to), others: hits.slice(1).map(({ to }) => point(to)), strength: 1 });
+    const hits = passes === undefined || enemy ? shots : this.passing(from, muzzle, shots[0]!, pierces);
+    this.emit({ kind: 'shot', weapon: gun.kind, x: muzzle.x, y: muzzle.y, to: point(passes === undefined ? hits[0]!.to : hits.at(-1)!.to), others: (passes === undefined ? hits.slice(1) : []).map(({ to }) => point(to)), strength: 1 });
     const struck = new Map<Stickman, { spot: Spot; body: Body }[]>();
     for (const { to, body, direction, through } of hits) {
       for (const { door, at } of through) {
@@ -696,10 +723,12 @@ export class Simulation implements Surroundings {
     }
     const door = pellets > 1 && this.doors.find(({ body, open }) => !open && hits.some(hit => hit.body === body && Vec2.distance(hit.to, muzzle) < BLASTING_REACH));
     if (door) this.kickIn(door, shooter ?? null, gun.facing, { y: muzzle.y, strength: 8, blasted: true });
+    let left = 1;
     for (const [victim, wounds] of struck) {
       // the worst of them decides
       const { spot, body } = wounds.find(wound => wound.spot === 'head') ?? wounds[0]!;
-      victim.shot(spot, body, Math.sign(gun.direction().x) || gun.facing, this, power * wounds.length, harm && (victim === this.stickman ? harm.him : harm.them));
+      victim.shot(spot, body, Math.sign(gun.direction().x) || gun.facing, this, power * wounds.length, harm && (victim === this.stickman ? harm.him : left < 1 ? passes!.harm * left : harm.them));
+      left *= passes?.left ?? 1;
     }
     this.ejectCasing(gun.position(), gun.facing);
     return struck.keys().next().value ?? null;
@@ -712,8 +741,20 @@ export class Simulation implements Surroundings {
     return { from: point(from), to: point(this.trace(from, from, along, null, true, false, false, false).to) };
   }
 
+  // the same bullet out of everybody it goes through, until something else stops it
+  private passing(from: Vec2, muzzle: Vec2, first: Hit, pierces: boolean): Hit[] {
+    const hits = [first], passed: Stickman[] = [];
+    for (;;) {
+      const { body, direction } = hits.at(-1)!, victim = body && this.figures().find(figure => figure.ragdoll.has(body));
+      if (!victim) return hits;
+      passed.push(victim);
+      const next = this.trace(from, muzzle, direction, null, false, false, pierces, false, passed), doors = hits.flatMap(({ through }) => through.map(({ door }) => door));
+      hits.push({ ...next, through: next.through.filter(({ door }) => !doors.includes(door)) });
+    }
+  }
+
   // how far one bullet gets, and what stops it
-  private trace(from: Vec2, muzzle: Vec2, direction: Vec2, meant: Stickman | null, enemy: boolean, dodgeable: boolean, pierces: boolean, blasts: boolean): { to: Vec2; body: Body | null; direction: Vec2; through: { door: Door; at: Vec2 }[] } {
+  private trace(from: Vec2, muzzle: Vec2, direction: Vec2, meant: Stickman | null, enemy: boolean, dodgeable: boolean, pierces: boolean, blasts: boolean, passed: Stickman[] = []): Hit {
     const doors: { door: Door; at: Vec2; fraction: number }[] = [];
     let to = from.clone().add(direction.clone().mul(BULLET_RANGE)), body: Body | null = null, reached = 1;
     this.world.rayCast(from, to.clone(), (fixture, at, _normal, fraction) => {
@@ -724,6 +765,7 @@ export class Simulation implements Surroundings {
         doors.push({ door, at: at.clone(), fraction });
         return -1;
       }
+      if (passed.some(({ ragdoll: his }) => his.has(fixture.getBody()))) return -1;
       // the crew never hit each other
       if (enemy && this.crew.some(({ figure }) => figure.ragdoll.has(fixture.getBody()))) return -1;
       const { ragdoll } = this.stickman, his = enemy && ragdoll.has(fixture.getBody());
@@ -1655,7 +1697,7 @@ export class Simulation implements Surroundings {
   }
 
   private addHideout(ground: Body): void {
-    for (const [kind, x] of [['gun', -2.4], ['shotgun', 3.4], ['rifle', -3.6]] as const) this.lay(kind, x);
+    for (const [kind, x] of [['gun', -2.4], ['shotgun', 3.4], ['assault', -3.6]] as const) this.lay(kind, x);
     for (const x of [-HIDEOUT_HALF_WIDTH, HIDEOUT_HALF_WIDTH]) this.addDoor(ground, x);
     for (const door of this.doors) door.kickOpen();
   }

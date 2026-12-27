@@ -1,3 +1,4 @@
+import { armedShare, arsenal, isOut } from './arsenal.ts';
 import type { Ledge } from './climbs.ts';
 import { GRENADE } from './grenade.ts';
 import { DEEPER, SKIPPED, ZONES, type Zone } from './complex.ts';
@@ -85,7 +86,7 @@ const MEDICATED = { on: 0.12, off: 0.3, deepOff: 0.4, washing: 0.9 };
 const WASHING: Theme[] = ['washroom', 'showers'];
 const ARMOURED = { on: 0.06, off: 0.32, deepOff: 0.45 };
 const WITH_GRENADES = 0.35;
-const LOCKED_UP: ItemKind[] = ['shotgun', 'shotgun', 'rifle', 'rifle', 'gun'];
+const LOCKED_UP: ItemKind[] = ['gun', 'shotgun', 'rifle', 'assault'];
 const INDOORS = 0.9;
 const ELBOW_ROOM = 0.4;
 // how many of them run at him, more of them the harder it is
@@ -93,11 +94,15 @@ const RUNNERS = { least: 0.2, more: 0.65 };
 // walls lower than this are not worth climbing
 const LOWEST_LEDGE = 0.7;
 const HIGHEST = 9, DEEPEST = -9;
-const GUNS: ItemKind[] = ['gun', 'gun', 'shotgun', 'rifle', 'sword', 'sword'];
+// what lies about, and what they carry. bats lean on walls, and sniper rifles only come with a sniper
+const LOOSE: ItemKind[] = ['sword', ...LOCKED_UP], CARRIED: ItemKind[] = ['extinguisher', 'bat', ...LOOSE, 'sniper'];
+const ON_ROOFS: ItemKind[] = LOCKED_UP, AT_WINDOWS: ItemKind[] = ['gun', 'rifle', 'assault'];
+// how often a whole floor of them has nothing but fists, with an automatic rifle lying where he comes in
+const UNPREPARED = 0.2;
 // how far he has to go before it is as hard as it gets, metres
 const TOUGHEST_AT = 260;
-// how hard it has got by the gate, and how far under it nothing gets any harder, metres
-const HARDNESS = { street: 0.6, deepest: 45 };
+// how hard it has got by the gate, where it begins, how much of the way every building is at least, and how far under the gate nothing gets any harder, metres
+const HARDNESS = { street: 0.72, begins: 60, building: 36, deepest: 45 };
 // and how far along that is when the first building stands there
 const OUTDOORS = 0.3;
 // how often a floor of the complex is a high one, and how high
@@ -159,7 +164,8 @@ export class Level {
   // floors over a cellar, which he walks across
   private readonly lids: Platform[] = [];
   private dice: number;
-  private readonly other: Record<'windows' | 'medicine' | 'marksmen', number>;
+  private unprepared = false;
+  private readonly other: Record<'windows' | 'medicine' | 'marksmen' | 'arms', number>;
   private x = LEVEL_START;
   private y = 0;
   private last: Part = 'yard';
@@ -181,9 +187,8 @@ export class Level {
   constructor(seed: number, buildings = BUILDINGS.least + (seed * 7919 + 3) % (BUILDINGS.most - BUILDINGS.least + 1)) {
     this.wanted = buildings;
     this.dice = (seed * 16807 + 1234577) % 2147483646 + 1;
-    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1 };
+    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1, arms: (seed * 16807 + 7418529) % 2147483646 + 1 };
     this.floor(14.5);
-    this.thing('sword', 2.4);
     this.crate(5.4);
     this.crate(7.4, CARGO.low);
     this.post(9.5);
@@ -244,7 +249,7 @@ export class Level {
   // from 0 at the start of the game to 1 where it is as hard as it gets
   hardness({ x, y }: Point): number {
     const { complex } = this, share = (part: number): number => Math.min(1, Math.max(0, part));
-    return complex && x > complex.from ? HARDNESS.street + (1 - HARDNESS.street) * share((complex.y - y) / HARDNESS.deepest) : HARDNESS.street * share(x / TOUGHEST_AT);
+    return complex && x > complex.from ? HARDNESS.street + (1 - HARDNESS.street) * share((complex.y - y) / HARDNESS.deepest) : HARDNESS.street * (this.wanted === 0 ? 1 : share((x - HARDNESS.begins) / (this.wanted * HARDNESS.building - HARDNESS.begins)));
   }
 
   // from 0 to 1, for what is made next
@@ -309,6 +314,17 @@ export class Level {
     this.stretch.things.push({ kind, ...this.clear(x, y) });
   }
 
+  // one of those, if any of them is out yet
+  private weapon(among: readonly ItemKind[], x: number, y = this.y): void {
+    const kind = this.apart('arms', () => this.choose(among, { x, y }));
+    if (kind) this.thing(kind, x, y);
+  }
+
+  private choose(among: readonly ItemKind[], at: Point): ItemKind | undefined {
+    const choices = arsenal(this.hardness(at), among);
+    return choices.length > 0 ? this.weighted(choices).kind : undefined;
+  }
+
   private crate(x: number, size = CRATE, y = this.y): void {
     this.stretch.things.push({ kind: 'crate', x, y, size });
     if (size > CRATE) this.block(x, y, size);
@@ -356,12 +372,12 @@ export class Level {
     const x = this.between(from + room(-1), to - room(1));
     this.crate(x, CARGO.low, y);
     if (high) this.crate(x + side * (CARGO.low + CARGO.high) / 2, CARGO.high, y);
-    if (this.roll() < 0.5) this.thing(this.oneOf(GUNS), x, y);
+    if (this.roll() < 0.5) this.weapon(LOOSE, x, y);
     else this.crate(x, CRATE, y + CARGO.low);
   }
 
   private post(x: number, y = this.y, weapon?: ItemKind): void {
-    const armed = weapon ?? (this.site ? (this.roll() < 0.3 ? this.oneOf(['gun', 'gun', 'rifle', 'shotgun', 'bat', 'sniper'] as const) : undefined) : this.roll() < 0.12 + 0.16 * this.toughness ? this.oneOf(['gun', 'sword', 'sword', 'bat'] as const) : undefined);
+    const armed = weapon ?? this.apart('arms', () => this.roll() < armedShare(this.hardness({ x, y })) && !this.unprepared ? this.choose(CARRIED, { x, y }) : undefined);
     this.stretch.posts.push({ ...this.clear(x, y), health: Math.round(38 + 27 * this.toughness + Math.min(35, 2 * (this.site?.depth ?? 0)) + this.between(0, 15)), runs: this.roll() < RUNNERS.least + RUNNERS.more * this.hardness({ x, y }), ...(armed && { armed }) });
   }
 
@@ -373,7 +389,7 @@ export class Level {
 
   // nobody at all, or the whole platoon
   private crowd(from: number, to: number, y: number, spans: Span[]): void {
-    const several = Math.min(MOST_IN_ROOM, Math.round((to - from) / CROWD * this.between(0, 2)));
+    const several = Math.min(MOST_IN_ROOM, Math.round((to - from) / CROWD * (this.unprepared ? 2 : this.between(0, 2))));
     for (let i = 0; i < several; i++) {
       const x = this.beside(from + (to - from) * (i + 0.5 + this.between(-0.3, 0.3)) / several, from, to, spans, ELBOW_ROOM);
       if (x !== null) this.post(x, y);
@@ -385,7 +401,7 @@ export class Level {
     if (kind === 'crates') for (const [dx, dy] of [[0, 0], [0.55, 0], [0.28, 0.5]] as const) this.crate(x + dx, CRATE, y + dy);
     else if (kind === 'crate') this.crate(x, CRATE, y);
     else if (kind === 'cargo') this.stack(from, to, roofed, y);
-    if (gun !== null) this.thing(this.oneOf(GUNS), gun, y);
+    if (gun !== null) this.weapon(LOOSE, gun, y);
   }
 
   private yard(): void {
@@ -422,7 +438,7 @@ export class Level {
   private pit(): void {
     this.floor(3);
     const { y } = this, deep = this.between(1.9, 2.7), { from, to } = (this.y = y - deep, this.floor(this.between(2.6, 5.2)));
-    if (this.roll() < 0.5) this.thing(this.oneOf(GUNS), (from + to) / 2);
+    if (this.roll() < 0.5) this.weapon(LOOSE, (from + to) / 2);
     if (to - from > 3.6) this.post((from + to) / 2);
     this.y = y;
     this.floor(4);
@@ -437,7 +453,7 @@ export class Level {
       this.slab(left, right, y);
       const luck = this.roll();
       if (luck < 0.4) this.post((left + right) / 2, y);
-      else if (luck < 0.65) this.thing(this.oneOf(GUNS), (left + right) / 2, y);
+      else if (luck < 0.65) this.weapon(LOOSE, (left + right) / 2, y);
       // over the end of the last one on the way up, clear of it on the way down
       const down = up > 3;
       left = right + (down ? this.between(0.3, 1) : -this.between(0.3, 0.9));
@@ -453,7 +469,7 @@ export class Level {
     if (this.roll() < 0.5) this.ladderOutside(left, this.y, y, -1);
     this.guards(left + 0.6, right - 0.6, y);
     this.post(Math.min(to - 0.8, right + 1.5));
-    if (this.roll() < 0.6) this.thing(this.oneOf(GUNS), (left + right) / 2, y);
+    if (this.roll() < 0.6) this.weapon(LOOSE, (left + right) / 2, y);
   }
 
   private scaffold(): void {
@@ -465,7 +481,7 @@ export class Level {
     this.post(from + 4, first);
     this.post(from + 8.5, second);
     this.post(from + 9.5);
-    this.thing(this.oneOf(['rifle', 'shotgun', 'gun'] as const), from + 9, second);
+    this.weapon(ON_ROOFS, from + 9, second);
   }
 
   // one or two flights, with somebody waiting on the way
@@ -480,7 +496,7 @@ export class Level {
       this.y = end;
       this.flight({ from, to: this.x, low: Math.min(y, end), high: Math.max(y, end), up, steps });
       const { from: left, to } = this.floor(this.between(2.6, 5));
-      if (this.roll() < 0.75) this.post(this.between(left + 0.6, to - 0.6), this.y, this.roll() < 0.6 ? 'sword' : undefined);
+      if (this.roll() < 0.75) this.post(this.between(left + 0.6, to - 0.6));
     }
   }
 
@@ -504,7 +520,7 @@ export class Level {
     this.lids.push(this.slab(from - 0.05, to + 0.05, y, false));
     this.ladder(ladder, this.y, y);
     this.furnish(from, to, this.y, [spot(ladder)], this.theme(), this.roll() < 0.8, true);
-    this.thing(this.oneOf(GUNS), ladder < (from + to) / 2 ? to - 1.1 : from + 1.1);
+    this.weapon(LOOSE, ladder < (from + to) / 2 ? to - 1.1 : from + 1.1);
     this.y = y;
     this.floor(3, { covered: true });
     if (this.roll() < 0.6) this.post(ladder < (from + to) / 2 ? to - 1 : from + 1);
@@ -577,7 +593,7 @@ export class Level {
     const { y } = this, { from, ladders, lid } = this.sewers(this.x + this.between(...SEWER.along));
     this.lids.push(lid);
     this.guards(from + 3, lid.to - 3, y - STOREY);
-    this.thing(this.oneOf(GUNS), (from + lid.to) / 2 + this.between(-3, 3), y - STOREY);
+    this.weapon(LOOSE, (from + lid.to) / 2 + this.between(-3, 3), y - STOREY);
     this.guards(ladders[0] + 3, ladders[1] - 2);
     this.floor(3, { covered: true });
   }
@@ -648,8 +664,8 @@ export class Level {
       }
       // on top of whatever stands there by now
       this.apart('windows', () => { for (const x of manned) {
-        const usual = this.oneOf(['gun', 'rifle'] as const);
-        this.post(x, y, this.apart('marksmen', () => this.roll() < this.ramp(...MARKSMEN)) ? 'sniper' : usual);
+        const usual = this.choose(AT_WINDOWS, { x, y });
+        this.post(x, y, this.apart('marksmen', () => this.roll() < this.ramp(...MARKSMEN) && isOut('sniper', this.hardness({ x, y }))) ? 'sniper' : usual);
       } });
       const linked = (x: number): boolean => links.some(link => link.x === x && link.storey === storey);
       this.slab(from - (top ? 0.3 : 0.05), to + (top ? 0.3 : 0.05), y + STOREY, top, { left: !linked(from), right: !linked(to) });
@@ -661,7 +677,7 @@ export class Level {
     if (first && this.roll() < this.ramp(0.2, 0.65)) this.ladderOutside(from - 0.3, ground, roof, -1);
     else if (!open) this.ladderOutside(first ? from - 0.3 : to + 0.3, ground, roof, first ? -1 : 1);
     if (this.roll() < 0.6) this.guards(from + 2, to - 1, roof);
-    if (this.roll() < 0.6) this.thing(this.oneOf(['rifle', 'shotgun', 'gun'] as const), this.between((from + to) / 2, to - 1), roof);
+    if (this.roll() < 0.6) this.weapon(ON_ROOFS, this.between((from + to) / 2, to - 1), roof);
     this.at = null;
   }
 
@@ -686,7 +702,7 @@ export class Level {
     const { from: inside, to: left } = this.floor(this.between(11, 15)), { y } = this;
     this.slab(inside + 2.5, inside + 5.5, y + 2.7);
     this.ladder(inside + 3.3, y, y + 2.7);
-    this.post(inside + 4.5, y + 2.7, 'sniper');
+    this.post(inside + 4.5, y + 2.7, this.choose(['sniper', 'rifle'], { x: inside + 4.5, y }));
     this.guards(inside + 3, left - 1);
     this.guards(inside + 6, left - 1);
     this.stretch.fittings.push({ kind: 'sandbags', x: inside + 7.5, y });
@@ -717,7 +733,7 @@ export class Level {
         this.clearUnder(left, left + wide, y, y + up - SLAB);
         const middle = left + wide / 2;
         if (this.roll() < 0.45) this.post(middle, y + up);
-        else if (this.roll() < 0.6) this.thing(this.oneOf(GUNS), middle, y + up);
+        else if (this.roll() < 0.6) this.weapon(LOOSE, middle, y + up);
       }
     }
   }
@@ -804,8 +820,14 @@ export class Level {
     const bounds = [from, ...inner, to], theme = this.oneOf(zone.themes);
     // from wherever he comes down to the nearest way on
     const routes = landings.flatMap(({ foot }) => ways.length === 0 ? [] : [[foot, ways.map(({ x }) => x).sort((a, b) => Math.abs(a - foot) - Math.abs(b - foot))[0]!].sort((a, b) => a - b)]);
+    this.unprepared = this.apart('arms', () => this.roll()) < UNPREPARED && isOut('assault', this.hardness({ x: from, y }));
     for (const [i, end] of bounds.slice(1).entries()) this.furnish(bounds[i]!, end, y, spans, this.roll() < 0.4 ? this.oneOf(zone.themes) : theme, this.roll() < zone.dark, !routes.some(([a, b]) => a! < end && b! > bounds[i]!), height);
     if (height > HALL[0]) for (const [i, end] of bounds.slice(1).entries()) this.galleries(bounds[i]!, end, y, height, spans.filter(span => span.to > bounds[i]! && span.from < end));
+    for (const { foot } of this.unprepared ? landings : []) {
+      const x = this.beside(foot + 0.7, from + 0.8, to - 0.8, spans, ELBOW_ROOM);
+      if (x !== null) this.thing('assault', x, y);
+    }
+    this.unprepared = false;
     site.mains = this.plumb(from, to, y, height, spans, site.mains);
     const { below, left: floors, stairs: planned } = this.nextFloor(ways, left, right, next);
     Object.assign(site, { y, ways, zones, below: { ...below, ...(stairs && { from: stairs.from, to: stairs.to }), height: tall }, zone: next, slab, stairs: planned, left: last ? floors : site.left });
@@ -860,7 +882,7 @@ export class Level {
     if (ball !== null) this.thing('ball', ball, y);
     // somebody plays baseball
     const bat = this.clear(this.between(left, Math.max(left, right)), y);
-    if (bat.y === y && right - left > 1 && this.roll() < 0.45) this.stretch.things.push({ kind: 'bat', ...bat, lean: this.oneOf([-13, -9, 9, 13]) });
+    if (bat.y === y && right - left > 1 && this.roll() < 0.45 && isOut('bat', this.hardness(bat))) this.stretch.things.push({ kind: 'bat', ...bat, lean: this.oneOf([-13, -9, 9, 13]) });
     if (this.site && this.site.depth > 0) this.crowd(from + INDOORS, to - INDOORS, y, spans);
     else if (right > left && this.roll() < 0.8) this.guards(left, right, y);
   }
@@ -878,7 +900,7 @@ export class Level {
 
   // what stands along the wall, closer together the further he gets, and what hangs above it. where the ball lies, if there is one
   private decorate(from: number, to: number, y: number, spans: Span[], theme: Theme, height: number, off: boolean): number | null {
-    const { stands, hangs, rows, repeats } = ROOMS[theme], taken = spans.map(span => ({ from: span.from - BY_LADDER, to: span.to + BY_LADDER, high: CEILING })), had = new Set<DecorKind>();
+    const { stands, hangs, rows, repeats } = ROOMS[theme], hardness = this.hardness({ x: (from + to) / 2, y }), taken = spans.map(span => ({ from: span.from - BY_LADDER, to: span.to + BY_LADDER, high: CEILING })), had = new Set<DecorKind>();
     const put = (kind: DecorKind, x: number, inside: Pick<Fitting, 'holds' | 'grenades' | 'pills'> = {}): boolean => {
       const { width, height, hangs: low = 0 } = DECOR[kind], left = x - width / 2, right = x + width / 2;
       if (left < from + BY_WALL || right > to - BY_WALL || taken.some(other => right > other.from && left < other.to && other.high > low)) return false;
@@ -905,8 +927,8 @@ export class Level {
     const chance = !off ? 'on' : this.site ? 'deepOff' : 'off';
     // before the furniture, or there is no wall left for it, except where a whole row has to fit
     const reward = (): void => {
-      if (this.roll() < ARMOURED[chance]) {
-        const [cabinet, inside] = this.roll() < WITH_GRENADES ? ['grenadeCabinet', { grenades: 1 + Math.floor(this.roll() * GRENADE.most) }] as const : ['gunCabinet', { holds: this.oneOf(LOCKED_UP) }] as const;
+      if (this.roll() < ARMOURED[chance] && isOut('gun', hardness)) {
+        const [cabinet, inside] = this.roll() < WITH_GRENADES ? ['grenadeCabinet', { grenades: 1 + Math.floor(this.roll() * GRENADE.most) }] as const : ['gunCabinet', { holds: this.choose(LOCKED_UP, { x: (from + to) / 2, y })! }] as const;
         for (let tries = 0; tries < 20 && !put(cabinet, this.between(from + 0.8, to - 0.8), inside); tries++);
       }
       if (this.roll() < PATCHED_UP[chance]) this.hangKit(from + BY_WALL + 0.2, to - BY_WALL - 0.2, y, taken);
@@ -923,7 +945,7 @@ export class Level {
     }
     if (rows) reward();
     for (let x = from + this.between(0.5, 1.1); x < to - 0.4; x += this.between(this.ramp(2.2, 0.4), this.ramp(3.4, 0.9))) {
-      const kind = pick(hangs);
+      const kind = pick(isOut('extinguisher', hardness) ? hangs : hangs.filter(one => one !== 'extinguisher'));
       if (kind) put(kind, x);
     }
     // last, so that it changes nothing else

@@ -109,10 +109,11 @@ describe('a level', () => {
   });
 
   describe('and its rooms', () => {
-    const levels = SEEDS.map(grown), rooms = (from: number, to: number) => levels.flatMap(({ interiors, fittings, ladders }) => interiors.filter(room => room.from > from && room.to < to).map(room => ({
+    const rooms = (from: number, to: number, seeds = SEEDS) => seeds.map(grown).flatMap(({ interiors, fittings, ladders }) => interiors.filter(room => room.from > from && room.to < to).map(room => ({
       ...room, ladders: ladders.filter(({ x, from: foot }) => foot === room.y && x > room.from && x < room.to), things: fittings.filter(({ kind, x, y }) => kind !== 'lamp' && y === room.y && x > room.from && x < room.to),
     })));
-    const early = rooms(0, 90).filter(({ theme }) => theme !== 'tunnel' && theme !== 'walkway'), late = rooms(180, 390);
+    // few houses are that near, so it takes more levels to find some
+    const early = rooms(0, 90, Array.from({ length: 80 }, (_, i) => i + 1)).filter(({ theme }) => theme !== 'tunnel' && theme !== 'walkway'), late = rooms(180, 390);
 
     it('start out simple, with white walls, one floor and the light on', () => {
       expect(early.length).toBeGreaterThan(3);

@@ -943,7 +943,7 @@ export const WALL_GRAPPLES: Duel[] = [{
 }];
 
 // how he can finish somebody off with what he has in his hand
-const KILLS: Record<ItemKind, Duel[]> = { sword: SWORD_KILLS, gun: PISTOL_KILLS, shotgun: SHOTGUN_KILLS, rifle: RIFLE_KILLS, sniper: LONG_GUN_KILLS, extinguisher: EXTINGUISHER_KILLS, bat: BAT_KILLS };
+const KILLS: Record<ItemKind, Duel[]> = { sword: SWORD_KILLS, gun: PISTOL_KILLS, shotgun: SHOTGUN_KILLS, rifle: LONG_GUN_KILLS, assault: RIFLE_KILLS, sniper: LONG_GUN_KILLS, extinguisher: EXTINGUISHER_KILLS, bat: BAT_KILLS };
 export const killsWith = (weapon: ItemKind | null): Duel[] => weapon ? KILLS[weapon] : FIST_KILLS;
 
 // how much room over the floor it takes to swing somebody about

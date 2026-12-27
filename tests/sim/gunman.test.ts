@@ -109,7 +109,7 @@ it('has him standing again after a bullet', () => {
 describe('his ammunition', () => {
   const seeds = Array.from({ length: 20 }, (_, i) => (i + 1) * 7919);
 
-  it.each(['gun', 'shotgun', 'rifle'] as const)('is as much as in a %s off the floor', kind => {
+  it.each(['gun', 'shotgun', 'rifle', 'assault'] as const)('is as much as in a %s off the floor', kind => {
     const [fewest, most] = ITEMS[kind].fires!.load;
     const loads = seeds.map(seed => new Playtester({ props: false, seed }).sim.sendIn({ x: 5, armed: kind }).holding!.rounds);
     expect(Math.min(...loads)).toBeGreaterThanOrEqual(fewest);

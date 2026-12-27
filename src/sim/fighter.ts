@@ -4,14 +4,16 @@ import { GRENADE, type Grenade } from './grenade.ts';
 import type { AttackKind } from './attacks.ts';
 import { descentsWith } from './descents.ts';
 import type { Ledge } from './climbs.ts';
-import { isGun, type Door, type Item, type ItemKind } from './items.ts';
+import { ITEMS, isGun, type Door, type Item, type ItemKind } from './items.ts';
 import type { Ladder } from './ladders.ts';
 import type { Point } from './ragdoll.ts';
 import { ORDINARY, type Temper } from './temper.ts';
-import { MAX_HEALTH, NO_INPUT, type Input, type Opening, type Stickman } from './stickman.ts';
+import { NO_INPUT, type Input, type Opening, type Stickman } from './stickman.ts';
 
 const NOTICE_DISTANCE = 2.4;
 const REACH = 1.1;
+// rounds at a time from an automatic one
+const BURST = 3;
 const DOOR_DISTANCE = 0.8;
 // too close to tell which way to turn
 export const ON_TOP = 0.2;
@@ -49,7 +51,7 @@ const STOOPING_DISTANCE = 0.5;
 // once down he does not get up again for this little
 const SWAY = 0.25;
 // what each weapon is worth to him with somebody far away, and with him close
-const WORTH: Record<'far' | 'near', Record<ItemKind, number>> = { far: { sniper: 4, rifle: 3, gun: 2, shotgun: 1, sword: 0, bat: 0, extinguisher: 0 }, near: { shotgun: 1, bat: 1, sniper: 0, rifle: 0, gun: 0, sword: 0, extinguisher: 0 } };
+const WORTH: Record<'far' | 'near', Record<ItemKind, number>> = { far: { sniper: 5, assault: 4, rifle: 3, gun: 2, shotgun: 1, sword: 0, bat: 0, extinguisher: 0 }, near: { shotgun: 1, bat: 1, sniper: 0, assault: 0, rifle: 0, gun: 0, sword: 0, extinguisher: 0 } };
 const FAR = 3.2;
 // from how far off he throws something heavy
 const LOBBING = { nearest: 1.2, farthest: 4 };
@@ -107,6 +109,8 @@ const WALKABLE = { step: 0.5, every: 0.28, farthest: 9 };
 const DOOR_KICKERS = { last: 0.75, others: 0.12 };
 const DIVING_DISTANCE = 2.8;
 // breaking into a cabinet: how far off, how much nearer to it than the other one he has to be, how near makes him fight instead, and how long he keeps at it
+// how many of them take a fire extinguisher off the wall when they have nothing else
+const GRABBING = 0.6;
 const RAIDING = { within: 8, lead: 2.5, fights: 1.8, reach: 0.5, gives: 9 };
 const BOMBING = { nearest: 3.2, farthest: 11, cooks: { least: 0.5, most: 1.5 }, rests: 2.5 };
 // up a ladder before he goes there himself: how many do, how near the top of it the other one has to be, and when it is safe up there
@@ -159,6 +163,7 @@ export class Fighter {
 
   // the lower, the likelier he is to kick doors in
   private readonly manners: number;
+  private readonly grabs: boolean;
   // the ladder he is on his way up: whether he clears the way first, and how long until that has gone off
   private clearing: { ladder: Ladder; throws: boolean; wait: number } | null = null;
   // for the ladder he is on
@@ -173,6 +178,7 @@ export class Fighter {
     this.alert = alert;
     this.runs = runs;
     this.manners = this.roll();
+    this.grabs = luck * 7 % 1 < GRABBING;
     this.temper = temper;
     this.rest = FIRST_REST * temper.caution;
   }
@@ -242,7 +248,7 @@ export class Fighter {
     if (!self.rung) this.slides = null;
     if (this.clearing) this.clearing.wait -= dt;
     const window = elsewhere && isGun(self.holding?.kind) && !self.holding!.spent ? terrain.lookout(self, foe) : null;
-    this.alert ||= self.health < MAX_HEALTH || (!shut && Math.abs(gap) < (window ? notices + WATCHES_FURTHER : scoped ? Math.max(notices, SCOPED.distance) : indoors ? notices : NOTICE_DISTANCE) && (!indoors || window !== null || terrain.sees(self, foe)));
+    this.alert ||= self.health < self.fullHealth || (!shut && Math.abs(gap) < (window ? notices + WATCHES_FURTHER : scoped ? Math.max(notices, SCOPED.distance) : indoors ? notices : NOTICE_DISTANCE) && (!indoors || window !== null || terrain.sees(self, foe)));
     if (self.action === 'down') return this.getUp(self, dt);
     if (foe.action !== 'down') this.stomped = false;
     if (this.alert && turn && !shut && !self.helpless && self.above(foe) && !foe.dead && !this.stomped) return this.stomp(self, foe, gap);
@@ -317,8 +323,12 @@ export class Fighter {
   // with empty hands and time for it, through the glass of a cabinet. a gun falls out and he picks it up like any other
   private raid(self: Stickman, foe: Stickman, terrain: Terrain, dt: number): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), theirs = foe.ragdoll.centre().x, floor = self.ragdoll.floor().height;
-    if (self.holding || self.armless || self.grenades > 0 || this.raiding > RAIDING.gives || this.raider === false || self.action === 'air' || Math.abs(theirs - x) < RAIDING.fights) return null;
-    const cabinet = terrain.decor.filter(one => (one.holds?.shelved || one.grenades > 0) && Math.abs(one.floor - floor) < 0.5 && Math.abs(one.x - x) < RAIDING.within && (this.raiding > 0 || Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead) && terrain.open({ x, y }, one.middle)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    if (self.holding || self.armless || self.grenades > 0 || this.raiding > RAIDING.gives || self.action === 'air' || Math.abs(theirs - x) < RAIDING.fights) return null;
+    const cabinet = terrain.decor.filter(one => (((one.holds?.shelved || one.grenades > 0) && this.raider !== false) || (one.kind === 'extinguisher' && !one.broken && this.grabs)) && Math.abs(one.floor - floor) < 0.5 && Math.abs(one.x - x) < RAIDING.within && (this.raiding > 0 || Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead) && terrain.open({ x, y }, one.middle)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    if (cabinet?.kind === 'extinguisher') {
+      this.raiding += dt;
+      return Math.abs(cabinet.x - x) > RAIDING.reach ? { ...NO_INPUT, [cabinet.x > x ? 'right' : 'left']: true } : { ...NO_INPUT, interact: !this.pressed };
+    }
     if (!cabinet) return null;
     this.raider ??= this.roll() < this.temper.raids;
     if (!this.raider) return null;
@@ -516,6 +526,8 @@ export class Fighter {
   // points it at him for everybody to see, and hits with it when he gets too close
   private gunplay(self: Stickman, foe: Stickman, terrain: Terrain, distance: number, aimed: number, dt: number, turn: boolean): Input {
     const { caution, aims } = this.temper, scoped = self.holding!.kind === 'sniper', takes = scoped ? Math.max(SCOPED.least, SCOPED.takes * aims) : AIMING_SECONDS * aims;
+    // keeps the trigger down for a few rounds, if it is that kind of gun
+    if (self.attack && ITEMS[self.holding!.kind].fires!.auto && self.attack.kind === 'lightPunch' && self.attack.fired < BURST) return { ...NO_INPUT, lightPunch: true };
     if (!turn || this.rest > 0 || self.attack) return NO_INPUT;
     if (distance < REACH) {
       this.rest = caution;

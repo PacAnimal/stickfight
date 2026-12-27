@@ -1,5 +1,5 @@
 import type { Simulation } from '../sim/simulation.ts';
-import type { Stickman } from '../sim/stickman.ts';
+import { MAX_HEALTH, type Stickman } from '../sim/stickman.ts';
 import { enemyColour } from './shapes.ts';
 
 export type Side = 'left' | 'right';
@@ -42,7 +42,7 @@ export class HealthBars {
   }
 
   get bars(): HealthBar[] {
-    return this.tracked.map(({ figure, side, row, open }) => ({ side, colour: enemyColour(figure.number), health: figure.health, row, open }));
+    return this.tracked.map(({ figure, side, row, open }) => ({ side, colour: enemyColour(figure.number), health: MAX_HEALTH * figure.health / figure.fullHealth, row, open }));
   }
 
   private on(side: Side): Tracked[] {

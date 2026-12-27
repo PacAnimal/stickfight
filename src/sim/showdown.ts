@@ -79,7 +79,7 @@ const ACTS: Act[] = [
     stunts: [COUP_DE_GRACE],
   },
   {
-    fetch: 'rifle',
+    fetch: 'assault',
     crew: [{ x: OUTSIDE, after: 0, runs: true }, { x: -OUTSIDE, after: 1.2, runs: true }, { x: OUTSIDE, after: 2.2, runs: true }, { x: -OUTSIDE, after: 2.8, runs: true }],
     strokes: ['lightPunch'],
     stunts: [SAVOUR],
@@ -455,7 +455,7 @@ export class Showdown implements Stage {
     if (isGun(hero.holding?.kind) && distance < GUN_RANGE) {
       if (hero.running) return press('run');
       if (!busy && hero.ragdoll.facing * gap < 0) return press(side);
-      if (busy && hero.holding!.kind === 'rifle' && this.beat % 2 === 0 && hero.attack!.fired < BURST) return press('lightPunch');
+      if (busy && hero.holding!.kind === 'assault' && this.beat % 2 === 0 && hero.attack!.fired < BURST) return press('lightPunch');
       return this.rest <= 0 && !busy ? this.strike(side, this.gunFu(distance), 0.42) : NO_INPUT;
     }
     const closing = (hero.ragdoll.velocity().x - target.ragdoll.velocity().x) * Math.sign(gap);
