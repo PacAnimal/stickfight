@@ -5,7 +5,7 @@ import { explosion, EXPLOSION_SECONDS, OLIVE } from './explosion.ts';
 import { Showdown } from '../sim/showdown.ts';
 import { LEVEL_START, START_WALL, type Interior } from '../sim/level.ts';
 import { Simulation, STEP, WALL_TOP, type Prop, type Rect } from '../sim/simulation.ts';
-import { levelOf } from '../sim/temper.ts';
+import { difficultyOf } from '../sim/temper.ts';
 import { Door, isGun } from '../sim/items.ts';
 import type { SimEvent } from '../sim/events.ts';
 import { BULLET_TIME, MAX_HEALTH, NO_INPUT, type Control, type Stickman } from '../sim/stickman.ts';
@@ -692,7 +692,7 @@ export class GameScene extends Phaser.Scene {
 
   private drawDifficulty(): void {
     const { level, hardness } = this.sim, { left, low } = this.framing();
-    this.difficulty.setVisible(level !== null).setText(`Difficulty ${levelOf(hardness)}`).setPosition((left + MAP.margin) * PIXELS_PER_METRE, -(low + MAP.margin) * PIXELS_PER_METRE);
+    this.difficulty.setVisible(level !== null).setText(`Difficulty ${Number(difficultyOf(hardness).toFixed(1))}`).setPosition((left + MAP.margin) * PIXELS_PER_METRE, -(low + MAP.margin) * PIXELS_PER_METRE);
   }
 
   // one mark for every round left, and how many that is

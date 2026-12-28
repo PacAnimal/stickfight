@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LIFT } from '../../src/sim/elevator.ts';
 import { Level, type Stretch } from '../../src/sim/level.ts';
-import { levelOf } from '../../src/sim/temper.ts';
+import { difficultyOf, levelOf } from '../../src/sim/temper.ts';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
 
@@ -50,6 +50,29 @@ describe('the way to the research complex', () => {
       expect(level.pathAt(x)).toBe(y);
       expect(level.interiors.some(room => room.y === high && x - LIFT.front / 2 > room.from && x + LIFT.front / 2 < room.to)).toBe(true);
       expect(level.complex!.from).toBeGreaterThan(x + 40);
+    }
+  });
+
+  it('is at difficulty 1 for one house, at 2 in the next, and a tenth harder in each one after that', () => {
+    for (const { level } of places) {
+      const { fronts, bunker } = level, at = (x: number): number => difficultyOf(level.hardness({ x, y: level.pathAt(x) }));
+      expect(fronts.length).toBeGreaterThanOrEqual(8);
+      for (const [i, front] of fronts.entries()) {
+        const expected = i === 0 ? 1 : 2 + (i - 1) / 10;
+        expect(level.interiors.some(({ from }) => Math.abs(from - front) < 0.5), `house ${i}`).toBe(true);
+        for (const x of [front + 0.1, (fronts[i + 1] ?? bunker!.from) - 0.1]) expect(at(x)).toBeCloseTo(expected);
+      }
+      expect(at(0)).toBe(1);
+    }
+  });
+
+  it('gets harder on the way down the bunker, from what it was in the street', () => {
+    for (const { level } of places) {
+      const { from, to, y, bottom } = level.bunker!, x = (from + to) / 2, street = level.hardness({ x: from - 0.1, y });
+      const down = Array.from({ length: Math.floor(y - bottom - 1) }, (_, i) => level.hardness({ x, y: y - 1.1 - i }));
+      expect(down).toEqual(down.toSorted((a, b) => a - b));
+      expect(down[0]).toBeGreaterThanOrEqual(street);
+      expect(down[0]! - street).toBeLessThan(0.05);
     }
   });
 

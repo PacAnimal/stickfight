@@ -31,4 +31,6 @@ export function temperAt(hardness: number): Temper {
 export const mostAwake = (hardness: number): number => Math.round(4 + 4 * hardness);
 
 // 1 to 7
-export const levelOf = (hardness: number): number => Math.min(LEVELS, 1 + Math.floor(hardness * LEVELS));
+export const difficultyOf = (hardness: number): number => Math.min(LEVELS, 1 + hardness * LEVELS);
+export const hardnessOf = (difficulty: number): number => (difficulty - 1) / LEVELS;
+export const levelOf = (hardness: number): number => Math.floor(difficultyOf(hardness));

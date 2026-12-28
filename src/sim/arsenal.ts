@@ -1,5 +1,5 @@
 import type { ItemKind } from './items.ts';
-import { LEVELS } from './temper.ts';
+import { difficultyOf } from './temper.ts';
 
 // The difficulty each weapon first turns up at, halfway through one where it is not whole. Before that everybody has only his hands and feet.
 export const DEBUTS: Record<ItemKind, number> = { extinguisher: 2, bat: 2.33, sword: 2.67, gun: 3, shotgun: 4, rifle: 5, sniper: 6, assault: 7 };
@@ -9,9 +9,7 @@ const LATEST = 2.5, OUTDATED = 0.25;
 // how many of them have a weapon, once there are any, and where it is as hard as it gets
 const ARMED = { least: 0.15, most: 0.62 };
 
-const difficulty = (hardness: number): number => 1 + hardness * LEVELS;
-
-export const isOut = (kind: ItemKind, hardness: number): boolean => difficulty(hardness) >= DEBUTS[kind];
+export const isOut = (kind: ItemKind, hardness: number): boolean => difficultyOf(hardness) >= DEBUTS[kind];
 
 export const armedShare = (hardness: number): number => isOut('extinguisher', hardness) ? ARMED.least + (ARMED.most - ARMED.least) * hardness : 0;
 

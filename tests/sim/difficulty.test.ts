@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Level } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import type { Stickman } from '../../src/sim/stickman.ts';
-import { levelOf, mostAwake, temperAt } from '../../src/sim/temper.ts';
+import { difficultyOf, levelOf, mostAwake, temperAt } from '../../src/sim/temper.ts';
 import { alone, eventsOf } from './helpers.ts';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -19,6 +19,10 @@ describe('the further he gets', () => {
       expect(way.at(-1)).toBeLessThanOrEqual(down[0]!);
       expect(levelOf(down.at(-1)!)).toBe(7);
     }
+  });
+
+  it('the higher the number, which stops at 7', () => {
+    expect([0, 1 / 7, 1.1 / 7, 1].map(difficultyOf).map(difficulty => Number(difficulty.toFixed(3)))).toEqual([1, 2, 2.1, 7]);
   });
 
   it('the less they hesitate, the more they hear, and the more of them come', () => {
