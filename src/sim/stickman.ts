@@ -746,6 +746,8 @@ export class Stickman {
   private queuedFor = 0;
   // the way he was told to hit, even if he is too busy to turn right now
   private queuedSide = 0;
+  // the last way he was told to turn, until he has
+  private wished = 0;
   private attackCount = 0;
   private getUp: GetUp = GET_UPS.up[0]!;
   // has had enough, and stays down
@@ -1493,6 +1495,7 @@ export class Stickman {
       if (this.dead) this.hurt(COLLAPSE, -this.ragdoll.facing, around);
       else this.enter('hurt', 0.1);
     }
+    if (!this.guard) for (const [key, side] of [['left', -1], ['right', 1]] as const) if (input[key] && !this.held[key]) this.wished = side;
     // what he is told while he reels, he does as soon as he can, and sooner with one of them on either side
     const wish = this.action === 'hurt' && !this.guard ? ATTACK_KINDS.find(kind => input[kind] && !this.held[kind]) : undefined;
     if (wish) this.itching = { kind: wish, for: 0 };
@@ -1512,7 +1515,7 @@ export class Stickman {
     const steer = Number(input.right) - Number(input.left);
     for (const kind of ATTACK_KINDS) if (!this.lob && ((input[kind] && !this.held[kind]) || (this.itching?.kind === kind && this.upright))) {
       this.itching = null;
-      this.press(kind, steer);
+      this.press(kind, steer || this.wished);
     }
     if (input.taunt && !this.held.taunt && !this.lob) this.showOff(around);
     if (input.run && !this.held.run) {
@@ -1568,7 +1571,7 @@ export class Stickman {
     this.mend(dt, around);
     this.advanceFlip(dt, around);
     this.advanceShow(dt, around);
-    this.advanceTurn(this.reaching || this.patient || this.smashing || this.boarding ? this.errand(0) : (this.queued.length > 0 && this.queuedSide) || steer, dt);
+    this.advanceTurn(this.reaching || this.patient || this.smashing || this.boarding ? this.errand(0) : (this.queued.length > 0 && this.queuedSide) || steer || this.wished, dt);
     this.advanceAttack(dt, around);
     if (this.action === 'walk') this.advanceStride(dt, around);
     if (this.action === 'crawl') this.advanceCrawl(dt, around);
@@ -1932,8 +1935,9 @@ export class Stickman {
   private advanceTurn(steer: number, dt: number): void {
     const { facing } = this.ragdoll, away = steer !== 0 && steer !== facing;
     if (this.action === 'skid') return;
+    const busy = this.attack !== null && this.attack.phase !== 'recover';
+    if (!busy && this.wished === facing) this.wished = 0;
     if (!this.turning || (this.turning.round && away)) {
-      const busy = this.attack !== null && this.attack.phase !== 'recover';
       if (!away || busy) return;
       this.turning = { time: 0, round: false };
       this.startBlend(TURN_SECONDS / 2);

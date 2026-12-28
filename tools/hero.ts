@@ -122,8 +122,8 @@ export class Hero {
   // to the next way down, or to the right as long as there is none
   private onwards(sim: Simulation, x: number, floor: number, tap: boolean): Input {
     const level = sim.level!, inside = level.downhill(x, floor);
-    // on another floor by now, and not because he is on his way down the stairs
-    if (this.way && (floor - this.way.y > 1.2 || (this.way.y - floor > 1.2 && this.way.kind !== 'stairs'))) this.way = null;
+    // on another floor by now, and not because he is on his way down the stairs, or in the air above it
+    if (this.way && sim.stickman.grounded && (floor - this.way.y > 1.2 || (this.way.y - floor > 1.2 && this.way.kind !== 'stairs'))) this.way = null;
     if (!this.way && inside) this.way = level.ways.filter(({ x: at, y }) => at > inside.from && at < inside.to && Math.abs(y - floor) < 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null;
     const elevator = inside && !this.way && sim.elevators.find(({ lift }) => lift.main && Math.abs(lift.low - floor) < 0.3);
     if (elevator) return this.rides(sim, elevator, x, floor, tap);
