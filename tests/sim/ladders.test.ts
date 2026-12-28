@@ -174,6 +174,23 @@ describe('taking hold of one', () => {
     expect(player.now.action).not.toBe('ladder');
   });
 
+  it('works from a crate that has ended up on top of it', () => {
+    const player = new Playtester({ props: false }), { sim } = player;
+    sim.build({ platforms: [{ from: -3, to: 5, y: FLOOR, thickness: 0.24 }], ladders: [{ x: X, from: 0, to: FLOOR }] });
+    sim['addCrate'](X, FLOOR + 0.26, 0.5);
+    const { x, y } = sim.stickman.ragdoll.centre();
+    sim.stickman.ragdoll['shift'](X - x, FLOOR + 0.55);
+    player.wait(0.6);
+    player.frames.length = 0;
+    expectStanding(player.now);
+    expect(player.now.centre.y - y).toBeGreaterThan(FLOOR + 0.4);
+    expectIntact(player.play('interact 0.05, wait 0.6'));
+    expect(player.now.action).toBe('ladder');
+    expectIntact(player.play('down 4, wait 1'));
+    expectStanding(player.now);
+    expect(player.now.centre.y).toBeLessThan(FLOOR / 2);
+  });
+
   it('waits its turn when a door is nearer', () => {
     let door!: Door;
     const player = beside(-0.55, ({ sim }) => { sim.doors.push(door = new Door(sim.world, sim.stickman.ragdoll.centre().x + 0.45, 0)); });

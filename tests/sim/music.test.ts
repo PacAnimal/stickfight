@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { CHORDS, hitsAt, LAYERS, notesAt, pitchOf, ROWS, SONG, volumeOf, type Layer } from '../../src/render/score.ts';
+import { Tension } from '../../src/render/tension.ts';
+import { Playtester } from '../../src/sim/playtester.ts';
+import { STEP } from '../../src/sim/simulation.ts';
+
+const NAME = /^([A-G]#?\d|[.=])$/;
+
+describe('the score', () => {
+  it('has a whole bar in every bar, and nothing in it that is not a note', () => {
+    for (const line of [...SONG.flatMap(({ bass, brass }) => [bass, brass]), ...Object.values(CHORDS).flatMap(({ horn, sub }) => [...horn, sub])]) {
+      expect(line.split(' ')).toHaveLength(ROWS);
+      for (const name of line.split(' ')) expect(name).toMatch(NAME);
+    }
+  });
+
+  it('has the bass on a note of the chord whenever a bar begins', () => {
+    for (const { chord, bass } of SONG) expect(CHORDS[chord].notes.map(name => pitchOf(name) % 12)).toContain(pitchOf(bass.split(' ')[0]!) % 12);
+  });
+
+  it('never has more than one note of the tune at a time, and none beyond its bar', () => {
+    for (const layer of ['bass', 'brass', 'horn', 'sub'] as Layer[]) {
+      let free = 0;
+      for (let at = 0; at < SONG.length * ROWS; at++) for (const { rows } of notesAt(at).filter(note => note.layer === layer)) {
+        expect(at).toBeGreaterThanOrEqual(free);
+        free = at + rows;
+        expect(free).toBeLessThanOrEqual((Math.floor(at / ROWS) + 1) * ROWS);
+      }
+    }
+  });
+
+  it('goes round for ever', () => {
+    // the calm tune takes turns, so twice through is the same again
+    expect(notesAt(2 * SONG.length * ROWS + 5)).toEqual(notesAt(5));
+    expect(hitsAt(SONG.length * ROWS)).toEqual(hitsAt(0));
+  });
+
+  it('is all low: no tune above the middle of the piano', () => {
+    for (let at = 0; at < SONG.length * ROWS; at++) for (const { pitch } of notesAt(at)) expect(pitch).toBeLessThanOrEqual(pitchOf('F4'));
+  });
+
+  it('is quiet without anybody about, and all there in a brawl', () => {
+    const heard = (tension: number): Layer[] => LAYERS.filter(layer => volumeOf(layer, tension) > 0);
+    expect(heard(0).sort()).toEqual(['drone', 'horn', 'sub']);
+    expect(heard(1).sort()).toEqual(['bass', 'brass', 'drone', 'drums', 'snares', 'strings']);
+    expect(heard(0.5)).not.toContain('brass');
+    expect(heard(0.5)).toContain('bass');
+  });
+});
+
+describe('the tension', () => {
+  const watch = (): { player: Playtester; tension: Tension; wait: (seconds: number) => number } => {
+    const player = new Playtester({ props: false }), tension = new Tension();
+    return { player, tension, wait: seconds => {
+      for (let i = 0; i < seconds / STEP; i++) {
+        player.hold([], STEP);
+        tension.update(player.sim, STEP);
+      }
+      return tension.value;
+    } };
+  };
+
+  it('is nothing while he is alone, or with somebody who does not fight', () => {
+    const { player, wait } = watch();
+    expect(wait(1)).toBe(0);
+    player.sim.sendIn({ x: 3, fights: false });
+    expect(wait(1)).toBe(0);
+  });
+
+  it('rises within a moment as somebody comes for him, and more for several', () => {
+    const { player, wait } = watch();
+    player.sim.sendIn({ x: 5 });
+    const one = wait(2);
+    expect(one).toBeGreaterThan(0.45);
+    player.sim.sendIn({ x: -5 });
+    player.sim.sendIn({ x: 6 });
+    expect(wait(2)).toBeGreaterThan(one + 0.1);
+  });
+
+  it('holds on for a moment after the last one, and then calms down', () => {
+    const { player, wait } = watch();
+    player.sim.sendIn({ x: 5 });
+    wait(3);
+    player.sim.crew[0]!.figure.health = 0;
+    const fight = wait(0.5);
+    expect(wait(4)).toBeCloseTo(fight, 5);
+    // a long way down, never a drop
+    const later = wait(4);
+    expect(later).toBeLessThan(fight);
+    expect(later).toBeGreaterThan(fight * 0.5);
+    expect(wait(30)).toBeLessThan(0.05);
+  });
+
+  it('does not come and go when the next one turns up a little later', () => {
+    const { player, wait } = watch();
+    player.sim.sendIn({ x: 5 });
+    const fight = wait(3);
+    player.sim.crew[0]!.figure.health = 0;
+    let least = 1;
+    for (let i = 0; i < 80; i++) least = Math.min(least, wait(0.1));
+    player.sim.sendIn({ x: 5 });
+    for (let i = 0; i < 30; i++) least = Math.min(least, wait(0.1));
+    expect(least).toBeGreaterThan(fight * 0.7);
+  });
+});

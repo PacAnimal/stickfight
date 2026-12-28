@@ -78,7 +78,19 @@ describe('a medicine cabinet', () => {
     expect(share(true)).toBeGreaterThan(0.45);
     expect(share(false)).toBeGreaterThan(0.03);
     expect(share(false)).toBeLessThan(0.4);
-    for (const { cabinets } of levels) for (const { pills } of cabinets) expect(pills! >= 1 && pills! <= PAINKILLERS.most).toBe(true);
+  });
+
+  it('holds one bottle, or now and then two', () => {
+    const held = Array.from({ length: 40 }, (_, i) => {
+      const level = new Level(i + 1), found: number[] = [];
+      for (let x = 20; x < 700; x += 20) found.push(...(level.grow(x, -60)?.fittings ?? []).filter(({ kind }) => kind === 'medicineCabinet').map(({ pills }) => pills!));
+      return found;
+    }).flat();
+    expect(new Set(held)).toEqual(new Set([1, 2]));
+    expect(held.length).toBeGreaterThan(200);
+    const two = held.filter(pills => pills === 2).length / held.length;
+    expect(two).toBeGreaterThan(0.13);
+    expect(two).toBeLessThan(0.27);
   });
 });
 
@@ -97,8 +109,24 @@ describe('painkillers', () => {
     expect(deeds(player)).toEqual(['swallow']);
   });
 
+  it('are worth a quarter of his health each, and work no faster for being more', () => {
+    const after = (bottles: number): { health: number; goal: number } => {
+      const { player, him } = wounded(10);
+      for (let i = 0; i < bottles; i++) {
+        player.tap('painkiller');
+        player.wait(0.1);
+      }
+      player.wait(3 - player.sim.time);
+      return { health: him.health, goal: him.health + him.relief };
+    };
+    const one = after(1), three = after(3);
+    expect(one.goal).toBeCloseTo(10 + MAX_HEALTH / 4, 5);
+    expect(three.goal).toBeCloseTo(10 + 3 * MAX_HEALTH / 4, 5);
+    expect(three.health).toBeCloseTo(one.health, 5);
+  });
+
   it('add up, but not to more than all there is', () => {
-    const { player, him } = wounded(50);
+    const { player, him } = wounded(60);
     player.tap('painkiller');
     player.wait(0.1);
     player.tap('painkiller');

@@ -275,4 +275,43 @@ describe('in a level', () => {
     }
     expect(woken).toBeGreaterThan(2);
   });
+
+  it('whoever is on his own floor is there when he comes, however many are awake elsewhere', () => {
+    let met = 0;
+    for (const seed of SEEDS) {
+      const sim = new Simulation({ level: true, seed }), waiting = (): { x: number; y: number }[] => (sim as unknown as { posts: { x: number; y: number }[] }).posts;
+      sim.step(NO_INPUT);
+      const post = waiting().find(({ x, y }) => x > 15 && Math.abs(y - sim.level!.pathAt(x)) < 0.1);
+      if (!post) continue;
+      while (sim.crew.filter(({ asleep }) => !asleep).length < 8) sim.sendIn({ x: post.x + 9, y: post.y + 1.4, alert: false });
+      standAt(sim, post.x - 5.5, post.y);
+      sim.step(NO_INPUT);
+      expect(waiting(), `seed ${seed}`).not.toContain(post);
+      met++;
+    }
+    expect(met).toBeGreaterThan(2);
+  });
+
+  it('nobody on his own floor sleeps on, however many are awake elsewhere', () => {
+    let met = 0;
+    for (const seed of SEEDS) {
+      const sim = new Simulation({ level: true, seed });
+      for (let x = 0; x < 90; x += 5) {
+        standAt(sim, x, sim.level!.pathAt(x));
+        sim.step(NO_INPUT);
+        const sleeper = sim.crew.find(({ asleep, figure }) => asleep && Math.abs(figure.ragdoll.centre().x - x) < 5);
+        if (!sleeper) continue;
+        // everybody else is up, and together they are as many as there may be
+        for (const member of sim.crew) if (member !== sleeper) member.asleep = false;
+        while (sim.crew.filter(({ asleep }) => !asleep).length < 8) sim.sendIn({ x: x + 9, y: sim.level!.pathAt(x + 9) + 1.4, alert: false });
+        const at = sleeper.figure.ragdoll.centre();
+        standAt(sim, at.x - 2, at.y - 0.95);
+        sim.step(NO_INPUT);
+        expect(sleeper.asleep, `seed ${seed}`).toBe(false);
+        met++;
+        break;
+      }
+    }
+    expect(met).toBeGreaterThan(2);
+  });
 });

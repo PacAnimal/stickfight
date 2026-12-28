@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GameScene } from './render/gameScene.ts';
+import { IntroScene } from './render/introScene.ts';
 
 const viewport = (): [number, number, number] => {
   const dpr = window.devicePixelRatio || 1;
@@ -14,7 +15,7 @@ const game = new Phaser.Game({
   banner: false,
   // physical pixels, so vectors stay sharp on any screen
   scale: { mode: Phaser.Scale.NONE, width, height, zoom },
-  scene: GameScene,
+  scene: [GameScene, IntroScene],
 });
 
 window.addEventListener('resize', () => {

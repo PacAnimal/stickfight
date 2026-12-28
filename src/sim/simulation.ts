@@ -11,7 +11,7 @@ import { Grenade } from './grenade.ts';
 import { CANISTER, Canister } from './canister.ts';
 import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, OTHER_FLOOR, GROUND_CATEGORY, insideSomething, LITTER_CATEGORY, overlaps, type Point, LIMB } from './ragdoll.ts';
 import { isClub, Door, isGun, Item, ITEMS, type ItemKind, type Runway } from './items.ts';
-import { CRATE, DOORWAY_HEIGHT, Level, LEVEL_START, SLAB, STANDING_ROOM, treads, WINDOW, type Interior, type Platform, type Post, type Stage, type Stairs, type Stretch } from './level.ts';
+import { CRATE, DOORWAY_HEIGHT, Level, LEVEL_START, SLAB, STANDING_ROOM, treads, WINDOW, type Backdrop, type Interior, type Platform, type Post, type Stage, type Stairs, type Stretch } from './level.ts';
 import { HEALTH_KIT, HealthKit } from './healthKit.ts';
 import { holeIn, isWired } from './piping.ts';
 import { AMBUSH, Elevator, type ElevatorSound } from './elevator.ts';
@@ -91,7 +91,7 @@ const PINNING = { launch: [2.5, 0.8] as [number, number], spin: 0, pins: true };
 // things swinging or flying into him, kg m/s: a stagger, or off his feet
 const STAGGER_MOMENTUM = 30;
 const FLOOR_MOMENTUM = 55;
-const NECK_HEIGHT = 1.375;
+export const NECK_HEIGHT = 1.375;
 const NEXT_ENEMY_SECONDS = 3;
 // how long he lies there before he can be called back, and lights up before he moves
 const PASSING_SECONDS = 1.5;
@@ -160,7 +160,8 @@ const LAMP_SWUNG = { by: 1.6, within: 3.5 };
 // somebody on another floor who has heard nothing stands still until he is needed
 // where it sits on the gun, from the middle of it
 export const LASER = { along: 0.4, under: -0.01 };
-const ASLEEP = { height: 1.9, seen: 5, away: 9 };
+// this near on his own floor nobody sleeps on, however many are awake
+const ASLEEP = { height: 1.9, seen: 5, away: 9, meets: 6 };
 // how near a blow has to be
 const KNOCKED_DOWN = 0.3;
 // counts more to go up a floor than along it
@@ -178,10 +179,12 @@ const THROWN_SPEED = 3;
 // the seed picks which moves come out
 // an enemy sends in another when he dies. the hideout has a doorway at either end, and everybody who falls there stays
 // level is the endless way to the right and then down, from that stage of it on, after that many buildings
-export interface SimulationOptions { level?: boolean; buildings?: number; stage?: Stage; seed?: number; props?: boolean; hideout?: boolean; enemy?: { x: number; fights?: boolean } }
+export interface SimulationOptions { level?: boolean; buildings?: number; stage?: Stage; backdrop?: Backdrop; seed?: number; props?: boolean; hideout?: boolean; enemy?: { x: number; fights?: boolean } }
 interface Hit { to: Vec2; body: Body | null; direction: Vec2; through: { door: Door; at: Vec2 }[] }
 export interface Entrance { x: number; y?: number; alert?: boolean; fights?: boolean; runs?: boolean; health?: number; armed?: ItemKind; caution?: number; hard?: number }
 export interface Rect { left: number; right: number; low: number; high: number }
+// metres from him, somebody at it there keeps his turn
+const HAS_BEGUN = 2;
 interface Member { figure: Stickman; mind: Fighter | null; temper: Temper; deadSeconds: number; asleep: boolean; post: Post | null }
 
 const TOUCH = 0.1;
@@ -242,25 +245,26 @@ export class Simulation implements Surroundings {
   private touches: Touch[] = [];
   private readonly lastThud = new Map<Body, number>();
 
-  constructor({ level = false, buildings, stage, props = !level, hideout = false, enemy, seed = 1 }: SimulationOptions = {}) {
+  constructor({ level = false, buildings, stage, backdrop, props = !level, hideout = false, enemy, seed = 1 }: SimulationOptions = {}) {
     this.seed = seed;
     const ground = this.ground = this.world.createBody();
     madeOf(ground, 'concrete');
     const w = level ? Infinity : hideout ? HIDEOUT_HALF_WIDTH + HIDEOUT_OUTSIDE : ARENA_HALF_WIDTH;
     this.halfWidth = w;
     if (level) {
-      this.level = new Level(seed, buildings, stage);
+      this.level = new Level(seed, buildings, stage, backdrop);
       this.addEnd(ground, LEVEL_START, -1);
     } else {
       ground.createFixture(new Box(w + 5, 1, new Vec2(0, -1)), { friction: 1, filterCategoryBits: GROUND_CATEGORY });
       for (const side of [-1, 1]) this.addEnd(ground, side * w, side);
     }
-    this.stickman = new Stickman(this.world, { x: 0, y: NECK_HEIGHT }, { seed });
+    const { x, y } = backdrop?.start ?? { x: 0, y: 0 };
+    this.stickman = new Stickman(this.world, { x, y: y + NECK_HEIGHT }, { seed });
     this.crowded = hideout || level;
     this.loot = hideout ? [] : this.items;
     if (level) {
       this.stickman.feels = HERO_FEELS;
-      this.explore(0);
+      this.explore(x);
       this.signpost = new Signpost(this);
     }
     if (hideout) {
@@ -295,6 +299,8 @@ export class Simulation implements Surroundings {
     const [a, b] = [contact.getFixtureA(), contact.getFixtureB()];
     if (a.getFilterCategoryBits() !== FIGURE_CATEGORY || b.getFilterCategoryBits() !== FIGURE_CATEGORY) return false;
     if (![a, b].every(fixture => this.figures().some(({ ragdoll, afoot }) => afoot && ragdoll.has(fixture.getBody())))) return false;
+    // whoever walks squeezes past the other enemies, or he takes them along
+    if (this.crew.some(({ figure: { action, ragdoll } }) => action === 'walk' && [a, b].some(fixture => ragdoll.has(fixture.getBody()))) && ![a, b].some(fixture => this.stickman.ragdoll.has(fixture.getBody()))) return true;
     contact.setFriction(0);
     return Math.abs(contact.getWorldManifold(null)?.normal.y ?? 0) >= LIFTING_SLOPE;
   }
@@ -374,7 +380,7 @@ export class Simulation implements Surroundings {
     return (this.seed * 7919 + n * 104729) * 48271 % 2147483647 / 2147483647;
   }
 
-  private lay(kind: ItemKind, x: number, y = 0): Item {
+  lay(kind: ItemKind, x: number, y = 0): Item {
     const item = new Item(this.world, kind, x, this.luck(this.items.length), y);
     this.items.push(item);
     return item;
@@ -482,7 +488,20 @@ export class Simulation implements Surroundings {
     const ready = this.crew.map(({ figure }) => figure).filter(figure => !figure.helpless && !figure.clinging && this.sameFloor(figure, this.stickman)).sort((a, b) => Math.abs(gap(a)) - Math.abs(gap(b)));
     // and whoever has a gun and a clear view of him from another floor, or a scope to see him through
     const lookout = this.crew.map(({ figure }) => figure).filter(figure => this.overlooks(figure)).sort((a, b) => Math.abs(gap(a)) - Math.abs(gap(b))).slice(0, 1);
-    return new Set([...[-1, 1].flatMap(side => ready.find(figure => gap(figure) * side >= 0) ?? []), ...lookout]);
+    // whoever has begun finishes it, also with somebody squeezing past him
+    return new Set([...[-1, 1].flatMap(side => {
+      const there = ready.filter(figure => gap(figure) * side >= 0);
+      return there.find(figure => figure.attack && Math.abs(gap(figure)) < HAS_BEGUN) ?? there[0] ?? [];
+    }), ...lookout]);
+  }
+
+  // how many of his own stand between them
+  ahead(one: Stickman): number {
+    const { x } = this.stickman.ragdoll.centre(), off = one.ragdoll.centre().x - x;
+    return this.crew.filter(({ figure, asleep }) => {
+      const gap = figure.ragdoll.centre().x - x;
+      return figure !== one && !asleep && !figure.dead && gap * off > 0 && Math.abs(gap) < Math.abs(off) && this.sameFloor(figure, one);
+    }).length;
   }
 
   private overlooks(figure: Stickman): boolean {
@@ -1564,7 +1583,9 @@ export class Simulation implements Surroundings {
     // however many are in the room with him
     const joins = (post: Post): boolean => room !== undefined && within(room, { x: post.x, y: post.y + 1 });
     const near = this.posts.filter(post => joins(post) || (Math.abs(post.x - x) < POST_DISTANCE && Math.abs(post.y - y) < POST_HEIGHT)), sleeps = (post: Post): boolean => Math.abs(post.y + NECK_HEIGHT - 0.4 - y) > ASLEEP.height;
-    const due = [...near.filter(post => sleeps(post) || joins(post)), ...near.filter(post => !sleeps(post) && !joins(post)).sort((a, b) => far(a) - far(b)).slice(0, Math.max(0, most - awake))];
+    // nor does anybody turn up out of thin air in front of him, once there is room for one more
+    const comes = (post: Post): boolean => sleeps(post) || joins(post) || Math.abs(post.x - x) < ASLEEP.meets;
+    const due = [...near.filter(comes), ...near.filter(post => !comes(post)).sort((a, b) => far(a) - far(b)).slice(0, Math.max(0, most - awake))];
     if (due.length > 0) this.posts = this.posts.filter(post => !due.includes(post));
     for (const post of due) {
       const { y: floor, ...who } = post;
@@ -1617,7 +1638,8 @@ export class Simulation implements Surroundings {
     const here = ({ figure }: Member): boolean => room !== undefined && within(room, figure.ragdoll.centre());
     for (const member of this.crew.filter(({ asleep }) => asleep)) {
       const at = member.figure.ragdoll.centre();
-      if (!here(member) && (this.awake >= this.most || !(Math.abs(at.x - x) < ASLEEP.away && (Math.abs(at.y - y) < ASLEEP.height || (Math.abs(at.y - y) < ASLEEP.seen && (this.sees(member.figure, this.stickman) || (isGun(member.figure.holding?.kind) && this.lookout(member.figure, this.stickman)))))))) continue;
+      const met = Math.abs(at.x - x) < ASLEEP.meets && Math.abs(at.y - y) < ASLEEP.height;
+      if (!here(member) && !met && (this.awake >= this.most || !(Math.abs(at.x - x) < ASLEEP.away && (Math.abs(at.y - y) < ASLEEP.height || (Math.abs(at.y - y) < ASLEEP.seen && (this.sees(member.figure, this.stickman) || (isGun(member.figure.holding?.kind) && this.lookout(member.figure, this.stickman)))))))) continue;
       this.rouse(member, true);
     }
     // one of them has seen him, and says so

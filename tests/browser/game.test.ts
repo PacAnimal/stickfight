@@ -22,6 +22,12 @@ class Game {
     await this.page.waitForFunction(() => window.__game !== undefined);
   }
 
+  // without options it starts with the title
+  async title(): Promise<void> {
+    await this.page.goto('/');
+    await this.page.waitForFunction(() => Boolean(window.__game?.demo));
+  }
+
   async advance(seconds: number): Promise<State> {
     return this.page.evaluate(async duration => {
       const game = window.__game!;
@@ -230,8 +236,35 @@ test('stays dead until any key is pressed, and says so', async ({ game }) => {
   expect(await state()).toEqual({ dead: false, prompt: null });
 });
 
+test('the title waits for space, and no other key', async ({ game }) => {
+  const { page } = game, started = (): Promise<boolean> => page.evaluate(() => window.__game!.demo === null);
+  await game.title();
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await started()).toBe(false);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.__game!.demo === null);
+});
+
+test('space counts from the moment there is a game', async ({ game: { page } }) => {
+  await page.addInitScript(() => {
+    let game: typeof window.__game;
+    Object.defineProperty(window, '__game', {
+      get: () => game,
+      set: value => {
+        game = value;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', keyCode: 32 }));
+      },
+    });
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__game?.demo === null, undefined, { timeout: 5000 });
+});
+
 test('runs by itself in real time', async ({ game }) => {
-  await game.open('');
+  await game.title();
+  await game.page.keyboard.press('Space');
+  await game.page.waitForFunction(() => window.__game!.demo === null);
   await game.page.keyboard.down('ArrowRight');
   await game.page.waitForFunction(() => window.__game!.sim.stickman.ragdoll.centre().x > 0.5);
 });

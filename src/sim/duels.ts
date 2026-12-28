@@ -891,7 +891,7 @@ export const BAT_KILLS: Duel[] = [
       { seconds: 0.22, his: COCKED_BAT, theirs: TURNED_OVER.theirs, gap: 1.2, up: 1.85, club: 232, crosses: [0, 86] },
       { seconds: 0.26, cuts: 'waist', his: pose(-12, -10, [52, -6, 88], [-40, -44, 54], [80, 88], [74, 94]), theirs: pose(-262, -250, [-190, -200, -120], [-180, -190, -110], [-120, -100], [-110, -90]), gap: 1.25, up: 1.15, club: 92, crosses: [86, 0] },
     ],
-    end: { damage: 0, launch: [10, 4], spin: 8, knockdown: true }, sounds: 'heavyPunch',
+    end: { damage: 0, launch: [10, 4], spin: 2.6, knockdown: true, flings: true }, sounds: 'heavyPunch',
   },
   // is anybody home? he looks up to see who it is, and then it is about his legs
   {

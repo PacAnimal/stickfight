@@ -83,7 +83,7 @@ export class Hero {
     const weapon = !stickman.holding && sim.loot.filter(item => this.fancies(item) && !item.held && !item.spent && Math.abs(item.position().x - x) < TEMPTING && Math.abs(item.position().y - floor) < 0.4)[0];
     if (weapon) this.errands.set(weapon, (this.errands.get(weapon) ?? 0) + 1);
     if (weapon) return Math.abs(weapon.position().x - x) > 0.35 ? this.go(sim, weapon.position().x, x, floor, tap) : { ...NO_INPUT, down: true, interact: tap };
-    return this.onwards(sim, x, floor, tap);
+    return sim.level ? this.onwards(sim, x, floor, tap) : NO_INPUT;
   }
 
   // somebody has stopped following him with it

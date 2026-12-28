@@ -162,6 +162,9 @@ const PARTS: { part: Part; weight: number; rises?: number; after?: number }[] = 
   { part: 'stairsUp', weight: 4, rises: 1, after: 0.04 }, { part: 'stairsDown', weight: 4, rises: -1, after: 0.04 }, { part: 'ladderUp', weight: 2, rises: 1, after: 0.08 }, { part: 'ladderDown', weight: 2, rises: -1, after: 0.08 },
 ];
 
+// One building on an empty street and nobody in it, for the demo. start is where he stands
+export interface Backdrop { from: number; to: number; storeys: number; themes: Theme[]; start: Point; street: number }
+
 // where it starts: at the beginning, at the bunker, or at the military base behind it
 export type Stage = 'street' | 'bunker' | 'base';
 
@@ -188,6 +191,7 @@ export class Level {
   base: number | null = null;
   // floors over a cellar, which he walks across
   private readonly lids: Platform[] = [];
+  readonly backdrop: Backdrop | null;
   private dice: number;
   private unprepared = false;
   private readonly other: Record<'windows' | 'medicine' | 'marksmen' | 'arms' | 'lifts', number>;
@@ -211,7 +215,8 @@ export class Level {
   private site: Site | null = null;
 
   // so many buildings before the bunker, or before the gate when it starts at the base, or as many as the seed says
-  constructor(seed: number, buildings?: number, stage: Stage = 'street') {
+  constructor(seed: number, buildings?: number, stage: Stage = 'street', backdrop?: Backdrop) {
+    this.backdrop = backdrop ?? null;
     const { least, most } = stage === 'base' ? AT_BASE : BUILDINGS;
     this.stage = stage;
     this.wanted = stage === 'bunker' ? 0 : buildings ?? least + (seed * 7919 + 3) % (most - least + 1);
@@ -219,14 +224,32 @@ export class Level {
     if (stage === 'base') this.base = LEVEL_START;
     this.dice = (seed * 16807 + 1234577) % 2147483646 + 1;
     this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1, arms: (seed * 16807 + 7418529) % 2147483646 + 1, lifts: (seed * 30011 + 3692581) % 2147483646 + 1 };
-    this.floor(14.5);
-    this.crate(5.4);
-    this.crate(7.4, CARGO.low);
-    this.post(9.5);
+    if (backdrop) this.setUp(backdrop);
+    else {
+      this.floor(14.5);
+      this.crate(5.4);
+      this.crate(7.4, CARGO.low);
+      this.post(9.5);
+    }
+  }
+
+  // with the lights on, and nothing to climb over
+  private setUp({ from, to, storeys, themes, street }: Backdrop): void {
+    this.floor(street - LEVEL_START);
+    this.raise({ from, to, storeys, holes: [], doors: [] }, 0, true, true, themes);
+    const { stretch } = this;
+    for (const lit of [...this.interiors, ...stretch.fittings]) lit.dark = false;
+    this.stretch = { ...stretch, posts: [], grounds: [this.open], things: stretch.things.filter(({ kind }) => kind !== 'crate' && kind !== 'ball') };
+    this.grounds.push(this.open);
   }
 
   // everything new up to there
   grow(to: number, down = Infinity): Stretch | null {
+    if (this.backdrop) {
+      const { stretch } = this;
+      this.stretch = blank();
+      return stretch.grounds.length > 0 ? stretch : null;
+    }
     // the last floor may still go on
     while (this.open.from < to && !this.site) this.add();
     if (this.site) {
@@ -1123,7 +1146,7 @@ export class Level {
     // last, so that it changes nothing else
     this.apart('medicine', () => {
       if (this.roll() >= (WASHING.includes(theme) ? MEDICATED.washing : MEDICATED[chance])) return;
-      const pills = 1 + Math.floor(this.roll() * PAINKILLERS.most), mirrors = this.stretch.fittings.filter(one => one.kind === 'mirror' && one.y === y && one.x > from && one.x < to);
+      const pills = this.roll() < PAINKILLERS.twoChance ? 2 : 1, mirrors = this.stretch.fittings.filter(one => one.kind === 'mirror' && one.y === y && one.x > from && one.x < to);
       // over a sink, where there is one
       if (mirrors.length > 0) Object.assign(this.oneOf(mirrors), { kind: 'medicineCabinet', pills });
       else for (let tries = 0; tries < 40 && !put('medicineCabinet', this.between(from + 0.6, to - 0.6), { pills }); tries++);

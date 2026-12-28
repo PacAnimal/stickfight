@@ -79,13 +79,15 @@ describe('a hole in the floor', () => {
   it.each([1.6, 1.2])('takes a run-up from a standing start at %f', x => {
     const { sim } = holed({ x, y: UPSTAIRS });
     put(sim.stickman, 6, UPSTAIRS);
-    let lowest = Infinity;
+    let lowest = Infinity, furthest = -Infinity;
+    // once across he may knock the other one off the far end, and come back for him
     for (let i = 0; i < 6 / STEP; i++) {
       sim.step(NO_INPUT);
       lowest = Math.min(lowest, sim.crew[0]!.figure.ragdoll.centre().y);
+      furthest = Math.max(furthest, sim.crew[0]!.figure.ragdoll.centre().x);
     }
     expect(lowest).toBeGreaterThan(UPSTAIRS);
-    expect(sim.crew[0]!.figure.ragdoll.centre().x).toBeGreaterThan(HOLE.to);
+    expect(furthest).toBeGreaterThan(HOLE.to);
   });
 
   it('is crossed by somebody who wants to get to the other side', () => {

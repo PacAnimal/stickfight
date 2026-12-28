@@ -24,16 +24,24 @@ const COMBO: { attack: AttackKind; rest: number }[] = [
 // with an arm gone
 const KICK_INSTEAD: Record<AttackKind, AttackKind> = { lightPunch: 'lightKick', heavyPunch: 'heavyKick', lightKick: 'lightKick', heavyKick: 'heavyKick' };
 const FIRST_REST = 0.5;
+// lets him find his feet
+const GETS_UP_REST = 0.9;
 // with the other blade out of the way
 const RIPOSTE_REST = 0.35;
-const FLOORED_SECONDS = 0.5;
+const FLOORED_SECONDS = 0.35;
 export const STOMPING_DISTANCE = 0.5;
 // what is left of somebody a sword in the chest would kill
 const AS_GOOD_AS_DEAD = 50;
 const CROUCH_SECONDS = 0.1;
 // where they wait for their turn, and where they stop running
 const CIRCLING_DISTANCE = 1.9;
+// room for each of those in front of him, or they shove one another along
+const ELBOW_ROOM = 0.5;
 const RUN_UP = 2.6;
+// nobody hesitates longer than this, or the fight stops
+const MOST_REST = 1.5;
+// waiting for his turn he stands still for so long, and then steps back for so long
+const PROWLING = { stands: { least: 0.3, most: 1.1 }, steps: { least: 0.2, most: 0.45 }, room: 0.7 };
 // with a pistol: how far off he stops, how long he points it before he fires, and how much of that he no longer follows
 const SHOOTING_DISTANCE = 4.2;
 const AIMING_SECONDS = 0.95;
@@ -43,7 +51,7 @@ const RELOADED_REST = 1.5;
 const SCOPED = { distance: 8, takes: 1.9, least: 1.05, holds: 0.45 };
 
 // what stands in his way, and how to get past it
-export interface Terrain { windows: readonly Opening[]; emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
+export interface Terrain { ahead(one: Stickman): number; windows: readonly Opening[]; emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
 // how long he looks at a weapon before he goes for it, and when he gives up on it
 const TEMPTED_SECONDS = 0.7;
 const FETCHING_SECONDS = 4;
@@ -124,6 +132,8 @@ export class Fighter {
   alert: boolean;
   private rest: number;
   private blows = 0;
+  // seconds until he moves again, and below zero he is on his way
+  private prowl = { stands: 0, steps: 0 };
   private falls = 0;
   private floored = 0;
   // once every time he is down
@@ -252,16 +262,17 @@ export class Fighter {
     if (self.action === 'down') return this.getUp(self, dt);
     if (foe.action !== 'down') this.stomped = false;
     if (this.alert && turn && !shut && !self.helpless && self.above(foe) && !foe.dead && !this.stomped) return this.stomp(self, foe, gap);
-    if (!this.alert || self.helpless || foe.helpless) {
-      this.rest = Math.max(this.rest, FIRST_REST * caution);
-      return NO_INPUT;
-    }
+    // nobody hits a man who is down, but they close in, and are ready when he gets up
+    const spared = foe.helpless;
+    if (!this.alert || self.helpless || spared) this.rest = Math.max(this.rest, (spared ? GETS_UP_REST : FIRST_REST) * caution);
+    if (!this.alert || self.helpless || foe.dead || self.attack?.duel) return NO_INPUT;
+    turn &&= !spared;
     this.rest -= dt;
     if (self.parried) this.rest = Math.min(this.rest, RIPOSTE_REST * caution);
     self.parried = false;
     const scare = this.scatter(self, terrain, dt);
     if (scare) return scare;
-    const bomb = this.bomb(self, foe, terrain, gap, shut !== undefined);
+    const bomb = spared && !self.lobs ? null : this.bomb(self, foe, terrain, gap, shut !== undefined);
     if (bomb) return bomb;
     const raid = this.raid(self, foe, terrain, dt);
     if (raid) return raid;
@@ -284,13 +295,23 @@ export class Fighter {
     if (isGun(self.holding?.kind) && !self.holding!.spent && !shut && self.ragdoll.facing === side && Math.abs(gap) < (scoped ? SCOPED.distance : SHOOTING_DISTANCE)) return this.gunplay(self, foe, terrain, Math.abs(gap), aimed, dt, turn);
     if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
     if (self.running !== (this.runs && Math.abs(gap) > RUN_UP)) input.run = true;
-    if (shut || Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = true;
+    if (shut || Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE + ELBOW_ROOM * Math.max(0, terrain.ahead(self) - 1)) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = true;
     else if (turn && this.rest <= 0) {
       const { attack, rest } = COMBO[this.blows++ % COMBO.length]!;
       input[self.armless ? KICK_INSTEAD[attack] : attack] = true;
-      this.rest = rest * caution;
+      this.rest = Math.min(MOST_REST, rest * caution);
     }
+    else if (!turn && !self.attack && this.prowls(dt) && Math.abs(terrain.floorAt(x - side * PROWLING.room, self.ragdoll.centre().y) - self.ragdoll.floor().height) < WALKABLE.step) input[side > 0 ? 'left' : 'right'] = true;
     return input;
+  }
+
+  // back and forth, just out of reach
+  private prowls(dt: number): boolean {
+    const { prowl } = this;
+    if (prowl.stands <= 0 && prowl.steps <= 0) this.prowl = { stands: this.between(PROWLING.stands), steps: this.between(PROWLING.steps) };
+    else if (prowl.stands > 0) prowl.stands -= dt;
+    else prowl.steps -= dt;
+    return this.prowl.stands <= 0 && this.prowl.steps > 0;
   }
 
   // away from one that is about to go off, once he has seen it, and down on the floor before it does. some never do

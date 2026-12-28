@@ -23,6 +23,8 @@ export interface Blow {
   clonks?: true;
   // bends him in the middle, if that is where it lands
   buckles?: boolean;
+  // folds him up round it, arms and legs trailing behind, for the first part of the way
+  flings?: boolean;
 }
 
 // Somebody close, in front or behind, hit this far into the strike, with the end of a bone or of what he holds.
@@ -1221,10 +1223,10 @@ const MOWN: Blow = { damage: 12, launch: [-0.4, 2.2], spin: 6, knockdown: true }
 
 // a baseball bat, both hands on it. nobody it catches properly stays where he was
 const BATTED: { blow: Blow; finish: Blow } = { blow: { damage: 19, launch: [2, 0.5], spin: 0, knockdown: false, buckles: true }, finish: { damage: 28, launch: [6, 3], spin: 4, knockdown: true } };
-const OUT_OF_THE_PARK: { blow: Blow; finish: Blow } = { blow: { damage: 36, launch: [8.5, 4.6], spin: 7, knockdown: true }, finish: { damage: 40, launch: [9.5, 5], spin: 8, knockdown: true } };
+const OUT_OF_THE_PARK: { blow: Blow; finish: Blow } = { blow: { damage: 36, launch: [8.8, 3.6], spin: 2.2, knockdown: true, flings: true }, finish: { damage: 40, launch: [10, 3.9], spin: 2.6, knockdown: true, flings: true } };
 const NUTCRACKER: { blow: Blow; finish: Blow } = { blow: { damage: 38, launch: [0.6, 3.2], spin: 0, knockdown: false, topples: true }, finish: { damage: 42, launch: [1.6, 4.4], spin: -2, knockdown: true } };
-const bat = (windUp: Pose, strike: Pose[], blade: number[], cocked: number, seconds: [windUp: number, strike: number, recover: number], more: Partial<Move>): Move =>
-  ({ drawings: { windUp: [windUp], strike, recover: [] }, seconds: { windUp: seconds[0], strike: seconds[1], recover: seconds[2] }, blade, wrist: cocked + IN_LINE - windUp.nearForearm, melee: true, ...more });
+const bat = (windUp: Pose, strike: Pose[], blade: number[], cocked: number, seconds: [windUp: number, strike: number, recover: number], more: Partial<Move>, recover: Pose[] = []): Move =>
+  ({ drawings: { windUp: [windUp], strike, recover }, seconds: { windUp: seconds[0], strike: seconds[1], recover: seconds[2] }, blade, wrist: cocked + IN_LINE - windUp.nearForearm, melee: true, ...more });
 // the bat stays level from his hip to the other man
 const ram = (windUp: Pose, strike: Pose, level: number, seconds: number, blow: { blow: Blow; finish: Blow }, more: Partial<Move> = {}): Move =>
   bat(windUp, [strike], [level], level, [0.08, seconds, 0.11], { ...blow, lunge: 2.3, ...more });
@@ -1246,7 +1248,7 @@ export const BAT_MOVES: Partial<Record<AttackKind, Move[]>> = {
     bat(pose(4, -6, [32, -26, 88], [-22, -42, 72], [20, 120], [30, 126]), [pose(-22, -12, [56, -26, 88], [-34, -60, 52], [40, 76], [46, 82]), pose(-34, -16, [68, -24, 88], [-38, -66, 46], [54, 62], [50, 58]), pose(-30, -14, [68, -24, 88], [-38, -66, 46], [70, 96], [64, 90])],
       [130, 62, 52, 66], 196, [0.18, 0.26, 0.2], { blow: MOWN, finish: MOWN, throws: true, mows: true, late: 0.06, crosses: [80, -50], lunge: 2 }),
     // a home run, all of him behind it and the follow-through over the other shoulder
-    bat(pose(14, 0, [30, -30, 74], [-18, -24, 84], [40, 158], [54, 166]), [pose(2, -6, [40, -6, 88], [-30, -30, 66], [62, 110], [58, 118]), pose(-12, -10, [52, -6, 88], [-40, -44, 54], [80, 88], [74, 94]), pose(-6, -8, [54, -8, 88], [-42, -48, 50], [96, 128], [90, 132])], [190, 110, 86, 100, 130], 232, [0.2, 0.26, 0.22], { ...OUT_OF_THE_PARK, lunge: 2.6, late: 0.07, crosses: [86, -58], throws: true, homers: true }),
+    bat(pose(14, 0, [30, -30, 74], [-18, -24, 84], [40, 158], [54, 166]), [pose(2, -6, [40, -6, 88], [-30, -30, 66], [62, 110], [58, 118]), pose(-12, -10, [52, -6, 88], [-40, -44, 54], [80, 88], [74, 94]), pose(-6, -8, [54, -8, 88], [-42, -48, 50], [96, 128], [90, 132])], [190, 110, 86, 100, 190], 232, [0.2, 0.26, 0.38], { ...OUT_OF_THE_PARK, lunge: 2.6, late: 0.07, crosses: [86, -58], throws: true, homers: true }, [pose(6, 2, [48, -6, 88], [-36, -46, 52], [122, 184], [114, 178])]),
     // from as far back as it goes, straight down on his head
     bat(pose(16, 2, [24, -14, 88], [-28, -34, 74], [156, 214], [148, 206]), [pose(-2, -8, [36, -10, 88], [-30, -32, 66], [128, 160], [120, 152]), pose(-24, -16, [56, -16, 88], [-40, -50, 52], [84, 82], [78, 78]), pose(-32, -20, [62, -20, 88], [-42, -56, 48], [62, 54], [58, 50])], [200, 120, 72, 50], 262, [0.2, 0.22, 0.2], { ...OUT_OF_THE_PARK, blow: { damage: 40, launch: [1.6, 1.2], spin: 1, knockdown: true }, finish: { damage: 40, launch: [2.4, 1.4], spin: -3, knockdown: true }, throws: true, lunge: 2.2 }),
     // off the tee: all the way down past his own feet and up between somebody's legs

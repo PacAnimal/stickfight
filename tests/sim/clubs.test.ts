@@ -66,6 +66,21 @@ describe('a quick punch nose to nose', () => {
 });
 
 describe('a baseball bat', () => {
+  it.each([100, 20])('sends him across the room folded round it, with his hands and feet behind the rest of him, at %i health', health => {
+    const player = facing(1.1, 1, 'bat', health), him = player.sim.stickman, foe = player.sim.enemy!, homer = BAT_MOVES.heavyPunch!.find(({ homers }) => homers)!;
+    him.duelWith = () => null;
+    him['pick'] = (moves => moves.includes(homer as never) ? homer : moves[0]) as (typeof him)['pick'];
+    const { x } = foe.ragdoll.centre();
+    player.play('heavyPunch 0.05');
+    for (let i = 0; i < 60 && foe.action !== 'down'; i++) player.wait(0.01);
+    player.wait(0.25);
+    const hips = foe.ragdoll.end('torso', 'end').x;
+    for (const limb of ['nearForearm', 'farForearm', 'nearShin', 'farShin'] as const) if (!foe.ragdoll.lost.includes(limb)) expect(foe.ragdoll.end(limb, 'end').x).toBeLessThan(hips);
+    player.wait(0.5);
+    expect(foe.ragdoll.centre().x - x).toBeGreaterThan(5);
+    expectIntact(player.frames);
+  });
+
   it.each(['lightPunch', 'heavyPunch'] as const)('hits with %s, whatever the distance', key => {
     for (const seed of SEEDS) for (const x of [0.6, 1, 1.25]) {
       const player = facing(x, seed, 'bat'), [hit] = hits(player, `${key} 0.05, wait 0.9`);

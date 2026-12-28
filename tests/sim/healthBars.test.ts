@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { healthBarArt } from '../../src/render/healthBarArt.ts';
 import { HealthBars, type HealthBar } from '../../src/render/healthBars.ts';
 import { enemyColour } from '../../src/render/shapes.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
@@ -60,4 +61,42 @@ it('is full for somebody who has not been hurt, however little he can take', () 
   expect(wait(1).map(({ health }) => health)).toEqual([100, 100]);
   foe.health = 25;
   expect(wait(0.1)[1]!.health).toBe(50);
+});
+
+it('leaves what a blow took for a moment, and then lets it run out', () => {
+  const { player, wait } = fight(3);
+  wait(1);
+  player.sim.crew[0]!.figure.health = 60;
+  expect(wait(0.3)[0]).toMatchObject({ health: 60, was: 100 });
+  expect(wait(1.5)[0]).toMatchObject({ health: 60, was: 60 });
+});
+
+it('marks where painkillers will get him, further up for every bottle', () => {
+  const player = new Playtester({ props: false }), shown = new HealthBars(), him = player.sim.stickman;
+  const wait = (seconds: number): void => {
+    for (let i = 0; i < seconds / STEP; i++) {
+      player.hold([], STEP);
+      shown.update(player.sim, STEP);
+    }
+  };
+  him.health = 20;
+  him.painkillers = 2;
+  wait(0.1);
+  expect(shown.own.goal).toBe(shown.own.health);
+  for (const goal of [45, 70]) {
+    player.tap('painkiller');
+    wait(1);
+    expect(shown.own.goal).toBeCloseTo(goal, 1);
+  }
+  expect(shown.own.health).toBeLessThan(30);
+  wait(14);
+  expect(shown.own.health).toBeCloseTo(70, 1);
+  expect(shown.own.goal).toBe(shown.own.health);
+});
+
+it('draws a bar the same way on either side', () => {
+  const xs = (width: number): number[] => healthBarArt({ x: 0, top: 0, width, height: 0.2 }, { health: 0.3, was: 0.5, goal: 0.8 }, 0, 1).flatMap(({ points }) => points.map(({ x }) => x));
+  const right = xs(2), left = xs(-2);
+  expect(Math.max(...right)).toBeCloseTo(-Math.min(...left), 5);
+  expect(Math.min(...right)).toBeCloseTo(-Math.max(...left), 5);
 });

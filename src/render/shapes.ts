@@ -319,13 +319,23 @@ const ITEM_OUTLINES: Record<ItemKind, [x: number, y: number][][]> = {
   ],
 };
 
+// which parts are round, how long the whole thing is and how thick
+const ROUND_ITEMS: Partial<Record<ItemKind, { parts: number[]; length: number; thick: number }>> = { bat: { parts: [0, 1, 2], length: 0.86, thick: 0.074 }, extinguisher: { parts: [1, 3], length: 0.54, thick: 0.26 } };
+
 export function itemShape(item: Item, eye?: Eye, depth = HAND_DEPTH): Point[][] {
-  const { x, y } = item.position();
+  const { x, y } = item.position(), outlines = ITEM_OUTLINES[item.kind], round = ROUND_ITEMS[item.kind];
   const c = Math.cos(item.body.getAngle()), s = Math.sin(item.body.getAngle());
-  return ITEM_OUTLINES[item.kind].map(outline => outline.map(([px, py]) => {
-    const mx = px * item.facing;
-    const at = { x: x + c * mx - s * py, y: y + s * mx + c * py };
-    return eye ? eye(at, depth) : at;
+  const at = (px: number, py: number): Point => ({ x: x + c * px * item.facing - s * py, y: y + s * px * item.facing + c * py });
+  if (!eye) return outlines.map(outline => outline.map(([px, py]) => at(px, py)));
+  if (!round) return outlines.map(outline => outline.map(([px, py]) => eye(at(px, py), depth)));
+  // something round gets shorter as it turns towards us, but never thinner, and from the end it is as long as it is thick
+  const middle = eye(at(0, 0), depth), tip = eye(at(round.length / 2, 0), depth), butt = eye(at(-round.length / 2, 0), depth);
+  const dx = tip.x - butt.x, dy = tip.y - butt.y, seen = Math.hypot(dx, dy), short = Math.min(1, seen / round.length);
+  const along = seen > 0 ? { x: dx / seen, y: dy / seen } : { x: 0, y: 1 }, reach = Math.max(seen / round.length, short + round.thick / round.length * Math.sqrt(1 - short * short));
+  return outlines.map((outline, part) => outline.map(([px, py]) => {
+    const flat = eye(at(0, py), depth), wide = py * middle.scale * item.facing;
+    const off = round.parts.includes(part) ? { x: -along.y * wide, y: along.x * wide } : { x: flat.x - middle.x, y: flat.y - middle.y };
+    return { x: middle.x + along.x * px * reach + off.x, y: middle.y + along.y * px * reach + off.y };
   }));
 }
 
