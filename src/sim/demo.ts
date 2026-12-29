@@ -31,7 +31,7 @@ const house = (from: number, to: number, storeys: number, themes: Backdrop['them
 const ON_THE_STREET = { height: 6.4, below: 1.2 }, UPSTAIRS = { height: 10, below: 3.6 }, ROOFTOP = { height: 9.4, below: 3.5 }, CLOSE = { height: 5.6, below: 1.05 };
 
 export const SCENES: Scene[] = [
-  { name: 'out of the window', seeds: [36, 55, 8, 54, 37], seconds: 11, backdrop: house(5, 15, 2, ['office', 'lounge'], { x: 10, y: STOREY }), crew: crowd([12.2, 13.4, 7.5, 6.5], { y: STOREY, health: 30 }), moves: { throw: 3, heavy: 3, combo: 2, fly: 3 }, view: UPSTAIRS },
+  { name: 'out of the window', seeds: [68, 55, 8, 54, 37], seconds: 11, backdrop: house(5, 15, 2, ['office', 'lounge'], { x: 10, y: STOREY }), crew: crowd([12.2, 13.4, 7.5, 6.5], { y: STOREY, health: 30 }), moves: { throw: 3, heavy: 3, combo: 2, fly: 3 }, view: UPSTAIRS },
   { name: 'both hands full', seeds: [50, 19, 68, 27, 8], seconds: 11, backdrop: house(9, 22, 1, ['lounge', 'kitchen'], { x: 15, y: 0 }), crew: [...crowd([12.5, 18]), ...crowd([11, 20], { health: 60 })], moves: { combo: 6, throw: 1, fly: 2, sweep: 2, slide: 1 }, view: ON_THE_STREET },
   { name: 'pistol', seeds: [55, 15, 58, 29, 48], seconds: 10, backdrop: house(8, 26, 1, ['office'], { x: 14, y: 0 }), armed: 'gun', crew: [...crowd([18, 20.5, 11]), ...crowd([22, 9.5], { after: 2 })], moves: { shoot: 3, dive: 4 }, view: ON_THE_STREET },
   { name: 'blade on the roof', seeds: [16, 7, 31, 19, 43], seconds: 11, backdrop: house(5, 16, 1, ['factory'], { x: 9, y: STOREY }), armed: 'sword', crew: crowd([12, 14, 6.2], { y: STOREY, health: 35 }), moves: { combo: 3, heavy: 5, slide: 1 }, view: ROOFTOP },

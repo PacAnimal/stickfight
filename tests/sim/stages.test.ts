@@ -53,12 +53,12 @@ describe('the way to the research complex', () => {
     }
   });
 
-  it('is at difficulty 1 for one house, at 2 in the next, and a tenth harder in each one after that', () => {
+  it('is at difficulty 1 for one house, at 2 in the next, at 3 in the third, and a tenth harder in each one after that', () => {
     for (const { level } of places) {
       const { fronts, bunker } = level, at = (x: number): number => difficultyOf(level.hardness({ x, y: level.pathAt(x) }));
       expect(fronts.length).toBeGreaterThanOrEqual(8);
       for (const [i, front] of fronts.entries()) {
-        const expected = i === 0 ? 1 : 2 + (i - 1) / 10;
+        const expected = i < 2 ? i + 1 : 3 + (i - 2) / 10;
         expect(level.interiors.some(({ from }) => Math.abs(from - front) < 0.5), `house ${i}`).toBe(true);
         for (const x of [front + 0.1, (fronts[i + 1] ?? bunker!.from) - 0.1]) expect(at(x)).toBeCloseTo(expected);
       }
@@ -79,7 +79,7 @@ describe('the way to the research complex', () => {
   it('gets to difficulty 5 at the base, and no sooner', () => {
     for (const { level } of places) {
       const { from, to, y, bottom } = level.bunker!, { x, high } = level.lifts.find(lift => lift.main)!;
-      for (let at = 0; at < from; at += 5) expect(levelOf(level.hardness({ x: at, y: level.pathAt(at) }))).toBeLessThanOrEqual(3);
+      for (let at = 0; at < from; at += 5) expect(levelOf(level.hardness({ x: at, y: level.pathAt(at) }))).toBeLessThan(5);
       for (let down = y - 3; down >= bottom; down -= 1) expect(levelOf(level.hardness({ x: (from + to) / 2, y: down }))).toBeLessThan(5);
       expect(levelOf(level.hardness({ x, y: high }))).toBe(5);
       expect(levelOf(level.hardness({ x: level.complex!.from - 1, y }))).toBe(5);

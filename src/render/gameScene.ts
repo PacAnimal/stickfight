@@ -772,7 +772,7 @@ export class GameScene extends Phaser.Scene {
 
   private drawDifficulty(): void {
     const { level, hardness } = this.sim, { left, low } = this.framing();
-    this.difficulty.setVisible(level !== null).setText(`Difficulty ${Number(difficultyOf(hardness).toFixed(1))}`).setPosition((left + MAP.margin) * PIXELS_PER_METRE, -(low + MAP.margin) * PIXELS_PER_METRE);
+    this.difficulty.setVisible(level !== null).setText(`Difficulty ${difficultyOf(hardness)}`).setPosition((left + MAP.margin) * PIXELS_PER_METRE, -(low + MAP.margin) * PIXELS_PER_METRE);
   }
 
   // one mark for every round left, and how many that is

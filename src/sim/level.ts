@@ -11,7 +11,7 @@ import type { Ladder } from './ladders.ts';
 import type { Point } from './ragdoll.ts';
 import { ROOMS, type Theme } from './rooms.ts';
 import { DECOR, type DecorKind } from './scenery.ts';
-import { hardnessOf } from './temper.ts';
+import { difficultyOf, hardnessOf } from './temper.ts';
 
 // a stretch of floor, all the way down
 // a step belongs to some stairs
@@ -65,6 +65,8 @@ const SILLS = 0.7;
 const LOOKOUTS: [number, number] = [0.6, 0.75];
 // and how many of those have a sniper rifle
 const MARKSMEN: [number, number] = [0, 0.4];
+// how much likelier than others somebody at a window is to have a gun
+const ARMED_AT_WINDOWS = 2;
 export const STOREY = CEILING + SLAB;
 const STEP = { rise: 0.18, run: 0.3 };
 // a wall with a ladder on it
@@ -105,8 +107,8 @@ const UNPREPARED = 0.2;
 const TOUGHEST_AT = 260;
 // How hard it is without a street, at the bottom of the bunker, where he comes up again and by the gate. camp, bunker and deepest are how far that takes, metres
 const HARDNESS = { street: 0.34, bunkered: 0.56, base: 0.573, gate: 0.63, camp: 36, bunker: 24, deepest: 45 };
-// the difficulty from the second house on, and how much each one after that adds. the first is at 1
-const HOUSES = { second: 2, each: 0.1 };
+// the first houses are a whole difficulty apart, up to this many, and each one after that adds a little
+const HOUSES = { whole: 3, each: 0.1 };
 // what an enemy can take, at first and in the end. most of it comes late
 const HEALTH = { least: 36, more: 62 };
 // and how far along that is when the first building stands there
@@ -301,8 +303,12 @@ export class Level {
     return choices[Math.floor(this.roll() * choices.length)]!;
   }
 
-  // from 0 at the start of the game to 1 where it is as hard as it gets
-  hardness({ x, y }: Point): number {
+  // from 0 at the start of the game to 1 where it is as hard as it gets, in tenths of a difficulty
+  hardness(at: Point): number {
+    return hardnessOf(difficultyOf(this.hardnessAt(at)));
+  }
+
+  private hardnessAt({ x, y }: Point): number {
     const { complex, base } = this, between = (from: number, to: number, part: number): number => from + (to - from) * Math.min(1, Math.max(0, part));
     if (complex && x > complex.from) return between(HARDNESS.gate, 1, (complex.y - y) / HARDNESS.deepest);
     if (this.inBunker({ x, y })) return between(this.outside(x), HARDNESS.bunkered, (this.bunker!.y - y) / HARDNESS.bunker);
@@ -314,7 +320,7 @@ export class Level {
   private outside(x: number): number {
     if (this.streets === 0) return HARDNESS.street;
     const houses = this.fronts.filter(front => x >= front).length;
-    return houses < 2 ? 0 : hardnessOf(HOUSES.second + HOUSES.each * (houses - 2));
+    return hardnessOf(Math.max(1, Math.min(houses, HOUSES.whole)) + HOUSES.each * Math.max(0, houses - HOUSES.whole));
   }
 
   // where the way on is down and not to the right, for somebody whose floor that is
@@ -761,7 +767,7 @@ export class Level {
       }
       // on top of whatever stands there by now
       this.apart('windows', () => { for (const x of manned) {
-        const usual = this.choose(AT_WINDOWS, { x, y });
+        const usual = this.roll() < ARMED_AT_WINDOWS * armedShare(this.hardness({ x, y })) ? this.choose(AT_WINDOWS, { x, y }) : undefined;
         this.post(x, y, this.apart('marksmen', () => this.roll() < this.ramp(...MARKSMEN) && isOut('sniper', this.hardness({ x, y }))) ? 'sniper' : usual);
       } });
       const linked = (x: number): boolean => links.some(link => link.x === x && link.storey === storey);

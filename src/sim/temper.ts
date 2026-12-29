@@ -18,7 +18,7 @@ export interface Temper {
 
 export const ORDINARY: Temper = { caution: 1, aims: 1, notices: 7, hears: { loud: 8, quiet: 0 }, fetches: 4, raids: 0.25, slides: 0.35, bombs: 0 };
 
-// where the game is as hard as it gets
+// how many whole difficulties there are from the start of the game to where it is as hard as it gets
 export const LEVELS = 7;
 
 // from the start of the game to the end of it, by how far he has come, from 0 to 1
@@ -30,7 +30,7 @@ export function temperAt(hardness: number): Temper {
 // how many are awake and after him at a time
 export const mostAwake = (hardness: number): number => Math.round(4 + 4 * hardness);
 
-// 1 to 7
-export const difficultyOf = (hardness: number): number => Math.min(LEVELS, 1 + hardness * LEVELS);
+// 1 to 8, to one decimal. what the corner says and what everything goes by
+export const difficultyOf = (hardness: number): number => Math.round((1 + hardness * LEVELS) * 10) / 10;
 export const hardnessOf = (difficulty: number): number => (difficulty - 1) / LEVELS;
 export const levelOf = (hardness: number): number => Math.floor(difficultyOf(hardness));

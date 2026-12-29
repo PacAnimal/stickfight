@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEBUTS, isOut } from '../../src/sim/arsenal.ts';
+import { armedShare, arsenal, DEBUTS, isOut } from '../../src/sim/arsenal.ts';
 import { ITEMS, type ItemKind } from '../../src/sim/items.ts';
 import { Level } from '../../src/sim/level.ts';
 import type { Point } from '../../src/sim/ragdoll.ts';
-import { levelOf } from '../../src/sim/temper.ts';
+import { hardnessOf, levelOf } from '../../src/sim/temper.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 
 const SEEDS = Array.from({ length: 16 }, (_, i) => i + 1);
@@ -50,6 +50,38 @@ describe('weapons', () => {
     // a room goes by its middle
     expect(these.filter(({ hardness }) => !isOut(kind, hardness + 0.04))).toEqual([]);
     for (let difficulty = first; difficulty <= 7; difficulty++) expect(these.filter(one => one.difficulty === difficulty).length, `at ${difficulty}`).toBeGreaterThan(0);
+  });
+
+  it('are blunt for one house before any of them is sharp', () => {
+    for (const seed of SEEDS) {
+      const level = new Level(seed);
+      for (let x = 20; !level.bunker; x += 20) level.grow(x);
+      const out = level.fronts.slice(0, 3).map(front => (Object.keys(DEBUTS) as ItemKind[]).filter(kind => isOut(kind, level.hardness({ x: front + 0.1, y: 0 }))));
+      expect(out).toEqual([[], ['extinguisher', 'bat'], ['extinguisher', 'bat', 'sword', 'gun']]);
+    }
+  });
+
+  it('only ever turn up at a whole difficulty', () => {
+    expect(Object.values(DEBUTS).filter(debut => !Number.isInteger(debut))).toEqual([]);
+  });
+
+  it('are rare when they are new, and get more common a little at a time', () => {
+    const kinds = Object.keys(DEBUTS) as ItemKind[], weight = (kind: ItemKind, difficulty: number): number => arsenal(hardnessOf(difficulty), kinds).find(one => one.kind === kind)?.weight ?? 0;
+    for (const kind of ['gun', 'shotgun', 'rifle', 'sniper', 'assault'] as const) {
+      const grows = [0, 0.25, 0.5, 0.75, 1].map(later => weight(kind, DEBUTS[kind] + later));
+      expect(grows[0]).toBeLessThan(grows.at(-1)! / 2);
+      expect(new Set(grows).size).toBe(grows.length);
+      expect(grows).toEqual(grows.toSorted((a, b) => a - b));
+    }
+  });
+
+  it('are in more and more hands', () => {
+    const steps = Array.from({ length: 51 }, (_, i) => armedShare(hardnessOf(2 + i / 10)));
+    for (const [i, step] of steps.slice(1).entries()) expect(step).toBeGreaterThan(steps[i]!);
+    const armed = [2, 3, 4, 5].map(difficulty => share(difficulty, man => man.armed !== undefined));
+    const guns = [3, 4, 5].map(difficulty => share(difficulty, ({ armed }) => armed !== undefined && !['extinguisher', 'bat', 'sword'].includes(armed)));
+    for (const shares of [armed, guns]) expect(shares).toEqual(shares.toSorted((a, b) => a - b));
+    expect(guns[0]).toBeLessThan(0.15);
   });
 
   it('only come with a sniper if they are a sniper rifle', () => {

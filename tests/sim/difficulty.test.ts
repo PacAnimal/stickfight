@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { Level } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import type { Stickman } from '../../src/sim/stickman.ts';
-import { difficultyOf, levelOf, mostAwake, temperAt } from '../../src/sim/temper.ts';
+import { difficultyOf, hardnessOf, levelOf, mostAwake, temperAt } from '../../src/sim/temper.ts';
 import { alone, eventsOf } from './helpers.ts';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 describe('the further he gets', () => {
-  it('the harder it is, from 1 to 6', () => {
+  it('the harder it is, from 1 to 8', () => {
     for (const seed of SEEDS) {
       const level = new Level(seed);
       for (let x = 0; x < 900 && !level.complex; x += 10) level.grow(x);
@@ -17,12 +17,14 @@ describe('the further he gets', () => {
       for (const values of [way, down]) expect(values).toEqual(values.toSorted((a, b) => a - b));
       expect(levelOf(way[0]!)).toBe(1);
       expect(way.at(-1)).toBeLessThanOrEqual(down[0]!);
-      expect(levelOf(down.at(-1)!)).toBe(7);
+      expect(levelOf(down.at(-1)!)).toBe(8);
+      // what the corner says is all there is to it
+      for (const hardness of [...way, ...down]) expect(hardnessOf(difficultyOf(hardness))).toBe(hardness);
     }
   });
 
-  it('the higher the number, which stops at 7', () => {
-    expect([0, 1 / 7, 1.1 / 7, 1].map(difficultyOf).map(difficulty => Number(difficulty.toFixed(3)))).toEqual([1, 2, 2.1, 7]);
+  it('the higher the number, to one decimal', () => {
+    expect([0, 1 / 7, 1.1 / 7, 1.13 / 7, 1].map(difficultyOf)).toEqual([1, 2, 2.1, 2.1, 8]);
   });
 
   it('the less they hesitate, the more they hear, and the more of them come', () => {

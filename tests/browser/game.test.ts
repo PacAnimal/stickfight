@@ -353,9 +353,11 @@ test('the corner says how hard it is', async ({ game }) => {
   await game.advance(0.2);
   const says = () => game.page.evaluate(() => window.__game!.difficulty);
   expect(await says()).toBe('Difficulty 1');
-  await game.page.evaluate(() => Object.defineProperty(window.__game!.sim, 'hardness', { value: 1 }));
-  await game.advance(0.1);
-  expect(await says()).toBe('Difficulty 7');
+  for (const [hardness, shown] of [[2.1 / 7, 3.1], [1, 8]] as const) {
+    await game.page.evaluate(value => Object.defineProperty(window.__game!.sim, 'hardness', { value, configurable: true }), hardness);
+    await game.advance(0.1);
+    expect(await says()).toBe(`Difficulty ${shown}`);
+  }
 });
 
 test('he only aims at somebody who is in the picture', async ({ game }) => {

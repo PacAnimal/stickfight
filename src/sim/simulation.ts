@@ -185,6 +185,8 @@ export interface Entrance { x: number; y?: number; alert?: boolean; fights?: boo
 export interface Rect { left: number; right: number; low: number; high: number }
 // metres from him, somebody at it there keeps his turn
 const HAS_BEGUN = 2;
+// with this many of them in the middle of a blow nobody else begins one
+const MOST_AT_IT = 3;
 interface Member { figure: Stickman; mind: Fighter | null; temper: Temper; deadSeconds: number; asleep: boolean; post: Post | null }
 
 const TOUCH = 0.1;
@@ -489,10 +491,11 @@ export class Simulation implements Surroundings {
     // and whoever has a gun and a clear view of him from another floor, or a scope to see him through
     const lookout = this.crew.map(({ figure }) => figure).filter(figure => this.overlooks(figure)).sort((a, b) => Math.abs(gap(a)) - Math.abs(gap(b))).slice(0, 1);
     // whoever has begun finishes it, also with somebody squeezing past him
-    return new Set([...[-1, 1].flatMap(side => {
+    const next = [...[-1, 1].flatMap(side => {
       const there = ready.filter(figure => gap(figure) * side >= 0);
       return there.find(figure => figure.attack && Math.abs(gap(figure)) < HAS_BEGUN) ?? there[0] ?? [];
-    }), ...lookout]);
+    }), ...lookout];
+    return new Set(ready.filter(figure => figure.attack).length < MOST_AT_IT ? next : next.filter(figure => figure.attack));
   }
 
   // how many of his own stand between them
