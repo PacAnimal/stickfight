@@ -8,7 +8,7 @@ import { Showdown } from '../sim/showdown.ts';
 import { LEVEL_START, START_WALL, type Interior } from '../sim/level.ts';
 import { Simulation, STEP, WALL_TOP, type Prop, type Rect } from '../sim/simulation.ts';
 import { difficultyOf } from '../sim/temper.ts';
-import { Door, isGun } from '../sim/items.ts';
+import { Door, isGun, type Item } from '../sim/items.ts';
 import type { SimEvent } from '../sim/events.ts';
 import { BULLET_TIME, MAX_HEALTH, NO_INPUT, type Control, type Stickman } from '../sim/stickman.ts';
 import type { Point } from '../sim/ragdoll.ts';
@@ -444,18 +444,20 @@ export class GameScene extends Phaser.Scene {
     for (const slab of slabs) this.polygon(slab, EARTH);
     for (const elevator of this.sim.elevators) if (this.inView(elevator.lift.x, 2)) this.paint(shaftArt(elevator, this.sim.level?.interiors));
     this.pen.lineStyle(2, 0x000000);
+    const dark = this.roomsInView().filter(room => room.dark), hidden = (at: Point): boolean => dark.some(room => inTheDark(room, this.sim.lamps, at));
+    // he sees his own weapons in the dark, and whatever lies about, but not what somebody else is holding
+    const stands = (item: Item, holder?: Stickman): boolean => (holder ? holder === stickman : !item.propped) && hidden(item.position()), lurks = (item: Item, holder?: Stickman): boolean => holder !== undefined && holder !== stickman && hidden(item.position());
     // blinks before it goes
-    const drawn = itemShapes(this.sim).filter(({ item }) => Math.floor(item.fading * 10) % 2 === 0), drawItems = (front: boolean, rider: Stickman | null = null): void => {
+    const drawn = itemShapes(this.sim).filter(({ item }) => Math.floor(item.fading * 10) % 2 === 0), drawItems = (front: boolean, rider: Stickman | null = null, which: (item: Item, holder?: Stickman) => boolean = () => true): void => {
       for (const { item, parts, inFront } of drawn) {
         const holder = this.sim.figures().find(({ holding }) => holding === item);
-        if (inFront === front && (holder?.riding ? holder : null) === rider) for (const [i, part] of parts.entries()) this.polygon(holder ? part.map(point => holder.riding ? insideCar(holder.riding, this.sunk(holder, point)) : this.sunk(holder, point)) : part, itemColour(item, i));
+        if (inFront === front && (holder?.riding ? holder : null) === rider && which(item, holder)) for (const [i, part] of parts.entries()) this.polygon(holder ? part.map(point => holder.riding ? insideCar(holder.riding, this.sunk(holder, point)) : this.sunk(holder, point)) : part, itemColour(item, i, stands(item, holder) ? DARK.him : undefined));
       }
     };
     drawItems(false);
     for (const thing of this.sim.decor) if (this.inView(thing.x, 2)) this.paint(cabinetDoor(thing));
     this.pen.lineStyle(2, 0x000000);
     for (const casing of casingShapes(this.sim)) this.polygon(casing, 0x000000);
-    const dark = this.roomsInView().filter(room => room.dark), hidden = (at: Point): boolean => dark.some(room => inTheDark(room, this.sim.lamps, at));
     const light = glow(this.sim.time - this.blessed, this.risen === null ? null : this.sim.time - this.risen), drawHim = (bones: Capsule[]): void => {
       for (const bone of bones) this.capsule(this.away(stickman, bone), lit(hidden(bone.to) ? DARK.him : this.skeletons ? faded(0x000000) : 0x000000, light));
     };
@@ -474,12 +476,14 @@ export class GameScene extends Phaser.Scene {
     }
     if (!riding) drawHim(buriedShape(stickman));
     for (const { figure, colour } of others) for (const bone of figureShape(figure)) this.capsule(this.away(figure, bone), this.skeletons ? faded(colour) : colour);
+    drawItems(true, null, lurks);
     this.drawDarkness();
+    drawItems(false, null, stands);
     for (const [elevator, floor] of this.landings()) this.paint(elevatorLights(elevator, floor));
     if (this.sim.dropped.length > 0) for (const { shape, colour } of this.sim.dropped.flatMap(keepsakeShape)) this.capsule(shape, colour);
     this.paint(blessing(stickman.feet(), this.sim.time - this.blessed));
     if (!riding) drawHim(unburiedShape(stickman));
-    drawItems(true);
+    drawItems(true, null, (item, holder) => !lurks(item, holder));
     for (const grenade of this.sim.grenades) this.paint(grenadeShape(grenade));
     for (const figure of this.sim.figures()) if (!figure.riding) for (const { shape, colour } of belongings(figure)) this.capsule(this.away(figure, shape), colour);
     for (const { figure } of this.sim.crew) this.drawLaser(this.sim.laser(figure));

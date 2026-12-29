@@ -340,7 +340,11 @@ export function itemShape(item: Item, eye?: Eye, depth = HAND_DEPTH): Point[][] 
 }
 
 const ITEM_COLOURS: Partial<Record<ItemKind, number[]>> = { bat: [0xc99a5b, 0x333333, 0xd9ac6c], extinguisher: [0x222222, 0x333333, 0x222222, 0xd02020, 0xffffff], sniper: [...Array<number>(10).fill(0x000000), 0xe02020] };
-export const itemColour = ({ kind }: Item, part: number): number => ITEM_COLOURS[kind]?.[part] ?? 0x000000;
+// black is what is black about it, which is something else in the dark
+export const itemColour = ({ kind }: Pick<Item, 'kind'>, part: number, black = 0x000000): number => {
+  const colour = ITEM_COLOURS[kind]?.[part] ?? 0x000000;
+  return black !== 0x000000 && [0x000000, 0x222222, 0x333333].includes(colour) ? black : colour;
+};
 
 export const grenadeShape = (grenade: Grenade): Paint[] => grenadeArt(grenade, grenade.by ? eyeOn(grenade.by)(grenade.body.getPosition(), HAND_DEPTH) : undefined);
 

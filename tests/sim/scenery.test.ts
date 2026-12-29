@@ -4,7 +4,8 @@ import { PICTURES } from '../../src/render/pictures.ts';
 import { debris, decorShape } from '../../src/render/furniture.ts';
 import { shedding, SHEDDING_SECONDS } from '../../src/render/shedding.ts';
 import { interiorShape, vista } from '../../src/render/walls.ts';
-import { darkness, inTheDark } from '../../src/render/world.ts';
+import { itemColour } from '../../src/render/shapes.ts';
+import { DARK, darkness, inTheDark } from '../../src/render/world.ts';
 import { ROOMS, type Theme } from '../../src/sim/rooms.ts';
 import type { Interior } from '../../src/sim/level.ts';
 import type { Point } from '../../src/sim/ragdoll.ts';
@@ -265,4 +266,12 @@ it('no two paintings are alike', () => {
     return JSON.stringify(brush.paints);
   });
   expect(new Set(shapes).size).toBe(PICTURES.length);
+});
+
+it('shows a weapon in the dark in the same colour as him, but not what has a colour of its own', () => {
+  for (const kind of ['gun', 'shotgun', 'rifle', 'sniper', 'assault', 'sword'] as const) {
+    expect(itemColour({ kind }, 0)).toBe(0x000000);
+    expect(itemColour({ kind }, 0, DARK.him)).toBe(DARK.him);
+  }
+  expect(itemColour({ kind: 'bat' }, 0, DARK.him)).toBe(itemColour({ kind: 'bat' }, 0));
 });

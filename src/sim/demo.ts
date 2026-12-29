@@ -53,7 +53,7 @@ export const SCENES: Scene[] = [
   { name: 'batting practice', seeds: [22, 55, 42, 21, 64], seconds: 11, backdrop: house(8, 24, 1, ['lounge', 'washroom'], { x: 14, y: 0 }), armed: 'bat', crew: [...crowd([16.5, 11.5]), ...crowd([18.5, 9.5], { after: 1 })], moves: { heavy: 5, combo: 2 }, view: ON_THE_STREET },
   { name: 'flying lessons', seeds: [38, 36, 45, 52, 49], seconds: 11, backdrop: house(5, 17, 2, ['laboratory', 'kitchen'], { x: 11, y: STOREY }), crew: crowd([14.2, 15.4, 7.5, 6.5], { y: STOREY, health: 25 }), moves: { fly: 6, throw: 3, slide: 2, heavy: 2 }, view: UPSTAIRS },
   { name: 'knife to a gunfight', seeds: [26, 34, 16, 13, 40], seconds: 11, backdrop: house(8, 26, 1, ['office', 'servers'], { x: 12, y: 0 }), armed: 'sword', crew: [...crowd([17], { armed: 'gun' }), ...crowd([15, 19, 20.5])], moves: { combo: 2, heavy: 4, slide: 5 }, view: ON_THE_STREET },
-  { name: 'fire in the hole', seeds: [25, 3, 15, 5, 19], seconds: 11, backdrop: house(5, 14, 1, ['lounge'], { x: 13.4, y: STOREY }), grenades: 1, skips: 1.6, crew: [...crowd([18, 19, 20], { health: 60, runs: false }), ...crowd([23, 24, 25], { after: 2.4 })], moves: { grenade: 1, plunge: 1, combo: 3, fly: 2, heavy: 3 }, view: ROOFTOP },
+  { name: 'fire in the hole', seeds: [25, 41, 15, 10, 34], seconds: 11, backdrop: house(5, 14, 1, ['lounge'], { x: 13.4, y: STOREY }), grenades: 1, skips: 1.6, crew: [...crowd([18, 19, 20], { health: 60, runs: false }), ...crowd([23, 24, 25], { after: 2.4 })], moves: { grenade: 1, plunge: 1, combo: 3, fly: 2, heavy: 3 }, view: ROOFTOP },
 ];
 
 const REACH: { fist: number; blade: number } = { fist: 1, blade: 1.4 };

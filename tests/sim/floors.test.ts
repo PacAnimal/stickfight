@@ -40,3 +40,19 @@ describe('somebody on the floor below', () => {
     expect(knee.joint).toBeUndefined();
   });
 });
+
+// let go of in the air with half of him in a thick floor, as after a jump at an edge from below
+it('comes up out of a floor he is caught in, rather than falling through it', () => {
+  const player = alone(), { sim } = player, ragdoll = sim.stickman.ragdoll as unknown as { shift(x: number, y: number): void; unhook(away: number): void; buried: boolean; ghost: boolean };
+  sim.build({ platforms: [{ from: -6, to: 12, y: 6, thickness: 3 }] });
+  player.wait(0.3);
+  const at = sim.stickman.ragdoll.centre();
+  ragdoll.shift(-at.x, 6.4 - at.y);
+  ragdoll.ghost = true;
+  sim.stickman.ragdoll.untangle();
+  ragdoll.ghost = false;
+  ragdoll.unhook(0.5);
+  player.wait(2);
+  expect(sim.stickman.ragdoll.floor().height).toBeCloseTo(6, 1);
+  expect(player.now.centre.y).toBeGreaterThan(6);
+});

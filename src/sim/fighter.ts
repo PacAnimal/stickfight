@@ -78,6 +78,7 @@ const UNSAFE_DISTANCE = 1.3;
 // somebody this much higher or lower is on another floor
 const OTHER_FLOOR = 0.7;
 const LOOKING_ROUND = 9;
+const AGAINST_THE_WALL = 0.9;
 // walking this long without getting anywhere, something is in the way: over it, or a boot in it
 const HELD_UP_SECONDS = 0.5;
 const GETTING_NOWHERE = 0.25;
@@ -301,6 +302,8 @@ export class Fighter {
     const way = indoors && (!shut || shut.barred || elsewhere) ? this.travel(self, foe, terrain) : null;
     if (way) return way;
     const input = { ...NO_INPUT };
+    // with no way to him from here he waits where he is, rather than walk into the wall
+    if (indoors && elsewhere && !self.clinging && this.stuck(self, side, terrain)) return input;
     if (shut?.barred) return input;
     if (isGun(self.holding?.kind) && !self.holding!.spent && !shut && self.ragdoll.facing === side && Math.abs(gap) < (scoped ? SCOPED.distance : SHOOTING_DISTANCE)) return this.gunplay(self, foe, terrain, Math.abs(gap), aimed, dt, turn);
     if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
@@ -315,6 +318,13 @@ export class Fighter {
     else if (!turn && !self.attack && this.prowls(dt) && Math.abs(terrain.floorAt(x - side * PROWLING.room, self.ragdoll.centre().y) - self.ragdoll.floor().height) < WALKABLE.step) input[side > 0 ? 'left' : 'right'] = true;
     return input;
   }
+
+  // a wall right ahead that nobody could climb
+  private stuck(self: Stickman, side: number, terrain: Terrain): boolean {
+    const { x } = self.ragdoll.centre(), { height } = self.ragdoll.floor(), ahead = x + side * AGAINST_THE_WALL;
+    return [0.4, HIGHEST_JUMP - 0.3].every(up => !terrain.open({ x, y: height + up }, { x: ahead, y: height + up }));
+  }
+
 
   // back and forth, just out of reach
   private prowls(dt: number): boolean {

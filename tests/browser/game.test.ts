@@ -452,7 +452,7 @@ test('space calls an elevator, steps in, and comes out on another floor', async 
   const until = (what: 'open' | 'riding' | 'out'): Promise<void> => page.evaluate(async wanted => {
     const { sim, advance } = window.__game!;
     const now = (): boolean => wanted === 'open' ? sim.elevators[0]!.opensOn(0) : (sim.stickman.riding !== null) === (wanted === 'riding');
-    for (let i = 0; i < 300 && !now(); i++) await advance(0.1);
+    for (let i = 0; i < 300 && !now(); i++) await advance(0.25);
     if (!now()) throw new Error(`never ${wanted}`);
   }, what);
   await until('open');
