@@ -68,7 +68,7 @@ export const DESCENTS: Descent[] = [
     [pose(4, -10, [98, -40, 20], [78, -62, 0], [150, 160], [140, 152]), pose(-26, -26, [76, -40, 40], [44, -70, 10], [70, 50], [64, 46]), pose(-30, -28, [66, -36, 50], [24, -70, 10], [50, 34], [44, 30])], [0.16, 0.4], { lands: 0.5, melee: true, throws: true, blade: [160, 66, 40], wrist: 250, blow: { damage: 34, launch: [1.6, 2.2], spin: 2, knockdown: true }, finish: { damage: 40, launch: [2.4, 3], spin: 4, knockdown: true } }) },
   { name: 'Home plate', arms: ['bat', 'extinguisher'], key: 'heavyPunch', move: falling(
     pose(6, 0, [70, -50, 20], [30, -80, 0], [-50, 20], [-40, 30]),
-    [pose(0, -6, [66, -40, 30], [10, -76, 0], [30, 60], [30, 60]), pose(-14, -10, [60, -24, 60], [-26, -74, 0], [80, 86], [74, 80]), pose(-8, -8, [56, -22, 76], [-36, -70, 10], [120, 140], [112, 130])], [0.12, 0.42], { spins: [0, 0.28], late: 0.14, lands: 0.7, melee: true, throws: true, blade: [40, 88, 150], wrist: 120, blow: { damage: 32, launch: [4.6, 2.4], spin: 3, knockdown: true }, finish: { damage: 40, launch: [6, 3], spin: 5, knockdown: true } }) },
+    [pose(0, -6, [66, -40, 30], [10, -76, 0], [30, 60], [30, 60]), pose(-14, -10, [60, -24, 60], [-26, -74, 0], [80, 86], [74, 80]), pose(-14, -10, [58, -24, 68], [-30, -72, 6], [74, 80], [68, 74])], [0.12, 0.42], { spins: [0, 0.28], late: 0.14, lands: 0.7, melee: true, throws: true, blade: [40, 88, 92], wrist: 120, blow: { damage: 32, launch: [4.6, 2.4], spin: 3, knockdown: true }, finish: { damage: 40, launch: [6, 3], spin: 5, knockdown: true } }) },
   // the stock first
   { name: 'Butt plate', arms: ['rifle', 'shotgun', 'sniper', 'assault'], key: 'heavyPunch', move: falling(
     pose(12, 4, [90, -46, 20], [60, -74, 0], [140, 200], [120, 170]),

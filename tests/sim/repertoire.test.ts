@@ -20,7 +20,7 @@ const lists: [string, ItemKind | null, AttackKind, readonly Move[]][] = [
   ...KINDS.map(kind => ['standing', 'bat', kind, BAT_MOVES[kind] ?? []] as [string, ItemKind, AttackKind, Move[]]),
   ...KINDS.map(kind => ['standing', 'extinguisher', kind, EXTINGUISHER_MOVES[kind] ?? []] as [string, ItemKind, AttackKind, Move[]]),
   ['standing', 'gun', 'heavyPunch', PISTOL_WHIPS], ['standing', 'shotgun', 'heavyPunch', SHOTGUN_MOVES.heavyPunch ?? []],
-  ['crouching', null, 'heavyKick', LOW_KICKS.heavyKick], ['in a running jump', null, 'heavyKick', FLYING_KICKS],
+  ['crouching', null, 'heavyKick', LOW_KICKS.heavyKick], ['crouching', null, 'lightKick', LOW_KICKS.lightKick], ['in a running jump', null, 'heavyKick', FLYING_KICKS],
   ['jumping up', null, 'heavyPunch', AIR_PUNCHES.heavyPunch], ['jumping up', 'sword', 'heavyPunch', SWORD_DROPS],
   ['jumping up', 'bat', 'heavyPunch', CLUB_DROPS], ['sliding', 'bat', 'heavyPunch', CLUB_SLIDES],
 ];

@@ -88,6 +88,21 @@ describe('a baseball bat', () => {
     }
   });
 
+  it('is swung round him and never poked with, every way there is', () => {
+    for (const move of [...BAT_MOVES.lightPunch!, ...BAT_MOVES.heavyPunch!]) {
+      const player = facing(1.1, 1, 'bat', 1000), him = player.sim.stickman, turns: number[] = [];
+      player.play('heavyPunch 0.02');
+      him.attack!.strikes[0]!.move = move;
+      for (let i = 0; i < 100; i++) {
+        player.wait(1 / 120);
+        if (him.attack?.phase === 'strike') turns.push(him.twist * 180 / Math.PI);
+      }
+      // from behind one shoulder to the other side of him
+      expect(Math.max(...turns)).toBeGreaterThan(90);
+      expect(Math.min(...turns)).toBeLessThan(-65);
+    }
+  });
+
   it('hits harder with the heavy one, which floors everybody', () => {
     const left = (key: string): number[] => SEEDS.map(seed => {
       const player = facing(1, seed, 'bat', 1000);

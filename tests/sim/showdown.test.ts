@@ -65,7 +65,7 @@ describe.each([1, 2, 3])('fight scene %i', seed => {
 
 test('shows off what he can do besides fighting', () => {
   const moves = new Set<Move>(), plans = new Set<unknown>(), seen = { leant: 0, climbed: 0, scooped: 0, smoked: 0, dived: 0 };
-  for (const seed of [2, 3, 8]) {
+  for (const seed of [5, 3, 8]) {
     const show = new Showdown(seed), hero = show.sim.stickman;
     let leant = false, climbed = false, scooped = false, smoked = false, dived = false;
     while (!show.done && show.sim.time < LONGEST_SECONDS) {

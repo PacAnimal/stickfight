@@ -1,5 +1,5 @@
 import type { AttackKind, Spot } from '../sim/attacks.ts';
-import type { Gore, Material, SimEvent, Surface } from '../sim/events.ts';
+import type { Gore, Material, Severing, SimEvent, Surface } from '../sim/events.ts';
 import type { GunKind, ItemKind } from '../sim/items.ts';
 import type { Shed } from '../sim/scenery.ts';
 
@@ -185,11 +185,20 @@ const wreckCue = ({ what, by }: SimEvent & { kind: 'wreck' }): Cue => isArmed(by
 const SHEDDING: Record<Shed, Cue> = { paper: cue('paperBurst', 0.7, 2), sparks: cue('sparks', 0.6, 2.5), steam: cue('steamHiss', 0.5, 1.5), water: cue('waterSplash', 0.4, 2, 5), ribbons: cue('paperBurst', 0.4, 2, 5), goods: cue('cansFall', 0.5, 2, 2), coins: cue('casing', 0.7, 2) };
 
 export const GORE: Record<Gore, Cue> = {
-  pierce: layered(cue('chestBurst', 1, 1), cue('swordSlice', 0.6, 1.5, -7)), withdraw: cue('heartCrush', 0.6, 1.5, -3), heartbeat: cue('heartbeat', 1, 0.3), crush: cue('heartCrush', 1, 1),
+  pierce: layered(cue('chestBurst', 1, 1), cue('limbTear', 0.6, 1.5, -4)), withdraw: cue('heartCrush', 0.6, 1.5, -3), heartbeat: cue('heartbeat', 1, 0.3), crush: cue('heartCrush', 1, 1),
   slap: layered(cue('wetSlap', 1, 1.5), cue('headHit', 0.6, 1.5)),
   snap: layered(cue('spineSnap', 1, 1), cue('bodySlam', 0.8, 1)), clank: layered(cue('tankBonk', 0.9, 1.5), cue('bodyHit', 0.7, 1.5)), inflate: layered(cue('balloon', 0.9, 0.5), cue('extinguisher', 0.3, 0.5, 4)), flick: cue('jabHit', 0.4, 1, 9),
   pulp: layered(cue(['batSkull', 'batFlesh1', 'batFlesh2'], 1, 2, -2), cue('wetSlap', 0.9, 2, -4), cue('heartCrush', 0.5, 2, 3)), thud: layered(cue(['batBone', 'batFlesh1', 'batFlesh2'], 1, 2, -2), cue('bodyHit', 0.8, 2, -3)),
 };
+
+const SEVERED: Record<Severing | 'cut', Cue> = {
+  cut: layered(cue('swordSlice', 0.8, 1.5, -5), cue(['sliceBone1', 'sliceBone3'], 0.9, 1.5, -2), after(0.05, cue(SPURTS, 0.7, 2))),
+  torn: layered(cue('limbTear', 1, 1), cue(SPURTS, 0.7, 2)),
+  // knocked clean off his neck
+  knocked: layered(cue('batSkull', 1, 1, -3), cue('spineSnap', 0.9, 1.5), after(0.03, cue('limbTear', 0.8, 1, 2)), after(0.08, cue(SPURTS, 0.8, 2))),
+};
+// slower and deeper than an arm: skin and meat first, and then whatever was inside
+const TORN_IN_TWO = layered(cue('limbTear', 1, 1, -6), after(0.12, cue('limbTear', 0.9, 1, -2)), after(0.2, cue('chestBurst', 0.8, 1, -3)), after(0.3, cue('wetSlap', 0.7, 1.5, -5)), after(0.1, cue(SPURTS, 0.8, 2)));
 
 // a weapon against somebody. the big ones go through to the bone
 function woundCue(weapon: Armed, heavy: boolean, thrown: boolean, spot?: Spot): Cue {
@@ -246,8 +255,8 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'hit': return hitCue(event);
     // it takes him a moment to feel it
     case 'cry': return cue('groinCry', 0.8, 2);
-    case 'burst': return cue(['swordSlice', 'crateBreak'], 1, 1.5, -9);
-    case 'sever': return event.torn ? layered(cue('limbTear', 1, 1), cue(SPURTS, 0.7, 2)) : layered(cue('swordSlice', 0.8, 1.5, -5), cue(['sliceBone1', 'sliceBone3'], 0.9, 1.5, -2), after(0.05, cue(SPURTS, 0.7, 2)));
+    case 'burst': return layered(cue('crateBreak', 0.8, 1.5, -9), cue('limbTear', 0.8, 1.5, -3), cue('heartCrush', 0.7, 1.5));
+    case 'sever': return event.how === 'torn' && event.bone === 'torso' ? TORN_IN_TWO : SEVERED[event.how ?? 'cut'];
     case 'death':
       if (event.how === 'beheaded') return layered(cue(WHEEZES, 0.7, 1.5), cue(SPURTS, 0.8, 2), after(0.4, cue(SPURTS, 0.5, 2, -2)));
       if (event.how === 'headshot') return layered(cue(SPURTS, 0.6, 2), seldom(0.35, after(0.1, cue(QUIET_DEATHS, 0.4, 2))));

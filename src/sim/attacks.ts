@@ -74,8 +74,8 @@ export interface Move {
   whirls?: number;
   // where the blade points at each drawing of the strike, like the arms: 90 is ahead, 270 behind him
   blade?: number[];
-  // across somebody as he sees it: degrees his upper body is turned towards the viewer before and after, over feet that stay
-  crosses?: [from: number, to: number];
+  // across somebody as he sees it: degrees his upper body is turned towards the viewer before and after, over feet that stay, and once more if there is a blow back
+  crosses?: [from: number, to: number, back?: number];
   // held up for somebody on his way down
   awaits?: true;
   // only hits in front of him until this far into the strike, and only behind him after that
@@ -1230,29 +1230,39 @@ const bat = (windUp: Pose, strike: Pose[], blade: number[], cocked: number, seco
 // the bat stays level from his hip to the other man
 const ram = (windUp: Pose, strike: Pose, level: number, seconds: number, blow: { blow: Blow; finish: Blow }, more: Partial<Move> = {}): Move =>
   bat(windUp, [strike], [level], level, [0.08, seconds, 0.11], { ...blow, lunge: 2.3, ...more });
+// Round him, not at him. In the plane both hands hold it out in front of him, and turning his upper body with it is what makes it a swing:
+// at 90 it points at the viewer, further back than that behind him, and below 0 it is on its way round the other shoulder.
+const swing = (cocked: Pose, reaching: Pose, through: Pose, blade: [cocked: number, met: number, through: number], crosses: Move['crosses'], seconds: [windUp: number, strike: number, recover: number], more: Partial<Move>): Move =>
+  bat(cocked, [reaching, reaching, through], [blade[1], blade[1], blade[2]], blade[0], seconds, { crosses, ...more });
 export const BAT_MOVES: Partial<Record<AttackKind, Move[]>> = {
-  // the end of it, with both hands, like a battering ram
+  // short ones, all wrists and shoulders
   lightPunch: [
-    // into the ribs
-    ram(pose(2, -8, [26, -14, 88], [-22, -30, 76], [-30, 74], [18, 84]), pose(-14, -8, [44, -8, 88], [-36, -38, 60], [76, 88], [64, 84]), 90, 0.15, BATTED),
-    // up into his face, over in no time
-    ram(pose(4, -6, [22, -10, 88], [-22, -26, 78], [-12, 104], [30, 110]), pose(-10, -4, [38, -6, 88], [-32, -34, 66], [92, 108], [84, 104]), 106, 0.12, BATTED),
-    // low in the gut, with a long step
-    ram(pose(-6, -14, [34, -24, 88], [-24, -42, 70], [-36, 60], [10, 70]), pose(-24, -16, [58, -10, 88], [-42, -50, 50], [70, 76], [58, 72]), 80, 0.17, BATTED),
-    // tok, tok: the gut, and then the nose that comes down to meet it
-    bat(pose(0, -10, [28, -18, 88], [-22, -34, 74], [-34, 64], [14, 76]), [pose(-20, -14, [52, -10, 88], [-38, -46, 54], [70, 80], [60, 78]), pose(-6, -8, [40, -14, 88], [-32, -36, 64], [0, 96], [30, 100]), pose(-12, -4, [48, -8, 88], [-36, -42, 58], [90, 106], [82, 102])],
-      [82, 96, 106], 90, [0.08, 0.3, 0.12], { twice: true, round: true, lunge: 1.8, blow: { damage: 10, launch: [0.6, 0.1], spin: 0, knockdown: false }, finish: BATTED.finish }),
+    // level, into the ribs
+    swing(pose(6, -4, [24, -14, 88], [-20, -28, 78], [40, 150], [50, 156]), pose(-12, -8, [46, -8, 88], [-36, -40, 60], [80, 92], [72, 90]), pose(-8, -8, [46, -8, 88], [-36, -40, 60], [88, 112], [80, 110]), [176, 90, 116], [135, -80], [0.09, 0.2, 0.13], { ...BATTED, lunge: 2.3, late: 0.05 }),
+    // from the other shoulder, with the back of his hand first
+    swing(pose(-6, -10, [32, -24, 88], [-26, -40, 72], [16, 86], [24, 90]), pose(-14, -10, [52, -8, 88], [-40, -46, 54], [74, 86], [66, 82]), pose(-8, -8, [50, -8, 88], [-40, -46, 54], [76, 98], [68, 94]), [90, 88, 98], [-125, 95], [0.09, 0.2, 0.13], { ...BATTED, lunge: 2.4, late: 0.055 }),
+    // up at the side of his head
+    swing(pose(2, -10, [28, -20, 88], [-22, -36, 74], [24, 110], [34, 116]), pose(-6, -4, [42, -8, 88], [-34, -36, 62], [94, 108], [86, 104]), pose(4, 0, [40, -8, 88], [-32, -34, 64], [112, 146], [104, 142]), [120, 110, 158], [125, -90], [0.1, 0.2, 0.14], { ...BATTED, lunge: 2.2, late: 0.055 }),
+    // down across the hip, with a long step
+    swing(pose(8, -4, [30, -20, 88], [-22, -38, 74], [70, 164], [78, 170]), pose(-20, -14, [54, -10, 88], [-40, -46, 54], [70, 78], [62, 76]), pose(-22, -14, [54, -10, 88], [-40, -46, 54], [56, 64], [50, 62]), [205, 80, 58], [130, -70], [0.1, 0.21, 0.14], { ...BATTED, lunge: 2.6, late: 0.055 }),
+    // one way, and back again before he knows it
+    swing(pose(6, -4, [24, -14, 88], [-20, -28, 78], [40, 150], [50, 156]), pose(-12, -8, [48, -8, 88], [-36, -42, 58], [80, 90], [72, 88]), pose(-10, -6, [48, -8, 88], [-36, -42, 58], [86, 98], [78, 96]), [170, 88, 102], [120, -85, 95], [0.09, 0.38, 0.13], { twice: true, round: true, lunge: 1.8, late: 0.05, blow: { damage: 10, launch: [0.6, 0.1], spin: 0, knockdown: false }, finish: BATTED.finish }),
   ],
+  // from as far back as he can turn, and all the way round to the other side
   heavyPunch: [
-    // all the way round at his knees
-    bat(pose(4, -6, [32, -26, 88], [-22, -42, 72], [20, 120], [30, 126]), [pose(-22, -12, [56, -26, 88], [-34, -60, 52], [40, 76], [46, 82]), pose(-34, -16, [68, -24, 88], [-38, -66, 46], [54, 62], [50, 58]), pose(-30, -14, [68, -24, 88], [-38, -66, 46], [70, 96], [64, 90])],
-      [130, 62, 52, 66], 196, [0.18, 0.26, 0.2], { blow: MOWN, finish: MOWN, throws: true, mows: true, late: 0.06, crosses: [80, -50], lunge: 2 }),
-    // a home run, all of him behind it and the follow-through over the other shoulder
-    bat(pose(14, 0, [30, -30, 74], [-18, -24, 84], [40, 158], [54, 166]), [pose(2, -6, [40, -6, 88], [-30, -30, 66], [62, 110], [58, 118]), pose(-12, -10, [52, -6, 88], [-40, -44, 54], [80, 88], [74, 94]), pose(-6, -8, [54, -8, 88], [-42, -48, 50], [96, 128], [90, 132])], [190, 110, 86, 100, 190], 232, [0.2, 0.26, 0.38], { ...OUT_OF_THE_PARK, lunge: 2.6, late: 0.07, crosses: [86, -58], throws: true, homers: true }, [pose(6, 2, [48, -6, 88], [-36, -46, 52], [122, 184], [114, 178])]),
-    // from as far back as it goes, straight down on his head
-    bat(pose(16, 2, [24, -14, 88], [-28, -34, 74], [156, 214], [148, 206]), [pose(-2, -8, [36, -10, 88], [-30, -32, 66], [128, 160], [120, 152]), pose(-24, -16, [56, -16, 88], [-40, -50, 52], [84, 82], [78, 78]), pose(-32, -20, [62, -20, 88], [-42, -56, 48], [62, 54], [58, 50])], [200, 120, 72, 50], 262, [0.2, 0.22, 0.2], { ...OUT_OF_THE_PARK, blow: { damage: 40, launch: [1.6, 1.2], spin: 1, knockdown: true }, finish: { damage: 40, launch: [2.4, 1.4], spin: -3, knockdown: true }, throws: true, lunge: 2.2 }),
+    // at his knees
+    swing(pose(2, -8, [34, -28, 88], [-24, -44, 70], [30, 124], [40, 130]), pose(-32, -16, [66, -24, 88], [-38, -64, 48], [58, 66], [54, 62]), pose(-28, -14, [66, -24, 88], [-38, -64, 48], [66, 88], [60, 84]), [150, 60, 74], [160, -120], [0.18, 0.28, 0.2], { blow: MOWN, finish: MOWN, throws: true, mows: true, late: 0.08, lunge: 2 }),
+    // a home run, and the follow-through over the other shoulder
+    swing(pose(14, 0, [32, -32, 72], [-18, -24, 84], [50, 160], [62, 168]), pose(-10, -8, [52, -6, 88], [-40, -44, 54], [82, 92], [76, 92]), pose(4, -4, [52, -8, 88], [-40, -46, 52], [104, 150], [98, 150]), [205, 90, 200], [165, -150], [0.2, 0.32, 0.36], { ...OUT_OF_THE_PARK, lunge: 2.6, late: 0.09, throws: true, homers: true }),
+    // left-handed, for a change
+    swing(pose(10, -2, [30, -26, 78], [-20, -28, 80], [54, 156], [62, 162]), pose(-10, -8, [50, -6, 88], [-38, -42, 56], [82, 92], [76, 92]), pose(4, -4, [50, -8, 88], [-38, -44, 54], [102, 146], [96, 146]), [196, 90, 190], [-160, 140], [0.2, 0.32, 0.32], { ...OUT_OF_THE_PARK, lunge: 2.6, late: 0.09, throws: true }),
+    // once all the way round on his heel first
+    swing(pose(8, -4, [28, -18, 88], [-22, -32, 76], [56, 120], [62, 124]), pose(-8, -8, [48, -8, 88], [-38, -42, 56], [82, 92], [76, 92]), pose(-2, -4, [50, -8, 88], [-38, -44, 54], [98, 134], [92, 134]), [140, 90, 160], [95, -100], [0.14, 0.4, 0.3], { ...OUT_OF_THE_PARK, lunge: 2.4, spins: [0.04, 0.36], late: 0.17, throws: true }),
+    // down through him from one shoulder to the other hip
+    bat(pose(16, 2, [24, -14, 88], [-28, -34, 74], [136, 200], [130, 194]), [pose(-2, -8, [36, -10, 88], [-30, -32, 66], [118, 146], [110, 140]), pose(-24, -16, [56, -16, 88], [-40, -50, 52], [84, 82], [78, 78]), pose(-32, -20, [62, -20, 88], [-42, -56, 48], [56, 48], [52, 44])], [180, 112, 70, 40], 250, [0.2, 0.26, 0.2],
+      { ...OUT_OF_THE_PARK, blow: { damage: 40, launch: [1.6, 1.2], spin: 1, knockdown: true }, finish: { damage: 42, launch: [1.6, 1.2], spin: 1, knockdown: true }, lunge: 2.4, late: 0.07, crosses: [120, -110], throws: true }),
     // off the tee: all the way down past his own feet and up between somebody's legs
-    ...Array<Move>(2).fill(bat(pose(-4, -14, [20, -16, 88], [-20, -28, 80], [70, 172], [84, 178]), [pose(-14, -20, [28, -20, 88], [-24, -36, 74], [36, 60], [40, 64]), pose(-18, -22, [34, -22, 88], [-28, -40, 70], [22, 30], [26, 34]), pose(-10, -12, [40, -14, 88], [-32, -38, 64], [40, 56], [44, 60]), pose(4, -6, [42, -10, 88], [-34, -36, 62], [70, 104], [74, 108])], [265, 310, 360, 420, 480], 245, [0.2, 0.3, 0.24], { ...NUTCRACKER, lunge: 2.2, late: 0.17, crosses: [70, -40], scoops: true })),
+    ...Array<Move>(2).fill(bat(pose(-4, -14, [20, -16, 88], [-20, -28, 80], [70, 172], [84, 178]), [pose(-14, -20, [28, -20, 88], [-24, -36, 74], [36, 60], [40, 64]), pose(-18, -22, [34, -22, 88], [-28, -40, 70], [22, 30], [26, 34]), pose(-10, -12, [40, -14, 88], [-32, -38, 64], [40, 56], [44, 60]), pose(4, -6, [42, -10, 88], [-34, -36, 62], [70, 104], [74, 108])], [265, 310, 360, 420, 480], 245, [0.2, 0.3, 0.24], { ...NUTCRACKER, lunge: 2.2, late: 0.17, crosses: [105, -95], scoops: true })),
   ],
 };
 
@@ -1266,7 +1276,7 @@ export const CLUB_DROPS: Move[] = [bat(
 export const CLUB_SLIDES: Move[] = [bat(
   pose(60, 20, [90, 72, 142], [64, -62, 10], [-60, -10], [40, 70]),
   [pose(40, 4, [84, 86, 150], [66, -58, 10], [30, 54], [-30, 10]), pose(18, -12, [80, 88, 150], [70, -62, 10], [80, 82], [-80, -60]), pose(12, -10, [80, 86, 150], [72, -64, 10], [60, 66], [-90, -80])],
-  [50, 74, 66], 66, [0.14, 0.27, 0.16], { mows: true, throws: true, whole: true, blow: MOWN, finish: MOWN },
+  [50, 74, 66], 66, [0.14, 0.27, 0.16], { mows: true, throws: true, whole: true, crosses: [130, -90], late: 0.07, blow: MOWN, finish: MOWN },
 )];
 
 // What there is room for under a doorway or a low ceiling, instead of the big swings.
@@ -1280,6 +1290,9 @@ export const CRAMPED: Partial<Record<ItemKind, Move[]>> = {
     { ...thrust(pose(-20, -12, [-36, -40, 62], [54, -6, 88], [90, 88], [-80, -40]), 3, 0.22, COCKED), throws: true },
   ],
   bat: [
+    // level all the way, and low, from the one hip to the other and the other way round
+    swing(pose(2, -12, [32, -26, 88], [-24, -42, 70], [16, 84], [24, 88]), pose(-18, -12, [54, -8, 88], [-42, -48, 52], [70, 82], [62, 78]), pose(-14, -10, [54, -8, 88], [-42, -48, 52], [70, 92], [62, 88]), [88, 86, 92], [135, -85], [0.09, 0.2, 0.13], { ...RAMMED, throws: true, lunge: 2.8, late: 0.05 }),
+    swing(pose(-4, -12, [32, -26, 88], [-26, -42, 70], [16, 84], [24, 88]), pose(-18, -12, [54, -8, 88], [-42, -48, 52], [70, 82], [62, 78]), pose(-14, -10, [54, -8, 88], [-42, -48, 52], [70, 92], [62, 88]), [88, 86, 92], [-130, 90], [0.09, 0.2, 0.13], { ...RAMMED, throws: true, lunge: 2.8, late: 0.05 }),
     ram(pose(6, -8, [28, -20, 88], [-26, -36, 72], [-44, 62], [4, 78]), pose(-22, -12, [56, -8, 88], [-42, -48, 52], [80, 88], [68, 84]), 90, 0.18, RAMMED, { throws: true, lunge: 3 }),
     ram(pose(-4, -12, [32, -26, 88], [-26, -42, 70], [-40, 70], [8, 80]), pose(-16, -6, [50, -8, 88], [-40, -46, 54], [94, 110], [86, 106]), 108, 0.17, RAMMED, { throws: true, lunge: 2.8 }),
   ],
@@ -1483,7 +1496,13 @@ const LOW_KICK = pose(50, 14, [88, 86, 168], [70, -60, 90], [26, 112], FLOOR_ARM
 // his back turned, curled up over both knees with his hands down
 const LOW_TURN = pose(-38, -20, [112, -34, 70], [84, -62, 90], [44, 30], [28, 18]);
 const SWEPT: Blow = { damage: 16, launch: [-0.6, 2.4], spin: 7, knockdown: true };
+// swept round with him while he turns on the other foot
+const LOW_SWEEP = pose(46, 10, [90, 88, 170], [72, -60, 90], [40, 110], FLOOR_ARM);
+const LOW_HOOK = pose(58, 20, [104, 98, 184], [62, -52, 90], [10, 90], FLOOR_ARM);
+const UP_FROM_BELOW: Blow = { damage: 19, launch: [1.8, 4.6], spin: 4, knockdown: true };
+const SWATTED: Blow = { damage: 18, launch: [4.6, 2], spin: 4, knockdown: true };
 export const LOW_KICKS: Record<'lightKick' | 'heavyKick', Move[]> = {
+  // straight at him, quick, and never with his back turned
   lightKick: [
     // along the floor at his shins, as Ryu does
     { drawings: { windUp: [LOW_COIL], strike: [LOW_KICK], recover: [LOW_COIL] }, seconds: frames(5, 7, 7), low: true },
@@ -1491,20 +1510,23 @@ export const LOW_KICKS: Record<'lightKick' | 'heavyKick', Move[]> = {
     { drawings: { windUp: [LOW_COIL], strike: [pose(60, 24, [100, 99, 176], [64, -54, 90], [10, 96], FLOOR_ARM)], recover: [LOW_COIL] }, seconds: frames(4, 7, 7), low: true },
     // heel first with the toes pulled back, Guile
     { drawings: { windUp: [pose(8, -6, [136, -4, 90], [84, -62, 90], [30, 132], [-24, 0])], strike: [pose(44, 8, [92, 90, 188], [72, -60, 90], [34, 120], FLOOR_ARM)], recover: [LOW_COIL] }, seconds: frames(7, 6, 8), low: true },
-  ],
-  heavyKick: [
-    // folded up like a spring, and then both feet
+    // one long leg to the front
+    { drawings: { windUp: [LOW_COIL], strike: [pose(54, 18, [90, 88, 172], [66, -56, 90], [20, 104], FLOOR_ARM)], recover: [LOW_COIL] }, seconds: frames(6, 8, 9), low: true },
+    // leaning back on both hands, the heel up under his chin
+    { drawings: { windUp: [LOW_COIL], strike: [pose(66, 32, [134, 132, 196], [48, -34, 88], [-30, -20], FLOOR_ARM)], recover: [LOW_COIL] }, seconds: frames(7, 8, 9), low: true },
+    // the knee stays up, and he does it again
     {
-      drawings: { windUp: [pose(24, 0, [128, 0, 80], [118, -10, 70], [-24, -8], [-34, -14])], strike: [pose(66, 26, [108, 106, 184], [100, 98, 176], [-20, -14], FLOOR_ARM)], recover: [pose(24, 2, [120, 0, 80], [84, -52, 86], [-14, 30], [-20, 0])] },
-      seconds: frames(10, 12, 16), low: true, blow: { damage: 20, launch: [5.5, 2.4], spin: 3, knockdown: true },
+      drawings: { windUp: [LOW_COIL], strike: [LOW_KICK, LOW_KICK, LOW_COIL, LOW_KICK, LOW_KICK, LOW_KICK], recover: [LOW_COIL] },
+      seconds: frames(5, 24, 8), low: true, round: true, twice: true, blow: { damage: 5, launch: [0.3, 0], spin: 0, knockdown: false },
     },
+    // down on his toes from above
+    { drawings: { windUp: [pose(30, 4, [142, 60, 130], [80, -60, 90], [30, 120], [-24, 0])], strike: [pose(42, 8, [94, 80, 184], [74, -62, 90], [32, 116], FLOOR_ARM)], recover: [LOW_COIL] }, seconds: frames(7, 7, 7), low: true },
+  ],
+  // round on one foot, nearly all of them
+  heavyKick: [
     // Guile's: one leg, all the way round on it, and the other
     {
-      drawings: {
-        windUp: [LOW_COIL],
-        strike: [LOW_KICK, LOW_KICK, LOW_TURN, swapSides(LOW_COIL), swapSides(LOW_KICK), swapSides(LOW_KICK)],
-        recover: [],
-      },
+      drawings: { windUp: [LOW_COIL], strike: [LOW_KICK, LOW_KICK, LOW_TURN, swapSides(LOW_COIL), swapSides(LOW_KICK), swapSides(LOW_KICK)], recover: [] },
       seconds: frames(8, 34, 11), spins: [0.18, 0.43], low: true, round: true, twice: true, throws: true, blow: { damage: 10, launch: [0.4, 0], spin: 0, knockdown: false },
     },
     // Ken's: he turns his back, and the heel comes round from behind
@@ -1512,12 +1534,23 @@ export const LOW_KICKS: Record<'lightKick' | 'heavyKick', Move[]> = {
       drawings: { windUp: [swapSides(LOW_TURN), LOW_TURN], strike: [LOW_COIL, LOW_KICK, LOW_KICK, LOW_KICK], recover: [LOW_COIL] },
       seconds: frames(9, 20, 14), spins: [0, 0.2], low: true, round: true, blow: SWEPT,
     },
-    // one long leg to the front, and it stays there
-    { drawings: { windUp: [LOW_COIL], strike: [pose(54, 18, [90, 88, 172], [66, -56, 90], [20, 104], FLOOR_ARM)], recover: [LOW_COIL] }, seconds: frames(6, 11, 16), low: true, blow: SWEPT },
-    // leaning back on both hands, the heel up under his chin
+    // the iron broom: the leg is out all the way round
+    { drawings: { windUp: [LOW_COIL], strike: [LOW_SWEEP], recover: [LOW_COIL] }, seconds: frames(8, 24, 13), spins: [0.1, 0.44], late: 0.2, low: true, round: true, blow: SWEPT },
+    // twice round with it, faster and faster
+    { drawings: { windUp: [LOW_COIL], strike: [LOW_SWEEP], recover: [LOW_COIL] }, seconds: frames(8, 36, 14), spins: [0.08, 0.6], turns: 2, late: 0.38, low: true, round: true, blow: { ...SWEPT, damage: 19, spin: 9 } },
+    // round with his back first, and the heel hooks up at his jaw
+    { drawings: { windUp: [swapSides(LOW_TURN), LOW_TURN], strike: [LOW_COIL, LOW_HOOK, pose(66, 32, [134, 132, 196], [48, -34, 88], [-30, -20], FLOOR_ARM)], recover: [LOW_COIL] }, seconds: frames(9, 21, 14), spins: [0, 0.24], late: 0.06, low: true, round: true, blow: UP_FROM_BELOW },
+    // the other leg, for whoever has learnt to watch the first one
+    { drawings: { windUp: [LOW_COIL, LOW_TURN], strike: [swapSides(LOW_COIL), swapSides(LOW_KICK), swapSides(LOW_KICK), swapSides(LOW_KICK)], recover: [] }, seconds: frames(10, 24, 14), spins: [0.04, 0.32], late: 0.06, low: true, round: true, blow: SWEPT },
+    // flat on his back with both legs apart, like a windmill
+    { drawings: { windUp: [pose(30, 4, [120, 20, 90], [100, -10, 80], [-10, 10], [-24, -10])], strike: [pose(66, 26, [98, 94, 176], [-70, -84, 0], [-20, -14], FLOOR_ARM), pose(66, 26, [98, 94, 176], [-40, -90, 10], [-20, -14], FLOOR_ARM), pose(62, 24, [100, 98, 178], [60, -50, 80], [-20, -14], FLOOR_ARM)], recover: [LOW_COIL] },
+      seconds: frames(9, 28, 15), spins: [0.08, 0.5], late: 0.24, low: true, round: true, blow: { ...SWEPT, launch: [1.4, 3] } },
+    // a fake at his shins, once round, and the sole of his foot in his stomach
+    { drawings: { windUp: [LOW_COIL], strike: [pose(30, 4, [104, 50, 130], [80, -62, 90], [36, 120], FLOOR_ARM), LOW_TURN, LOW_COIL, LOW_HOOK, LOW_HOOK, LOW_HOOK], recover: [LOW_COIL] }, seconds: frames(6, 32, 14), spins: [0.12, 0.38], late: 0.26, low: true, round: true, blow: SWATTED },
+    // folded up like a spring, and then both feet. the only one that does not go round
     {
-      drawings: { windUp: [LOW_COIL], strike: [pose(66, 32, [134, 132, 196], [48, -34, 88], [-30, -20], FLOOR_ARM)], recover: [LOW_COIL] },
-      seconds: frames(9, 12, 14), low: true, blow: { damage: 18, launch: [1.6, 4.6], spin: 4, knockdown: true },
+      drawings: { windUp: [pose(24, 0, [128, 0, 80], [118, -10, 70], [-24, -8], [-34, -14])], strike: [pose(66, 26, [108, 106, 184], [100, 98, 176], [-20, -14], FLOOR_ARM)], recover: [pose(24, 2, [120, 0, 80], [84, -52, 86], [-14, 30], [-20, 0])] },
+      seconds: frames(10, 12, 16), low: true, blow: { damage: 20, launch: [5.5, 2.4], spin: 3, knockdown: true },
     },
   ],
 };

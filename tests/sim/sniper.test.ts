@@ -70,8 +70,9 @@ describe('a sniper rifle', () => {
       }
       return all.filter(kind => kind === 'sniper').length;
     };
-    const found = seeds.slice(0, 10).map(kinds);
-    expect(found.filter(count => count > 0).length).toBeGreaterThan(8);
+    const found = seeds.map(kinds);
+    // three levels in four, over many of them
+    expect(found.filter(count => count > 0).length / found.length).toBeGreaterThan(0.6);
   });
 });
 

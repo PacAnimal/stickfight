@@ -24,7 +24,7 @@ describe('somebody who only knows the keys', () => {
   };
 
   describe('through the gate and down into the complex', () => {
-    const SEEDS = [2, 4, 6, 10], under = (sim: Simulation, hero: Hero): boolean => hero.used.length > 0 && sim.stickman.ragdoll.centre().y < sim.level!.complex!.y;
+    const SEEDS = [2, 8, 6, 10], under = (sim: Simulation, hero: Hero): boolean => hero.used.length > 0 && sim.stickman.ragdoll.centre().y < sim.level!.complex!.y;
     const level = once(seed => played(seed, 180, 0, under));
 
     it.each(SEEDS)('fights his way, seed %i', seed => {

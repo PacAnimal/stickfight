@@ -108,3 +108,14 @@ it.each(SWORD_SLIDES.heavyPunch.map((slash, i) => [i, slash] as const))('slashes
     expectStanding(player.now);
   }
 });
+
+it('leaves it to whoever takes it while it is in the air', () => {
+  const { player, slide } = slideAt('gun', 1), { sim } = player, { stickman } = sim, gun = sim.items[0]!, foe = sim.sendIn({ x: player.now.centre.x + 6, fights: false });
+  for (let i = 0; i < 70 && !stickman['flipped']; i++) slide(undefined, 1 / 120);
+  expect(stickman['flipped']).not.toBeNull();
+  foe.take(gun);
+  for (let i = 0; i < 60; i++) slide(undefined, 1 / 120);
+  expect(stickman.holding).toBeNull();
+  expect(foe.holding).toBe(gun);
+  expect(gun.held).toBe(true);
+});

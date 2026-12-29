@@ -6,6 +6,8 @@ import type { DecorKind, PartKind, Shed } from './scenery.ts';
 import type { BoneName } from './skeleton.ts';
 
 export type Gore = 'pierce' | 'withdraw' | 'heartbeat' | 'crush' | 'slap' | 'snap' | 'clank' | 'inflate' | 'flick' | 'pulp' | 'thud';
+// in his hands, or by something blunt
+export type Severing = 'torn' | 'knocked';
 export type Material = 'concrete' | 'wood' | 'leather' | 'rubber' | 'steel' | 'brass' | 'glass' | 'flesh';
 // what it sounds like to walk there
 export type Surface = 'floor' | 'carpet' | 'parquet' | 'tiles' | 'grating' | 'street' | 'wet' | 'stairs' | 'rung' | 'crate';
@@ -19,7 +21,8 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'jump' | 'skid' | 'cry' | 'ladderSlide' | 'laser' }
   | { kind: 'rack'; bolt?: boolean }
   // bleed is a spurt, from a stump or, when it sprays that way in m/s, a nose
-  | { kind: 'sever'; bone: BoneName; torn?: true }
+  // a blade unless it says otherwise
+  | { kind: 'sever'; bone: BoneName; how?: Severing }
   // what is heard of a finishing move, the blood comes with it
   | { kind: 'gore'; what: Gore }
   // nothing left of a head

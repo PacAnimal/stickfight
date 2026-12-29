@@ -12,7 +12,7 @@ import { ascending, bracing, holdAt, reachUp, TOPS, type Ascent, type Climbing, 
 import { climbingAt, CLIMBS, DIVE_ROLL, HANDSTAND, hanging, KNELT, LEAPS, ROLL_OUT, THROUGH_WINDOW, TUMBLES, type Climb, type Leap, type Ledge } from './climbs.ts';
 import { COMBOS, type Combo } from './combos.ts';
 import { CROWDED_MOVES, type CrowdedMove } from './crowded.ts';
-import type { Gore, SimEvent } from './events.ts';
+import type { Gore, Severing, SimEvent } from './events.ts';
 import { COUPS_DE_GRACE, BLACK_WIDOW, DROPS, FLOOR_STABS, headroomFor, killsWith, roundsFor, SHOTGUN_COUPS, SKEWERS, GRAPPLES, WALL_GRAPPLES, SWORD_CLEAVES, SWORD_KILLS, RAISED_BLADE_KILLS, type Beat, type Deed, type Duel } from './duels.ts';
 import { Flurry, LIMITS } from './flurry.ts';
 import { GET_UPS, KICK_OVER, KIP_KICK, type GetUp, type Push } from './getUps.ts';
@@ -1112,7 +1112,7 @@ export class Stickman {
     this.startBlend(blend);
     if (duel.beat < duel.plan.beats.length) for (const { foe } of victimsOf(duel)) foe.startBlend(blend);
     if (beat.rips) {
-      duel.foe.sever(beat.rips, this.ragdoll.facing, around, true);
+      duel.foe.sever(beat.rips, this.ragdoll.facing, around, 'torn');
       this.wieldLimb(duel);
     }
     if (beat.gore) this.spill(duel, beat.gore, around);
@@ -1265,7 +1265,7 @@ export class Stickman {
     // he dies of the stab alone, but goes down whenever the first one does
     const second = other?.foe;
     second?.hurt({ ...(plan.skewers && !dealt.knockdown && !second.dead ? end : plan.beheads || plan.skewers ? DROPS : end), damage: 0 }, facing, around);
-    if (plan.beheads) foe.sever('head', facing, around);
+    if (plan.beheads) foe.sever('head', facing, around, this.holding && isClub(this.holding.kind) ? 'knocked' : undefined);
     plan.severs?.forEach((bone, i) => {
       foe.sever(bone, i % 2 === 0 ? facing : -facing, around);
       foe.ragdoll.drop(bone, new Vec2(facing * CRUMBLES[i]!, 0.4));
@@ -1406,7 +1406,7 @@ export class Stickman {
     this.stumps.push('head');
   }
 
-  sever(bone: Exclude<BoneName, 'torso'>, direction: number, around: Surroundings, torn = false): void {
+  sever(bone: Exclude<BoneName, 'torso'>, direction: number, around: Surroundings, how?: Severing): void {
     const at = this.ragdoll.end(bone, 'start');
     const kind = bone === 'head' ? 'head' : /arm$/i.test(bone) ? 'arm' : 'leg', clutched = bone === (this.holding?.arm ?? 'nearForearm') ? this.holding : null;
     const [away, up, spin] = SEVERED[clutched ? 'armed' : kind];
@@ -1419,16 +1419,16 @@ export class Stickman {
       this.holding = this.emptied = null;
     }
     this.stumps.push(bone);
-    around.emit({ kind: 'sever', bone, ...point(at), ...(torn && { torn }), strength: 0 });
+    around.emit({ kind: 'sever', bone, ...point(at), ...(how && { how }), strength: 0 });
     if (this.legless && !this.captivity && this.action !== 'down' && this.action !== 'pinned') this.hurt(COLLAPSE, direction, around);
   }
 
-  // legs is which way they go on their own, or else they stand there
+  // by hand legs is which way they go on their own, after a blade they stand there
   halve(around: Surroundings, legs?: number): void {
     this.ragdoll.halve(legs !== undefined);
     if (legs) this.ragdoll.kickAway(legs);
     this.gushing = GUSHING_SECONDS;
-    around.emit({ kind: 'sever', bone: 'torso', ...point(this.ragdoll.waist()), strength: 0 });
+    around.emit({ kind: 'sever', bone: 'torso', ...point(this.ragdoll.waist()), ...(legs !== undefined && { how: 'torn' as const }), strength: 0 });
   }
 
   // out of both halves
@@ -3821,6 +3821,11 @@ export class Stickman {
       emit({ kind: 'impact', material: 'steel', ...point(item.position()), strength: 2 });
     }
     const { item } = this.flipped, left = FLIPPED_SECONDS - (this.flipped.time += dt);
+    // somebody else was quicker
+    if (item.held) {
+      this.flipped = null;
+      return this.startBlend(0.08);
+    }
     if (left > dt) return item.flyTo(this.ragdoll.end('nearForearm', 'end'), left, this.ragdoll.facing);
     this.flipped = null;
     this.take(item);
@@ -4476,10 +4481,13 @@ export class Stickman {
       this.swept.shift();
       return;
     }
-    const [from, to] = crosses, t = beat ? clamp01(attack!.duel!.time / beat.seconds) : clamp01(attack!.time / phaseSeconds(attack!)), cut = beat ? t : clamp01(t / CROSSED);
-    this.twist = (attack!.phase === 'windUp' ? from * t : from + (to - from) * cut * cut * (3 - 2 * cut)) * Math.PI / 180;
+    const t = beat ? clamp01(attack!.duel!.time / beat.seconds) : clamp01(attack!.time / phaseSeconds(attack!)), along = t * (crosses.length - 1), i = Math.min(Math.floor(along), crosses.length - 2);
+    const from = crosses[i]!, to = crosses[i + 1]!, cut = beat ? along - i : clamp01((along - i) / CROSSED);
+    // back from wherever the last one left him, to be there in time
+    if (attack!.phase === 'windUp') this.twist += (crosses[0] * Math.PI / 180 - this.twist) * Math.min(1, dt / Math.max(dt, phaseSeconds(attack!) - attack!.time));
+    else this.twist = (from + (to - from) * cut * cut * (3 - 2 * cut)) * Math.PI / 180;
     if (attack!.phase !== 'strike') return;
-    const { x, y } = holding.position(), along = holding.direction(), at = (reach: number): Point => ({ x: x + along.x * reach, y: y + along.y * reach });
+    const { x, y } = holding.position(), points = holding.direction(), at = (reach: number): Point => ({ x: x + points.x * reach, y: y + points.y * reach });
     this.swept = [...this.swept.slice(1 - SWEPT_STEPS), { from: at(-0.1), to: at(ITEMS[holding.kind].length / 2), turn: this.yaw + this.twist }];
   }
 

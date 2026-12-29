@@ -1103,7 +1103,7 @@ export class Simulation implements Surroundings {
         victim.hurt(dealt, facing, this, at.y);
         // the first of two only opens him up
         if (move.halves && victim.dead && victim.ragdoll.lost.length === 0) victim.halve(this);
-        else if ((piece ?? homer) && (victim.dead || !move.twice || attacker.attack!.fired > 0)) victim.sever(piece ?? 'head', facing, this);
+        else if ((piece ?? homer) && (victim.dead || !move.twice || attacker.attack!.fired > 0)) victim.sever(piece ?? 'head', facing, this, piece ? undefined : 'knocked');
       }
     }
     else {

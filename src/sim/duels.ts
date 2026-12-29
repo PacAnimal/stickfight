@@ -37,7 +37,7 @@ export interface Beat {
   // the gun is held this far short of what it points at and this high above it, or above the floor for somebody lying there, metres
   barrel?: { back: number; up: number; at?: 'chin' | 'belly' };
   // his shoulders come round towards the viewer, as in a move
-  crosses?: [from: number, to: number];
+  crosses?: [from: number, to: number, back?: number];
   // the blade pointing this way, degrees as in the poses, with the fist this far from the wound along it
   spike?: { depth: number; angle: number };
   // where a bat points, degrees as in the poses
@@ -886,10 +886,10 @@ export const BAT_KILLS: Duel[] = [
     name: 'Called shot', beheads: true,
     beats: [
       { seconds: 0.55, his: pose(4, 6, [20, -4, 88], [-16, -20, 84], [112, 118], [-20, 20]), theirs: LOOKING_UP, gap: 1.35, club: 118 },
-      { seconds: 0.32, his: COCKED_BAT, theirs: LOOKING_UP, gap: 1.3, club: 232, crosses: [0, 86] },
-      { seconds: 0.2, his: pose(-10, -8, [52, -6, 88], [-40, -44, 54], [90, 98], [82, 104]), theirs: LOOKING_UP, gap: 1.1, club: 96, crosses: [86, 0], cuts: 'neck' },
+      { seconds: 0.32, his: COCKED_BAT, theirs: LOOKING_UP, gap: 1.3, club: 232, crosses: [0, 140] },
+      { seconds: 0.2, his: pose(-10, -8, [52, -6, 88], [-40, -44, 54], [90, 98], [82, 104]), theirs: LOOKING_UP, gap: 1.1, club: 96, crosses: [140, 0], cuts: 'neck' },
     ],
-    end: DROPS, sounds: 'heavyPunch', after: [{ seconds: 0.7, his: pose(6, 14, [30, -6, 88], [-26, -30, 74], [-10, 20], [70, 190]), theirs: DYING, gap: 1.2, club: 40 }],
+    end: DROPS, sounds: 'heavyPunch', after: [{ seconds: 0.2, his: pose(-4, -4, [50, -8, 88], [-40, -46, 52], [98, 130], [92, 130]), theirs: DYING, gap: 1.2, club: 130, crosses: [0, -130] }, { seconds: 0.6, his: pose(6, 14, [30, -6, 88], [-26, -30, 74], [-10, 20], [70, 190]), theirs: DYING, gap: 1.2, club: 40 }],
   },
   // on the crown, down on his face, and then the rest of him goes after it, faster and faster
   {
@@ -906,7 +906,7 @@ export const BAT_KILLS: Duel[] = [
   {
     name: 'Rug beating', gory: true,
     beats: [
-      { seconds: 0.24, his: { ...COCKED_BAT, torso: 4 }, theirs: WARY, gap: 1.2, club: 222, crosses: [0, 86] }, { seconds: 0.12, his: BAT_LOW, theirs: WARY, gap: 1.12, club: 62, crosses: [86, 0] },
+      { seconds: 0.24, his: { ...COCKED_BAT, torso: 4 }, theirs: WARY, gap: 1.2, club: 222, crosses: [0, 140] }, { seconds: 0.12, his: BAT_LOW, theirs: WARY, gap: 1.12, club: 62, crosses: [140, 0] },
       { seconds: 0.2, his: BAT_LOW, theirs: SWEPT, gap: 1.05, up: 0.5, club: 80, gore: 'snap' }, { seconds: 0.18, his: BAT_UP, theirs: FACE_UP_LIMP, gap: 0.84, up: 0.14, club: 214, does: 'slam' },
       ...[0.16, 0.13, 0.11, 0.1, 0.1].flatMap((lifts, i) => pounded(FACE_UP_LIMP, RIBS_JOLTED, 0.84, lifts, i % 2 === 1, 'thud')),
       { seconds: 0.36, his: { ...BAT_UP, nearThigh: 60, nearShin: -40 }, theirs: FACE_UP_LIMP, gap: 0.86, up: 0.14, club: 226, leaps: 3 }, { seconds: 0.1, his: BAT_DOWN, theirs: FACE_UP_LIMP, gap: 0.84, up: 0.14, club: 34 },
@@ -918,7 +918,7 @@ export const BAT_KILLS: Duel[] = [
   {
     name: 'And another thing', gory: true, obliterates: true,
     beats: [
-      { seconds: 0.2, his: { ...COCKED_BAT, torso: 6 }, theirs: LOOKING_UP, gap: 1.25, club: 228, crosses: [0, 86] }, { seconds: 0.12, his: BAT_CHOPS, theirs: LOOKING_UP, gap: 1.1, club: 96, crosses: [86, 0] },
+      { seconds: 0.2, his: { ...COCKED_BAT, torso: 6 }, theirs: LOOKING_UP, gap: 1.25, club: 228, crosses: [0, 140] }, { seconds: 0.12, his: BAT_CHOPS, theirs: LOOKING_UP, gap: 1.1, club: 96, crosses: [140, 0] },
       { seconds: 0.14, his: BAT_DOWN, theirs: ON_HIS_KNEES, gap: 1.35, club: 60, gore: 'pulp' }, { seconds: 0.2, his: BAT_UP, theirs: PRONE, gap: 1.62, up: 0.14, club: 200, does: 'slam' },
       ...[0.09, 0.09, 0.09, 0.09].flatMap((lifts, i) => pounded(PRONE, PRONE_JOLTED, 1.62, lifts, i % 2 === 0)),
       { seconds: 0.3, his: SPENT, theirs: PRONE, gap: 1.75, up: 0.14, club: 14 }, { seconds: 0.45, his: { ...SPENT, torso: 6, head: 40 }, theirs: PRONE, gap: 1.95, up: 0.14, club: 6 },
@@ -931,8 +931,8 @@ export const BAT_KILLS: Duel[] = [
     name: 'Knock, knock',
     beats: [
       { seconds: 0.2, his: TAPPING, theirs: WARY, gap: 1.05, club: 150 }, { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 124 }, { seconds: 0.14, his: TAPPING, theirs: { ...WARY, head: -24 }, gap: 1.05, club: 150, does: 'bonk' },
-      { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 124 }, { seconds: 0.4, his: COCKED_BAT, theirs: LOOKING_UP, gap: 1.15, club: 232, does: 'bonk' },
-      { seconds: 0.18, his: pose(-24, -18, [58, -24, 88], [-34, -60, 50], [40, 54], [44, 58]), theirs: LOOKING_UP, gap: 1.05, club: 68, cuts: 'waist' },
+      { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 124 }, { seconds: 0.4, his: COCKED_BAT, theirs: LOOKING_UP, gap: 1.15, club: 232, crosses: [0, 140], does: 'bonk' },
+      { seconds: 0.18, his: pose(-24, -18, [58, -24, 88], [-34, -60, 50], [40, 54], [44, 58]), theirs: LOOKING_UP, gap: 1.05, club: 68, crosses: [140, 0], cuts: 'waist' },
     ],
     end: { damage: 0, launch: [0.4, 3.2], spin: -8, knockdown: true }, sounds: 'heavyPunch',
   },

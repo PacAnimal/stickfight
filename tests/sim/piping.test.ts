@@ -60,6 +60,46 @@ describe('pipes and cables', () => {
   });
 });
 
+describe('what a building runs on', () => {
+  type Room = Level['interiors'][number];
+  const streets = Array.from({ length: 12 }, (_, i) => {
+    const level = new Level(i + 1);
+    for (let x = 20; x < 700; x += 20) level.grow(x);
+    return level;
+  });
+  const flat = ({ points: [a, b] }: Run): boolean => a!.y === b!.y, within = (room: Room, x: number, y: number): boolean => y > room.y && y < room.top && x > room.from - 0.01 && x < room.to + 0.01;
+  const kindsIn = (level: Level, room: Room): string => level.runs.filter(run => flat(run) && within(room, (Math.max(room.from, run.points[0]!.x) + Math.min(room.to, run.points[1]!.x)) / 2, run.points[0]!.y) && run.points[0]!.x < room.from + 0.1 && run.points[1]!.x > room.to - 0.1).map(({ kind }) => kind).join();
+  const all = [...streets, ...levels].map(level => ({ level, rooms: level.interiors.filter(({ theme }) => theme !== 'shaft') }));
+
+  it('goes through every room on a floor, and never ends halfway', () => {
+    let compared = 0;
+    for (const { level, rooms } of all) for (const room of rooms) for (const next of rooms) if (next.y === room.y && next.top === room.top && Math.abs(next.from - room.to) < 0.05) {
+      expect(kindsIn(level, next)).toBe(kindsIn(level, room));
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(500);
+  });
+
+  it('is the same on the floor above', () => {
+    let compared = 0;
+    for (const { level, rooms } of all) for (const room of rooms) for (const over of rooms) if (over.y > room.y && over.y - room.top < 0.3 && Math.abs(over.top - over.y - room.top + room.y) < 1e-6 && Math.min(room.to, over.to) - Math.max(room.from, over.from) > 5) {
+      const [below, above] = [room, over].map(one => kindsIn(level, one).split(','));
+      // one of them may be another where a new zone of the complex begins
+      expect(below!.filter(kind => !above!.includes(kind)).length, `${below} under ${above}`).toBeLessThanOrEqual(level.complex && room.y < level.complex.y ? 1 : 0);
+      expect([below![0], below!.at(-1)]).toEqual([above![0], above!.at(-1)]);
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(20);
+  });
+
+  it('has everything upright come from something level of the same kind', () => {
+    for (const { level } of all) for (const run of level.runs) if (!flat(run)) {
+      const { x, y } = run.points[1]!;
+      expect(level.runs.some(main => flat(main) && main.kind === run.kind && main.points[0]!.y === y && main.points[0]!.x <= x && main.points[1]!.x >= x), `${run.kind} at ${x}, ${y}`).toBe(true);
+    }
+  });
+});
+
 describe('a fuse box', () => {
   const strike = (sim: Simulation, thing: Decor, strength: number): void => void (sim as unknown as { strike(thing: Decor, strength: number, way: number): boolean }).strike(thing, strength, 1);
   const lit = (sim: Simulation): number => sim.lamps.filter(lamp => lamp.lit).length;

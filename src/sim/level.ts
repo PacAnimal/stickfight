@@ -4,7 +4,8 @@ import { GRENADE } from './grenade.ts';
 import { BUNKER, DEEPER, SKIPPED, ZONES, type Zone } from './complex.ts';
 import { type Ambush, LIFT, type Lift } from './elevator.ts';
 import { type Belt, ESCALATOR, heightOn } from './escalator.ts';
-import { PIPE_KINDS, PIPES, isWired, type PipeKind, type Run } from './piping.ts';
+import type { Run } from './piping.ts';
+import { feedOf, Services } from './services.ts';
 import { HEALTH_KIT } from './healthKit.ts';
 import { PAINKILLERS } from './painkillers.ts';
 import type { ItemKind } from './items.ts';
@@ -74,11 +75,6 @@ const STEP = { rise: 0.18, run: 0.3 };
 const HIGH_WALL: [least: number, most: number] = [3.5, 5.6];
 // how much room there is round a ladder, and round a door
 const ROUND_LADDER = 0.75;
-// under the ceiling, one below the other, with room for a head under the lowest
-const PLUMBING = { most: 6, below: 0.1, apart: 0.05, lowest: 2.42 };
-// how many of them come down from the floor above
-const RISES = 0.55;
-interface Main { kind: PipeKind; from: number; to: number; y: number }
 const ONE_PER_ROOM: DecorKind[] = ['clock', 'tallClock', 'globe', 'statue', 'fusebox', 'vending', 'warning', 'extinguisher', 'printer'];
 // where somebody plays basketball
 const COURTS: Theme[] = ['lounge', 'barracks', 'carpark', 'bare'];
@@ -162,7 +158,7 @@ const SEWER: { under: [number, number]; basement: [number, number]; along: [numb
 // what he takes off from across the street, and how far he has to fly
 const PERCH: { wide: [number, number]; gap: [number, number] } = { wide: [3.6, 4.6], gap: [2, 2.4] };
 // The complex, as far as it has been dug. y is the lowest floor there is, with ways down through it to one that is not there yet. left is how many more floors like that
-interface Site { from: number; to: number; y: number; ways: Way[]; zones: Zone[]; zone: Zone; slab: number; left: number; depth: number; stairs: boolean; mains?: Main[]; rock: number; deepest?: number; lift?: Omit<Lift, 'low'>; below: { from: number; to: number; height: number } }
+interface Site { from: number; to: number; y: number; ways: Way[]; zones: Zone[]; zone: Zone; slab: number; left: number; depth: number; stairs: boolean; rock: number; deepest?: number; lift?: Omit<Lift, 'low'>; below: { from: number; to: number; height: number } }
 
 type Part = 'yard' | 'step' | 'cliff' | 'drop' | 'pit' | 'terraces' | 'balcony' | 'scaffold' | 'building' | 'stairsUp' | 'stairsDown' | 'ladderUp' | 'ladderDown' | 'cellar' | 'sewer';
 // after is how far along the way it turns up for the first time, from 0 to 1
@@ -208,7 +204,7 @@ export class Level {
   readonly backdrop: Backdrop | null;
   private dice: number;
   private unprepared = false;
-  private readonly other: Record<'windows' | 'medicine' | 'marksmen' | 'arms' | 'lifts' | 'mall', number>;
+  private readonly other: Record<'windows' | 'medicine' | 'marksmen' | 'arms' | 'lifts' | 'mall' | 'services', number>;
   private x = LEVEL_START;
   private y = 0;
   private last: Part = 'yard';
@@ -227,6 +223,9 @@ export class Level {
   // how far along a house in a row of them is
   private at: number | null = null;
   private site: Site | null = null;
+  // what the building he is at runs on, and how many rooms have it so far
+  private services: Services | null = null;
+  private served = 0;
 
   // so many buildings before the bunker, or before the gate when it starts at the base, or as many as the seed says
   constructor(seed: number, buildings?: number, stage: Stage = 'street', backdrop?: Backdrop) {
@@ -237,7 +236,7 @@ export class Level {
     this.streets = stage === 'street' ? this.wanted : 0;
     if (stage === 'base') this.base = LEVEL_START;
     this.dice = (seed * 16807 + 1234577) % 2147483646 + 1;
-    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1, arms: (seed * 16807 + 7418529) % 2147483646 + 1, lifts: (seed * 30011 + 3692581) % 2147483646 + 1, mall: (seed * 52361 + 9182736) % 2147483646 + 1 };
+    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1, arms: (seed * 16807 + 7418529) % 2147483646 + 1, services: (seed * 48271 + 8642097) % 2147483646 + 1, lifts: (seed * 30011 + 3692581) % 2147483646 + 1, mall: (seed * 52361 + 9182736) % 2147483646 + 1 };
     if (backdrop) this.setUp(backdrop);
     else {
       this.floor(14.5);
@@ -251,6 +250,7 @@ export class Level {
   private setUp({ from, to, storeys, themes, street }: Backdrop): void {
     this.floor(street - LEVEL_START);
     this.raise({ from, to, storeys, holes: [], doors: [] }, 0, true, true, themes);
+    this.serve();
     const { stretch } = this;
     for (const lit of [...this.interiors, ...stretch.fittings]) lit.dark = false;
     this.stretch = { ...stretch, posts: [], grounds: [this.open], things: stretch.things.filter(({ kind }) => kind !== 'crate' && kind !== 'ball') };
@@ -265,7 +265,11 @@ export class Level {
       return stretch.grounds.length > 0 ? stretch : null;
     }
     // the last floor may still go on
-    while (this.open.from < to && !this.site) this.add();
+    while (this.open.from < to && !this.site) {
+      this.services = null;
+      this.add();
+      this.serve();
+    }
     if (this.site) {
       while (this.site.y > down) this.dig(this.site);
       const { stretch } = this;
@@ -1137,8 +1141,12 @@ export class Level {
       if (x !== null) this.thing('assault', x, y);
     }
     this.unprepared = false;
-    site.mains = this.plumb(from, to, y, height, spans, site.mains);
-    if (!planned) return this.corridor(site, from, to, y);
+    if (!planned) {
+      this.corridor(site, from, to, y);
+      return this.serve();
+    }
+    this.serve();
+    if (next !== zone) this.apart('services', () => this.services?.renew());
     Object.assign(site, { y, ways, zones, below: under, zone: next, slab, stairs: planned.stairs, left: last ? planned.left : site.left });
     this.lay(site, from - 0.05, to + 0.05);
   }
@@ -1154,23 +1162,27 @@ export class Level {
     site.y = y;
   }
 
-  // Pipes and cables all along the ceiling. some turn up through it, and go on to one of those on the floor above.
-  private plumb(from: number, to: number, y: number, height: number, spans: Span[], above: Main[] = []): Main[] {
-    const mains: Main[] = [], risers: number[] = spans.flatMap(span => [span.from, (span.from + span.to) / 2, span.to]);
-    for (let i = 0, high = y + height - PLUMBING.below; i < PLUMBING.most; i++) {
-      const upper = this.roll() < RISES && above.length > 0 ? this.oneOf(above) : null, kind = upper && this.roll() < 0.6 ? upper.kind : this.oneOf(PIPE_KINDS), { radius } = PIPES[kind], lane = high - radius;
-      if (lane - radius < y + PLUMBING.lowest) break;
-      high = lane - radius - PLUMBING.apart;
-      const least = Math.max(from, upper?.from ?? Infinity) + 0.6, most = Math.min(to, upper?.to ?? -Infinity) - 0.6, x = upper && most > least ? this.beside(this.between(least, most), least, most, risers.map(spot), 0.45) : null, right = this.roll() < 0.5;
-      const main: Main = { kind, from: x !== null && !right ? x : from, to: x !== null && right ? x : to, y: lane };
-      mains.push(main);
-      if (x === null || !upper) this.runs.push({ kind, points: [{ x: from, y: lane }, { x: to, y: lane }] });
-      else {
-        risers.push(x);
-        this.runs.push({ kind, points: [{ x: right ? from : to, y: lane }, { x, y: lane }, { x, y: upper.y }] });
-      }
-    }
-    return mains;
+  // pipes and cables for every room since the last time. a building with nothing that needs them goes without
+  private serve(): void {
+    const rooms = this.interiors.slice(this.served).filter(({ theme }) => theme !== 'shaft');
+    this.served = this.interiors.length;
+    this.apart('services', () => {
+      const inside = ({ x, y }: Point): boolean => rooms.some(room => x > room.from && x < room.to && y >= room.y && y < room.top);
+      const consumers = this.stretch.fittings.filter(fitting => feedOf(fitting.kind as DecorKind) && inside(fitting)).map(({ kind, x, y }) => ({ kind: kind as DecorKind, x, top: y + (DECOR[kind as DecorKind].hangs ?? 0) + DECOR[kind as DecorKind].height }));
+      const piped = this.site !== null || rooms.some(({ theme }) => ROOMS[theme].piped) || consumers.some(({ kind }) => feedOf(kind) === 'water');
+      if (!this.services && !piped && consumers.length === 0) return;
+      this.services ??= new Services(choices => this.oneOf(choices), piped, this.site ? 4 : 1 + Math.floor(this.roll() * 2));
+      this.runs.push(...this.services.serve(rooms, floor => this.blocked(floor), consumers));
+    });
+  }
+
+  // whatever goes up and down there, or through the walls
+  private blocked({ y, top }: { y: number; top: number }): Span[] {
+    const here = (low: number, high: number): boolean => low < top && high > y;
+    return [
+      ...this.ladders.filter(({ from, to }) => here(from, to + 0.1)).map(({ x }) => spot(x)), ...this.lifts.filter(({ low, high }) => here(low, high + 0.1)).map(({ x }) => liftSpan(x)), ...[...this.flights, ...this.belts].filter(({ low, high }) => here(low, high)),
+      ...this.interiors.filter(room => room.theme === 'shaft' && room.top >= y - 0.05 && room.y < top), ...this.interiors.filter(room => room.y === y && room.theme !== 'shaft').flatMap(({ from, to }) => [spot(from), spot(to)]),
+    ];
   }
 
   private window(x: number, y: number): void {
@@ -1201,7 +1213,6 @@ export class Level {
     this.room(interior);
     this.lamps(from, to, y + height, dark);
     const ball = this.decorate(from, to, y, spans, theme, height, off);
-    if (ROOMS[theme].piped && !this.site) this.plumb(from, to, y, height, spans);
     const walls = [spot(from), ...spans.filter(span => span.to > from && span.from < to), spot(to)].sort((a, b) => a.from - b.from), [left, right] = walls.slice(1).map((next, i) => [walls[i]!.to + INDOORS, next.from - INDOORS] as const).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0]!;
     if (right - left > 2.2 && this.roll() < 0.7) this.litter(left, right, true, y);
     if (ball !== null) this.thing('ball', ball, y);
@@ -1281,13 +1292,10 @@ export class Level {
       if (mirrors.length > 0) Object.assign(this.oneOf(mirrors), { kind: 'medicineCabinet', pills });
       else for (let tries = 0; tries < 40 && !put('medicineCabinet', this.between(from + 0.6, to - 0.6), { pills }); tries++);
     });
-    // whatever has wires in it gets them from the ceiling
-    for (const { kind, x, y: floor } of this.stretch.fittings) if ((kind === 'fusebox' || kind === 'junction') && floor === y && x > from && x < to) this.runs.push({ kind: this.oneOf(CABLES), points: [{ x, y: y + DECOR[kind].hangs! + DECOR[kind].height }, { x, y: y + height }] });
     return ball;
   }
 }
 
-const CABLES = PIPE_KINDS.filter(kind => isWired(kind) && PIPES[kind].radius < 0.08);
 const spot = (x: number): Span => ({ from: x, to: x });
 interface Loft extends Span { up: number; x: number }
 const liftSpan = (x: number): Span => ({ from: x - LIFT_ROOM, to: x + LIFT_ROOM });

@@ -60,3 +60,9 @@ it('varies them', () => {
 it('sweeps anybody off his feet with a heavy one', () => {
   for (const move of LOW_KICKS.heavyKick) expect(kick('heavyKick', move, 1.05).player.now.enemy!.action).toMatch(/down|rise/);
 });
+
+it('goes round with nearly every heavy one, and with no light one', () => {
+  expect(LOW_KICKS.heavyKick.filter(({ spins }) => spins).length / LOW_KICKS.heavyKick.length).toBeGreaterThan(0.8);
+  expect(LOW_KICKS.lightKick.filter(({ spins }) => spins)).toEqual([]);
+  expect(Math.min(LOW_KICKS.heavyKick.length, LOW_KICKS.lightKick.length)).toBeGreaterThan(6);
+});

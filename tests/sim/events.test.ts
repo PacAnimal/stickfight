@@ -72,7 +72,7 @@ describe('sounds', () => {
     ...(['paper', 'sparks', 'steam'] as const).map(what => ({ ...at, kind: 'shed' as const, what, direction: 1, width: 1, height: 2, serial: 3 })),
     ...[{ torn: true as const }, { torn: true as const, blasted: true as const }].map(how => ({ ...at, kind: 'door' as const, open: true, kicked: true, ...how })), { ...at, kind: 'whipcrack' },
     ...(Object.keys(ITEMS) as ItemKind[]).map(item => ({ ...at, kind: 'thud' as const, material: 'steel' as const, item })), ...[1, 6].map(strength => ({ ...at, strength, kind: 'thud' as const, material: 'flesh' as const })),
-    ...(Object.keys(GORE) as Gore[]).map(what => ({ ...at, kind: 'gore' as const, what })), { ...at, kind: 'sever', bone: 'nearThigh', torn: true },
+    ...(Object.keys(GORE) as Gore[]).map(what => ({ ...at, kind: 'gore' as const, what })), { ...at, kind: 'sever', bone: 'nearThigh', how: 'torn' }, { ...at, kind: 'sever', bone: 'torso', how: 'torn' },
     { ...at, kind: 'hit', attack: 'heavyPunch', weapon: null, material: 'flesh', thrown: false, clonks: true },
     ...ARMED.flatMap(weapon => [
       ...[...materials, 'flesh' as const].map(material => against(weapon, material)), ...(['lightPunch', 'heavyPunch'] as const).flatMap(attack => [true, false].flatMap(thrown => ([undefined, 'head', 'groin'] as const).map(spot => ({ ...at, kind: 'hit' as const, attack, weapon, material: 'flesh' as const, thrown, ...(spot && { spot }) })))),
@@ -133,4 +133,9 @@ it('brings him back with ten kinds of hallelujah, never the same twice in a row'
   expect(fresh(back, [])).toEqual(back.sounds);
   for (const last of back.sounds) expect(fresh(back, [last, 'step'])).toEqual(back.sounds.filter(name => name !== last));
   expect(fresh({ ...back, sounds: ['hallelujah'] }, ['hallelujah'])).toEqual(['hallelujah']);
+});
+
+it('has no blade in it when he uses his hands or a bat', () => {
+  const blades = /^(sword|slice|carve|stab)/, heard = (event: SimEvent): string[] => layersOf(cueFor(event)!).flatMap(({ sounds }) => sounds);
+  for (const event of [{ kind: 'sever', bone: 'head', how: 'knocked' }, { kind: 'sever', bone: 'torso', how: 'torn' }, { kind: 'sever', bone: 'nearThigh', how: 'torn' }, { kind: 'burst' }, ...(Object.keys(GORE) as Gore[]).map(what => ({ kind: 'gore', what }))]) expect(heard({ ...event, x: 0, y: 1, strength: 0 } as SimEvent).filter(name => blades.test(name))).toEqual([]);
 });
