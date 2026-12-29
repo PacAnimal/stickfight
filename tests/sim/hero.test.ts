@@ -80,6 +80,22 @@ describe('somebody who only knows the keys', () => {
     expect(sim.stickman.health).toBeGreaterThan(60);
   });
 
+  // the way somebody plays who has the keys under his fingers
+  it('runs, flies and slides at them, and comes down on them from above', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman, seen = new Set<object>(), done = new Set<string>();
+    let ran = 0, steps = 0;
+    for (; steps < 300 / STEP; steps++) {
+      sim.step(hero.press(sim));
+      ran += Number(stickman.running);
+      const { attack, action } = stickman, plunge = (stickman as unknown as { plunge: object | null }).plunge;
+      if (attack && !seen.has(attack)) done.add(action);
+      if (plunge) done.add('plunge');
+      if (attack) seen.add(attack);
+    }
+    expect(ran / steps).toBeGreaterThan(0.5);
+    expect([...done]).toEqual(expect.arrayContaining(['air', 'slide', 'plunge']));
+  });
+
   it('plays the same level the same way every time', () => {
     const end = (): unknown => played(3, 15, 0).sim.stickman.ragdoll.centre();
     expect(end()).toEqual(end());

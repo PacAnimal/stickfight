@@ -3803,7 +3803,7 @@ export class Stickman {
     if (this.towardsItem() !== 0 || this.crouching === (this.reaching.high === true)) this.reaching.there = 0;
     else this.reaching.there += dt;
     const { item, time, there } = this.reaching;
-    if (time > REACHING_SECONDS || item.held || this.action === 'air' || this.action === 'gather' || this.action === 'slide') {
+    if (time > REACHING_SECONDS || item.held || !around.items.includes(item) || this.action === 'air' || this.action === 'gather' || this.action === 'slide') {
       this.reaching = null;
       this.startBlend(0.2);
     } else if (there >= REACH_SECONDS && (this.reaching.high || this.actionTime >= CROUCHED_SECONDS) && !this.turning) {
@@ -3890,7 +3890,8 @@ export class Stickman {
 
   // what he can do to the two of them with that key and what he has in his hands
   private crowded(kind: AttackKind): CrowdedMove[] {
-    if (!this.flanks || this.guard || !this.grounded || this.queued.length > 1 || this.action === 'slide' || this.holding?.spent) return [];
+    const gone = this.flanks && [this.flanks.front, this.flanks.back].some(({ dead, action }) => dead || action === 'down');
+    if (!this.flanks || gone || this.guard || !this.grounded || this.queued.length > 1 || this.action === 'slide' || this.holding?.spent) return [];
     const { apart } = this.flanks, held = this.holding;
     return CROWDED_MOVES.filter(({ key, arms, low, apart: [least, most], move }) => key === kind && !!low === this.crouching && apart >= least && apart <= most
       && (arms === 'any' || (held ? !!arms?.includes(held.kind) : !arms)) && (!held || arms === 'any' || highest(move, held.kind) < this.ceiling)

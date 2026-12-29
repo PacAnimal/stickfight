@@ -75,6 +75,8 @@ export class JankWatch {
   look(sim: Simulation): void {
     // the asleep and those in an elevator are not there to look at
     const hero = sim.stickman, figures = sim.figures().filter(({ ragdoll, riding }) => ragdoll.bodies.torso.isActive() && !riding);
+    // and come back from there wherever it took them
+    for (const figure of this.before.keys()) if (!figures.includes(figure)) this.before.delete(figure);
     figures.forEach((figure, i) => this.body(sim, figure, i === 0 ? 'he' : `enemy ${figure.number}`));
     this.sword(sim, hero, figures);
     this.blows(sim, hero);

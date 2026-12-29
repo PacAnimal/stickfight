@@ -227,3 +227,13 @@ describe('a fire extinguisher in his hands', () => {
     expect(shot.length).toBeGreaterThan(0);
   });
 });
+
+it('lets go of reaching for an extinguisher that a bullet has made a canister of', () => {
+  const player = new Playtester({ props: false });
+  player.sim.build({ things: [{ kind: 'extinguisher', x: 0.4, y: 0, lean: 10 }] });
+  player.play('wait 0.5, interact 0.02');
+  const [extinguisher] = player.sim.items;
+  player.sim['clear'](extinguisher!);
+  expect(() => player.play('wait 0.6')).not.toThrow();
+  expect(player.sim.stickman.holding).toBeNull();
+});

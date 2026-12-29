@@ -3,10 +3,12 @@ import { isGun, type Item, type ItemKind } from './items.ts';
 import type { Way } from './level.ts';
 import { PAINKILLERS } from './painkillers.ts';
 import type { Simulation } from './simulation.ts';
-import { NO_INPUT, type Input, type Stickman } from './stickman.ts';
+import { NO_INPUT, type Control, type Input, type Stickman } from './stickman.ts';
 
 // how near somebody has to be to be hit, to be shot, and to be worth stopping for
 const REACH = 0.95, RANGE = 7, NEAR = 5;
+// how near a gunman has to be for him to go for that one first
+const GUNMAN = 3.5;
 // how hurt he is before he looks for a health kit, and how far he goes for it
 const HURT = 60, WORTH_IT = 9;
 const TEMPTING = 3;
@@ -24,6 +26,11 @@ const PATIENCE = 500;
 const LOST = 1500;
 // how far off he sees that a door is no use, and from where he jumps
 const DETOUR = 13, TAKE_OFF = 2.75;
+// how far a way he runs, and how fast is fast enough to fly or slide at somebody, from how far
+const RUNS = 4, DASHING = { speed: 2.5, near: 1.2, far: 2.1 };
+// what is too high to step onto and how far ahead he looks for it, and how far he has to fall onto somebody to come down on him
+const OBSTACLE = { high: 0.45, ahead: 0.5, early: 0.15, sheer: 0.3, sight: 2.6 }, PLUNGE = { drop: 1.5, aside: 4 };
+const PLUNGES = ['down', 'heavyPunch', 'heavyKick', 'lightPunch'] as const;
 // steps before he has read that he can come back
 const READS = 60;
 
@@ -38,6 +45,11 @@ export class Hero {
   kits = 0;
   private steps = 0;
   private blows = 0;
+  private struck = -Infinity;
+  private dashes = 0;
+  private plunged = 0;
+  private stood = 0;
+  private upHeld = false;
   private way: Way | null = null;
   private dead = false;
   private waited = 0;
@@ -51,6 +63,12 @@ export class Hero {
   private readonly errands = new Map<object, number>();
 
   press(sim: Simulation): Input {
+    const input = this.decide(sim);
+    this.upHeld = input.up;
+    return input;
+  }
+
+  private decide(sim: Simulation): Input {
     const { stickman } = sim, tap = this.steps++ % PRESSING === 0;
     if (stickman.dead && !this.dead) this.deaths++;
     this.waited = sim.departed ? this.waited + 1 : 0;
@@ -60,6 +78,7 @@ export class Hero {
     this.mending = stickman.mending;
     if (this.dead || stickman.riding) return NO_INPUT;
     const { x, y } = stickman.ragdoll.centre(), towards = (at: number): Input => ({ ...NO_INPUT, [at > x ? 'right' : 'left']: true });
+    if (stickman.grounded) this.stood = stickman.ragdoll.floor().height;
     this.arrive(sim, y);
     if (this.warned(sim) && !stickman.rung) return this.because('ducks a laser', { ...NO_INPUT, down: true });
     const live = sim.grenades.find(({ live: ticks, by, body }) => ticks && !by && Math.abs(body.getPosition().x - x) < FLEES && Math.abs(body.getPosition().y - y) < 1.6);
@@ -69,14 +88,25 @@ export class Hero {
     this.rises = false;
     // down through a hole, up over anything else
     if (stickman.action === 'hang') return this.because('hangs', { ...NO_INPUT, [this.way?.kind === 'hole' ? 'down' : 'up']: tap });
+    const plunge = this.plunge(sim, x, y);
+    if (plunge) return this.because('comes down on them', plunge);
     const foes = sim.crew.filter(({ figure, asleep }) => !asleep && !figure.dead && Math.abs(figure.ragdoll.centre().y - y) < 1.4).map(({ figure }) => figure).sort((a, b) => this.off(a, x) - this.off(b, x));
-    const standing = foes.filter(({ action }) => action !== 'down'), foe = standing.find(one => sim.sees(stickman, one)), gap = foe ? this.off(foe, x) : Infinity;
+    // a gun near enough to rush before whoever is nearest
+    const standing = foes.filter(({ action }) => action !== 'down'), seen = standing.filter(one => sim.sees(stickman, one));
+    const gunman = !isGun(stickman.holding?.kind) && seen.find(one => isGun(one.holding?.kind) && this.off(one, x) < GUNMAN);
+    const foe = gunman || seen[0], gap = foe ? this.off(foe, x) : Infinity;
+    // under the shot of whoever aims at him from out of reach, unless he can get there first
+    const aimed = seen.find(one => one.sights && isGun(one.holding?.kind) && this.off(one, x) > DASHING.far && one.ragdoll.facing * (x - one.ragdoll.centre().x) > 0);
+    if (aimed && stickman.grounded && !stickman.attack && !isGun(stickman.holding?.kind)) return this.because('ducks a shot', { ...NO_INPUT, down: true });
     if (stickman.action === 'down') return this.because('gets up', foe && gap < 1.5 ? { ...towards(foe.ragdoll.centre().x), heavyKick: tap } : { ...NO_INPUT, up: tap });
-    if (foe && gap < (isGun(stickman.holding?.kind) ? RANGE : NEAR)) return this.because('fights', this.fight(stickman, foe, gap, tap, towards));
+    const floor = stickman.ragdoll.floor().height, onwards = (at: number): Input => {
+      const side = at > x ? 1 : -1;
+      return { ...towards(at), up: this.climbs(sim, side, x, floor), heavyKick: tap && this.shut(sim, side, x, floor) };
+    };
+    if (foe && gap < (isGun(stickman.holding?.kind) ? RANGE : NEAR)) return this.because('fights', this.fight(stickman, foe, gap, onwards));
     const fallen = foes.find(({ action }) => action === 'down');
     if (fallen && this.off(fallen, x) < 2) return this.because('stomps', this.off(fallen, x) > 0.5 ? towards(fallen.ragdoll.centre().x) : { ...NO_INPUT, heavyKick: tap });
     if (stickman.mending) return NO_INPUT;
-    const floor = stickman.ragdoll.floor().height;
     const kit = stickman.health < HURT && sim.kits.filter(one => this.fancies(one)).filter(({ left, at, floor: under }) => left > 0 && Math.abs(under - floor) < 0.3 && Math.abs(at.x - x) < WORTH_IT).sort((a, b) => Math.abs(a.at.x - x) - Math.abs(b.at.x - x))[0];
     if (kit) this.errands.set(kit, (this.errands.get(kit) ?? 0) + 1);
     if (kit) return this.because('goes for a kit', Math.abs(kit.at.x - x) > 0.4 ? this.go(sim, kit.at.x, x, floor, tap) : { ...NO_INPUT, interact: tap });
@@ -116,12 +146,29 @@ export class Hero {
     return Math.abs(ragdoll.centre().x - x);
   }
 
-  private fight({ ragdoll, holding, attack }: Stickman, foe: Stickman, gap: number, tap: boolean, towards: (at: number) => Input): Input {
+  // the moment he is in reach, at a run through the air or along the floor at whoever has no gun, and at a walk the last bit
+  private fight({ ragdoll, holding, attack, running, action }: Stickman, foe: Stickman, gap: number, towards: (at: number) => Input): Input {
     const at = foe.ragdoll.centre().x, faces = Math.sign(at - ragdoll.centre().x) === ragdoll.facing, armed = isGun(holding?.kind) && !holding!.spent;
+    const ready = this.steps - this.struck >= PRESSING, press = (key: Control): Partial<Input> => {
+      this.struck = this.steps;
+      return { [key]: true };
+    };
     if (!faces) return attack ? NO_INPUT : towards(at);
-    if (armed) return { ...NO_INPUT, lightPunch: tap };
-    if (gap > REACH) return towards(at);
-    return { ...NO_INPUT, ...(tap && { [BLOWS[this.blows++ % BLOWS.length]!]: true }) };
+    if (armed) return ready ? { ...NO_INPUT, ...press('lightPunch') } : NO_INPUT;
+    if (action === 'air') return gap < DASHING.near + 0.4 && ready ? { ...towards(at), up: false, heavyKick: false, ...press(holding ? 'lightPunch' : 'heavyKick') } : { ...towards(at), up: false, heavyKick: false };
+    const fast = running && Math.abs(ragdoll.velocity().x) > DASHING.speed;
+    if (fast && !attack && !isGun(foe.holding?.kind) && gap > DASHING.near && gap < DASHING.far) return { ...towards(at), heavyKick: false, ...press(this.dashes++ % 2 === 0 ? 'down' : 'up') };
+    if (gap > REACH) return { ...towards(at), run: ready && !running && gap > DASHING.far + 1 && Boolean(press('run').run) };
+    return ready ? { ...NO_INPUT, ...press(BLOWS[this.blows++ % BLOWS.length]!) } : NO_INPUT;
+  }
+
+  // off something high onto them, knee or fist first
+  private plunge({ stickman, crew }: Simulation, x: number, y: number): Input | null {
+    if (stickman.action !== 'air' || stickman.ragdoll.velocity().y > 0 || this.stood - stickman.ragdoll.floor().height < PLUNGE.drop) return null;
+    const below = crew.some(({ figure, asleep }) => !asleep && !figure.dead && figure.ragdoll.centre().y < y - 1 && Math.abs(figure.ragdoll.centre().x - x) < PLUNGE.aside);
+    if (!below || this.plunged === this.stood) return null;
+    this.plunged = this.stood;
+    return { ...NO_INPUT, [PLUNGES[this.blows++ % PLUNGES.length]!]: true };
   }
 
   private arrive({ stickman }: Simulation, y: number): void {
@@ -135,7 +182,12 @@ export class Hero {
     const level = sim.level!, inside = level.downhill(x, floor);
     // on another floor by now, and not because he is on his way down the stairs, or in the air above it
     if (this.way && sim.stickman.grounded && (floor - this.way.y > 1.2 || (this.way.y - floor > 1.2 && this.way.kind !== 'stairs'))) this.way = null;
-    if (!this.way && inside) this.way = level.ways.filter(({ x: at, y }) => at > inside.from && at < inside.to && Math.abs(y - floor) < 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null;
+    // on something that stands on a floor, he gets down off it to the way on from there
+    // what he stands on is no floor of the level
+    const under = inside && !sim.level!.platforms.some(({ from, to, y }) => x >= from && x <= to && Math.abs(y - floor) < 0.05) ? sim.floorAt(x, floor - 0.1) : floor;
+    const onTop = floor - under > 0.3 && floor - under < 3;
+    const ground = onTop ? under : floor;
+    if (!this.way && inside) this.way = level.ways.filter(({ x: at, y }) => at > inside.from && at < inside.to && Math.abs(y - ground) < 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null;
     const elevator = inside && !this.way && sim.elevators.find(({ lift }) => lift.main && Math.abs(lift.low - floor) < 0.3);
     if (elevator) return this.because('takes the elevator', this.rides(sim, elevator, x, floor, tap));
     // out of a cellar, or up to where the way goes on
@@ -152,7 +204,8 @@ export class Hero {
       this.why = `goes up the ladder at ${up.x.toFixed(1)}`;
       return this.rises ? { ...NO_INPUT, interact: tap } : this.go(sim, up.x, x, floor, tap);
     }
-    const down = !inside && floor - path > 1.5 && level.ladders.filter(({ to, from }) => Math.abs(to - floor) < 0.3 && from >= path - 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    // lost, he looks round up there before he comes back down
+    const down = !inside && !lost && floor - path > 1.5 && level.ladders.filter(({ to, from }) => Math.abs(to - floor) < 0.3 && from >= path - 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
     if (down && Math.abs(down.x - x) < 6) return this.because('goes down a ladder', Math.abs(down.x - x) < 0.15 ? { ...NO_INPUT, interact: tap } : this.go(sim, down.x, x, floor, tap));
     const climbs = this.way?.kind === 'ladder' || this.way?.kind === 'shaft';
     if (climbs && Math.abs(this.way!.x - x) < 0.15) return this.because('takes the way down', { ...NO_INPUT, interact: tap });
@@ -182,11 +235,28 @@ export class Hero {
 
   // through doors, and over whatever is in the way
   private go(sim: Simulation, to: number, x: number, floor: number, tap: boolean): Input {
-    const side = to > x ? 1 : -1, ahead = (at: number, y: number): boolean => Math.abs(y - floor) < 1 && (at - x) * side > 0 && (at - x) * side < 0.9;
-    const door = sim.doors.some(({ open, x: at, y }) => !open && ahead(at, y)) || sim.props.some(prop => prop.kind === 'pane' && ahead(prop.body.getPosition().x, prop.body.getPosition().y - prop.size / 2));
+    const side = to > x ? 1 : -1, door = this.shut(sim, side, x, floor);
     this.stuck = Math.abs(x - this.last) > 0.3 ? 0 : this.stuck + 1;
     if (this.stuck === 0) this.last = x;
     if (this.stuck > NOWHERE) this.why += `, getting nowhere for ${this.stuck} steps`;
-    return { ...NO_INPUT, [side > 0 ? 'right' : 'left']: true, heavyKick: door && tap, up: this.stuck > NOWHERE && this.stuck % 90 < 10 };
+    const run = tap && sim.stickman.running !== Math.abs(to - x) > RUNS;
+    // up, and failing that, back the other way to get round it
+    const tries = this.stuck > NOWHERE ? Math.floor(this.stuck / NOWHERE) % 3 : 0, back = tries === 2;
+    return { ...NO_INPUT, [side > 0 !== back ? 'right' : 'left']: true, heavyKick: door && tap, run, up: this.climbs(sim, side, x, floor) || (tries === 1 && this.stuck % 90 < 10) };
+  }
+
+  // a door or a pane right in front of him, which a kick opens
+  private shut(sim: Simulation, side: number, x: number, floor: number): boolean {
+    const ahead = (at: number, y: number): boolean => Math.abs(y - floor) < 1 && (at - x) * side > 0 && (at - x) * side < 0.9;
+    return sim.doors.some(({ open, x: at, y }) => !open && ahead(at, y)) || sim.props.some(prop => prop.kind === 'pane' && ahead(prop.body.getPosition().x, prop.body.getPosition().y - prop.size / 2));
+  }
+
+  // up whatever stands in the way before he walks into it, further ahead the faster he goes
+  private climbs(sim: Simulation, side: number, x: number, floor: number): boolean {
+    const ahead = OBSTACLE.ahead + Math.abs(sim.stickman.ragdoll.velocity().x) * OBSTACLE.early;
+    const at = (off: number): number => sim.floorAt(x + side * off, floor + OBSTACLE.sight, true) - floor;
+    // all at once, which stairs never are
+    const rise = at(ahead), wall = rise - at(ahead - OBSTACLE.sheer) > OBSTACLE.high;
+    return wall && rise < OBSTACLE.sight && !this.upHeld && sim.stickman.grounded;
   }
 }

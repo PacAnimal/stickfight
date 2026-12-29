@@ -123,3 +123,13 @@ it('looks again at who is beside him when one of these goes straight into the ne
   expect(stickman.attack?.phase).toBe('windUp');
   expect(stickman.attack?.strikes[0]!.move.touches).toBeUndefined();
 });
+
+it('is not done again at the two he has just killed', () => {
+  const { player, pair } = between(0.8, 0.8, 'gun'), { stickman } = player.sim;
+  player.play('heavyPunch 0.02');
+  const first = stickman.attack;
+  for (const figure of pair) figure.health = 0;
+  // pressed again and again, as somebody does who is surrounded
+  for (let i = 0; i < 240 && stickman.attack === first; i++) player.play(i % 15 === 0 ? `lightPunch ${1 / 120}` : `wait ${1 / 120}`);
+  expect(stickman.attack?.strikes[0]!.move.touches).toBeUndefined();
+});
