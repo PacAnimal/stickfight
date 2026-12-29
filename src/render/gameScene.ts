@@ -13,6 +13,7 @@ import type { SimEvent } from '../sim/events.ts';
 import { BULLET_TIME, MAX_HEALTH, NO_INPUT, type Control, type Stickman } from '../sim/stickman.ts';
 import type { Point } from '../sim/ragdoll.ts';
 import { Music } from './music.ts';
+import type { IntroScene } from './introScene.ts';
 import { Tension } from './tension.ts';
 import { minimap, Seen, type MapLine } from './minimap.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
@@ -103,6 +104,8 @@ export interface GameHandle {
   readonly prompt: string | null;
   // from 1 to 6, in the corner
   readonly difficulty: string | null;
+  // in the corner of the title
+  readonly version: string | null;
   // what the map shows, and whether it is the large one
   readonly map: { lines: MapLine[]; large: boolean } | null;
   // the angles that shift+W writes beside the joints
@@ -213,7 +216,7 @@ export class GameScene extends Phaser.Scene {
       if (key === 'Escape' && this.show) this.play(null);
     });
     this.game.events.on(Phaser.Core.Events.BLUR, () => this.down.clear());
-    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, demo: () => this.demo?.scene.name ?? null, tension: () => this.tension.value, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, prompt: () => this.prompt.visible ? this.prompt.text : null, difficulty: () => this.difficulty.visible ? this.difficulty.text : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
+    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, demo: () => this.demo?.scene.name ?? null, tension: () => this.tension.value, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, prompt: () => this.prompt.visible ? this.prompt.text : null, difficulty: () => this.difficulty.visible ? this.difficulty.text : null, version: () => this.scene.isActive('intro') ? this.scene.get<IntroScene>('intro').shownVersion : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
     window.__game = {
       get sim() { return current.sim(); },
       get show() { return current.show(); },
@@ -230,6 +233,7 @@ export class GameScene extends Phaser.Scene {
       get title() { return current.title(); },
       get prompt() { return current.prompt(); },
       get difficulty() { return current.difficulty(); },
+      get version() { return current.version(); },
       get map() { return current.map(); },
       get bars() { return current.bars(); },
       get arrow() { return current.arrow(); },

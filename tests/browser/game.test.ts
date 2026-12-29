@@ -246,6 +246,59 @@ test('the title waits for space, and no other key', async ({ game }) => {
   await page.waitForFunction(() => window.__game!.demo === null);
 });
 
+test.describe('the version', () => {
+  // how often the page was loaded, with the server saying there is that version
+  async function loads({ page }: Game, newest?: string): Promise<() => number> {
+    let count = 0;
+    page.on('load', () => count++);
+    if (newest) await page.route('**/version.txt?*', route => route.fulfill({ body: newest }));
+    return () => count;
+  }
+  const asked = ({ page }: Game): Promise<unknown> => page.waitForResponse(/version\.txt/);
+
+  test('is in the corner of the title, and nothing happens as long as it is the newest', async ({ game }) => {
+    const count = await loads(game), answer = asked(game);
+    await game.title();
+    await answer;
+    await game.page.waitForFunction(() => window.__game!.version);
+    const shown = await game.page.evaluate(() => window.__game!.version);
+    expect(shown).toMatch(/^\d{4}-\d\d-\d\d [0-9a-f]{7}$/);
+    expect(await (await game.page.request.get('/version.txt')).text()).toBe(shown);
+    expect(count()).toBe(1);
+  });
+
+  test('is loaded again once there is a newer one, but not over and over', async ({ game }) => {
+    const count = await loads(game, 'newer'), again = game.page.waitForEvent('load').then(() => game.page.waitForEvent('load'));
+    await game.page.goto('/');
+    await again;
+    // it still says so after that, and is asked again
+    await asked(game);
+    await game.page.waitForFunction(() => window.__game?.version);
+    expect(count()).toBe(2);
+  });
+
+  test('never interrupts a game', async ({ game }) => {
+    let answers: (() => void) | null = null;
+    const count = await loads(game), asks = new Promise<void>(resolve => {
+      void game.page.route('**/version.txt?*', async route => {
+        const answered = new Promise<void>(answer => { answers = answer; });
+        resolve();
+        await answered;
+        await route.fulfill({ body: 'newer' });
+      });
+    });
+    await game.title();
+    await asks;
+    await game.page.keyboard.press('Space');
+    await game.page.waitForFunction(() => window.__game!.demo === null && window.__game!.version === null);
+    const answer = asked(game);
+    answers!();
+    await answer;
+    await game.page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(count()).toBe(1);
+  });
+});
+
 test('space counts from the moment there is a game', async ({ game: { page } }) => {
   await page.addInitScript(() => {
     let game: typeof window.__game;

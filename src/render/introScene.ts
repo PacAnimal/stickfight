@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { drawPixels, drawWord, type Word } from './lettering.ts';
+import { keepUpToDate, VERSION } from './updates.ts';
 
 // where they end up is in shares of the title's own size, from its middle
 const WORDS: (Word & { x: number; y: number; from: number; lands: number })[] = [
@@ -12,6 +13,8 @@ const SHARPNESS = 4;
 const TITLE = { width: 0.8, height: 0.42, at: 0.24, tilt: -0.05 };
 // over the fights behind it
 const VEIL = { colour: 0x4a4a4a, opacity: 0.6 };
+// in the corner, in shares of the height
+const SMALL_PRINT = { size: 0.018, least: 11, margin: 0.015, opacity: 0.7 };
 const FLIGHT_SECONDS = 0.22;
 const FLASH_MILLISECONDS = 180;
 const SHAKE = { milliseconds: 180, strength: 0.012 };
@@ -20,6 +23,7 @@ export class IntroScene extends Phaser.Scene {
   private words: Phaser.GameObjects.Image[] = [];
   private prompt!: Phaser.GameObjects.Image;
   private veil!: Phaser.GameObjects.Rectangle;
+  private version!: Phaser.GameObjects.Text;
   private age = 0;
 
   constructor() {
@@ -31,6 +35,8 @@ export class IntroScene extends Phaser.Scene {
     this.words = WORDS.map(word => this.picture(word.text, drawWord(word, SHARPNESS)));
     this.prompt = this.picture('prompt', drawPixels(PROMPT.text));
     this.prompt.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    this.version = this.add.text(0, 0, VERSION, { fontFamily: 'sans-serif', color: '#fff' }).setOrigin(1, 1).setAlpha(SMALL_PRINT.opacity);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, keepUpToDate());
   }
 
   override update(_time: number, delta: number): void {
@@ -47,8 +53,15 @@ export class IntroScene extends Phaser.Scene {
         this.cameras.main.shake(SHAKE.milliseconds, SHAKE.strength);
       }
     }
+    const margin = height * SMALL_PRINT.margin;
+    this.version.setFontSize(Math.round(Math.max(height * SMALL_PRINT.size, SMALL_PRINT.least * window.devicePixelRatio))).setPosition(width - margin, height - margin);
     const waited = this.age - PROMPT.after, size = Math.max(1, Math.round(Math.max(width * PROMPT.wide, Math.min(width * 0.9, 300)) / this.prompt.width));
     this.prompt.setVisible(waited >= 0 && Math.floor(waited / PROMPT.blink) % 2 === 0).setPosition(Math.round(width / 2), Math.round(height * PROMPT.at)).setScale(size);
+  }
+
+  // what it says in the corner
+  get shownVersion(): string {
+    return this.version.text;
   }
 
   private picture(key: string, canvas: HTMLCanvasElement): Phaser.GameObjects.Image {
