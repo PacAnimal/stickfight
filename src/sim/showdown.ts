@@ -177,6 +177,8 @@ export class Showdown implements Stage {
   private stomped = false;
   private side = 1;
   private armed = false;
+  // on his way back to the middle
+  private homing = false;
   private jump: { kind: AttackKind | 'interact'; time: number; kicked: boolean } | null = null;
   private boss: Stickman | null = null;
   private bossSince = Infinity;
@@ -393,7 +395,7 @@ export class Showdown implements Stage {
   // somebody stands between him and what he needs
   private blocked(wanted: ItemKind): boolean {
     const { sim } = this, { holding, ragdoll } = sim.stickman, { x } = ragdoll.centre();
-    const item = sim.items.find(({ kind, spent }) => kind === wanted && !spent);
+    const item = sim.items.find(({ kind, spent, held }) => kind === wanted && !spent && (!held || sim.stickman.holding?.kind === wanted));
     if (holding || !item) return false;
     const way = item.position().x - x;
     return this.ready().some(figure => {
@@ -409,7 +411,7 @@ export class Showdown implements Stage {
       this.armed = true;
       return NO_INPUT;
     }
-    const item = sim.items.find(({ kind, spent }) => kind === wanted && !spent), gap = item ? item.position().x - x : 0;
+    const item = sim.items.find(({ kind, spent, held }) => kind === wanted && !spent && (!held || sim.stickman.holding?.kind === wanted)), gap = item ? item.position().x - x : 0;
     if (!hero.holding && item && (Math.abs(gap) > 0.3 || item.position().y - hero.ragdoll.floor().height > 0.6)) {
       this.crouched = 0;
       // out of reach on top of something, or behind somebody
@@ -490,7 +492,9 @@ export class Showdown implements Stage {
         return press('up', side);
       }
     }
-    const patient = !this.boss && this.time < PATIENCE_SECONDS, leaving = Math.abs(x) > GROUND && Math.sign(x) === Math.sign(gap);
+    // once he has turned back he goes all the way, or he dithers at the line
+    this.homing = this.homing ? Math.abs(x) > MIDDLE : Math.abs(x) > GROUND && Math.sign(x) === Math.sign(gap);
+    const patient = !this.boss && this.time < PATIENCE_SECONDS, leaving = this.homing;
     if (patient && (leaving || distance > ENGAGE_DISTANCE)) return this.settle();
     return busy ? NO_INPUT : this.go(gap);
   }

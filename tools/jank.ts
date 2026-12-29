@@ -48,6 +48,13 @@ const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y
 // not moving, with nothing to hold on to. and neither lying still nor thrown
 const HUNG_UP = { speed: 0.35, seconds: 0.7 };
 const GLIDING = { slowest: 0.2, fastest: 0.9, seconds: 1.5 };
+// stuck in one pose, alive and not lying down: no joint moves more than this, degrees
+const FROZEN = { degrees: 1.5, seconds: 0.5 };
+const STILL = ['idle', 'duck', 'land', 'rise', 'hurt', 'down', 'pinned', 'air', 'slide', 'ladder', 'hang'];
+// bent over something on the floor for this long before he has it
+const STOOPED = 1;
+// walking, and no further for it: metres in seconds
+const TREADING = { metres: 0.3, seconds: 1.5 };
 
 export class JankWatch {
   readonly found: Jank[] = [];
@@ -62,9 +69,12 @@ export class JankWatch {
   // the angle his blade went in at
   private readonly entered = new Map<Stickman, number>();
   private readonly pieces: { figure: Stickman; bone: BoneName; time: number; away: number }[] = [];
+  private readonly poses = new Map<Stickman, { angles: number[]; since: number }>();
+  private readonly walked = new Map<Stickman, { x: number; since: number }>();
 
   look(sim: Simulation): void {
-    const hero = sim.stickman, figures = sim.figures();
+    // the asleep and those in an elevator are not there to look at
+    const hero = sim.stickman, figures = sim.figures().filter(({ ragdoll, riding }) => ragdoll.bodies.torso.isActive() && !riding);
     figures.forEach((figure, i) => this.body(sim, figure, i === 0 ? 'he' : `enemy ${figure.number}`));
     this.sword(sim, hero, figures);
     this.blows(sim, hero);
@@ -94,6 +104,9 @@ export class JankWatch {
       if (this.lasts(sim, `${who} ${figure.number} dead`, high > PROPPED.height && !sim.wallBehind(figure, 1) && !sim.wallBehind(figure, -1) && !this.draped(sim, figure) && Math.hypot(x, y) < PROPPED.speed) > PROPPED.seconds) this.report(sim, who, `is dead with some of him ${high.toFixed(2)} m up in the air`);
     }
     this.stuck(sim, figure, who);
+    this.frozen(sim, figure, who);
+    this.treads(sim, figure, who);
+    if (this.lasts(sim, `${who} ${figure.number} stoops`, figure.stooping) > STOOPED) this.report(sim, who, `has been bent over something on the floor for ${STOOPED} s`);
     if (this.lasts(sim, `${who} ${figure.number} buried`, !GOING_THROUGH.includes(figure.action) && ragdoll.deep().length >= BURIED.limbs) > BURIED.seconds) this.report(sim, who, `is stuck in the ground, ${figure.action}`);
     const { x: across, y: rising } = ragdoll.velocity(), drifts = Math.hypot(across, rising);
     if (this.lasts(sim, `${who} ${figure.number} hung`, figure.action === 'air' && !figure.attack && drifts < HUNG_UP.speed) > HUNG_UP.seconds) this.report(sim, who, 'hangs in the air by nothing');
@@ -103,6 +116,27 @@ export class JankWatch {
     const { attack } = figure, is = ragdoll.pose(), off = Math.abs(is.nearForearm - is.torso - target.nearForearm + target.torso);
     if (this.lasts(sim, `${who} arm`, Boolean(attack?.duel) && off > OFF_TARGET.degrees) > OFF_TARGET.seconds) this.report(sim, who, `cannot get his arm where it should be, ${off.toFixed(0)} degrees off`);
     if (attack?.strikes[0]?.move.kata && attack.phase === 'strike' && attack.time > 0.1 && Math.abs(ragdoll.pose().nearForearm) < HANGING) this.report(sim, who, 'swings the gun through between two shots like a pendulum');
+  }
+
+  // the same pose to the degree, while he is up and about and nobody holds him
+  private frozen(sim: Simulation, figure: Stickman, who: string): void {
+    const angles = Object.values(figure.ragdoll.pose()), was = this.poses.get(figure), held = figure.attack?.duel || figure.action === 'held' || figure.riding || figure.mending;
+    const moved = !was || figure.dead || held || STILL.includes(figure.action) || angles.some((angle, i) => Math.abs(angle - was.angles[i]!) > FROZEN.degrees);
+    if (moved) return void this.poses.set(figure, { angles, since: sim.time });
+    if (sim.time - was.since > FROZEN.seconds) {
+      this.report(sim, who, `is frozen ${figure.action} for ${(sim.time - was.since).toFixed(1)} s`);
+      this.poses.set(figure, { angles, since: sim.time });
+    }
+  }
+
+  // walking, and getting nowhere
+  private treads(sim: Simulation, figure: Stickman, who: string): void {
+    const { x } = figure.ragdoll.centre(), was = this.walked.get(figure);
+    if (figure.action !== 'walk' || !was || Math.abs(x - was.x) > TREADING.metres) return void this.walked.set(figure, { x, since: sim.time });
+    if (sim.time - was.since > TREADING.seconds) {
+      this.report(sim, who, `walks in place at ${x.toFixed(1)}, ${figure.ragdoll.floor().height.toFixed(1)}`);
+      this.walked.set(figure, { x, since: sim.time });
+    }
   }
 
   // over a box he may hang as he likes
@@ -170,7 +204,7 @@ export class JankWatch {
     }
     const { holding: gun, ragdoll: { facing } } = hero, shot = gun && attack && !duel && events.some(event => event.kind === 'shot' && event.weapon === gun.kind && distance(event, gun.muzzle()) < IN_HAND);
     const falling = ({ figure }: { figure: Stickman }): boolean => figure.action === 'down' && !figure.dead && !figure.floored && facing * (figure.aimPoint('chest').x - hero.ragdoll.end('torso', 'start').x) > 0 && distance(figure.ragdoll.centre(), hero.ragdoll.centre()) < IGNORED && sim.sees(hero, figure);
-    if (shot && !attack.mark && !attack.strikes[0]!.move.kata && sim.crew.some(falling)) this.report(sim, 'he', 'shoots at nothing with somebody falling right in front of him');
+    if (shot && !attack.mark && !attack.strikes[0]!.move.kata && !attack.strikes[0]!.move.touches && sim.crew.some(falling)) this.report(sim, 'he', 'shoots at nothing with somebody falling right in front of him');
     // where he can't miss
     const sure = duel?.plan.end === 'shoot' || attack?.strikes[0]?.move.kata;
     if (sure && events.some(({ kind }) => kind === 'shot') && !events.some(event => event.kind === 'impact' && event.material === 'flesh')) this.report(sim, 'he', `misses somebody ${duel ? 'he is executing' : `with round ${attack!.fired} of ${KATA_SHOTS.length}`}`);

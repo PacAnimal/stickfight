@@ -56,3 +56,16 @@ it('comes up out of a floor he is caught in, rather than falling through it', ()
   expect(sim.stickman.ragdoll.floor().height).toBeCloseTo(6, 1);
   expect(player.now.centre.y).toBeGreaterThan(6);
 });
+
+// let go of with his legs in the slab beside him, as off an edge he was hanging from
+it('comes out of a floor he was snagged in, rather than hanging inside it', () => {
+  const player = alone(), { sim } = player, ragdoll = sim.stickman.ragdoll as unknown as { shift(x: number, y: number): void; unhook(away: number): void; ghost: boolean };
+  sim.build({ platforms: [{ from: 1, to: 12, y: 6, thickness: 6 }] });
+  player.wait(0.3);
+  const at = sim.stickman.ragdoll.centre();
+  ragdoll.shift(0.9 - at.x, 3 - at.y);
+  ragdoll.unhook(0);
+  player.wait(3);
+  expect(sim.stickman.ragdoll.deep()).toEqual([]);
+  expect(sim.stickman.action).not.toBe('air');
+});

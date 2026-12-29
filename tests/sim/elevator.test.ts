@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Elevator, type ElevatorSound, type Lift } from '../../src/sim/elevator.ts';
-import { STEP } from '../../src/sim/simulation.ts';
+import type { Playtester } from '../../src/sim/playtester.ts';
+import { STEP, type Simulation } from '../../src/sim/simulation.ts';
+import { alone } from './helpers.ts';
 
 const LIFT: Lift = { x: 4, low: -20, high: 0, works: true };
 
@@ -77,5 +79,46 @@ describe('an elevator', () => {
     expect(heard).toEqual(['denied', 'denied', 'denied']);
     expect(elevator.state).toBe('shut');
     expect(elevator.y).toBe(LIFT.high);
+  });
+});
+
+describe('riding one', () => {
+  // called from beside the button, and stepped into
+  const inside = (): { player: Playtester; sim: Simulation; facings: number[]; walking: number } => {
+    const player = alone(), { sim } = player, { x } = sim.stickman.ragdoll.centre();
+    sim.build({ platforms: [{ from: x - 5, to: x + 4, y: 9, thickness: 0.5 }], lifts: [{ x: x - 0.8, low: 0, high: 9, works: true, main: true }] });
+    player.wait(0.5);
+    player.play('interact 0.05');
+    for (let i = 0; i < 1200 && !sim.elevators[0]!.opensOn(0); i++) player.wait(STEP);
+    player.play('interact 0.05');
+    let walking = 0;
+    const yaws: number[] = [];
+    for (let i = 0; i < 300 && !sim.stickman.riding; i++) {
+      player.wait(STEP);
+      if (sim.stickman.action === 'walk') walking++;
+      yaws.push(sim.stickman.yaw);
+    }
+    return { player, sim, facings: yaws, walking };
+  };
+
+  it('is walked into, with his back to us', () => {
+    const { sim, facings, walking } = inside();
+    expect(sim.stickman.riding).not.toBeNull();
+    expect(walking * STEP).toBeGreaterThan(0.3);
+    // by the time he stands still in it
+    expect(Math.max(...facings.slice(-20))).toBeLessThan(-1.4);
+  });
+
+  it('lets him turn round in it without going anywhere, and he comes out that way, walking', () => {
+    const { player, sim } = inside(), him = sim.stickman, at = him.ragdoll.centre().x, was = him.ragdoll.facing;
+    player.play(was > 0 ? 'left 0.1' : 'right 0.1');
+    expect(him.ragdoll.facing).toBe(-was);
+    expect(him.ragdoll.centre().x).toBeCloseTo(at, 1);
+    for (let i = 0; i < 1200 && him.riding; i++) player.wait(STEP);
+    expect(him.ragdoll.facing).toBe(-was);
+    expect(him.ragdoll.floor().height).toBeCloseTo(9, 1);
+    player.play(was > 0 ? 'left 0.6' : 'right 0.6');
+    expect(him.action).toBe('walk');
+    expect(-was * (him.ragdoll.centre().x - at)).toBeGreaterThan(0.4);
   });
 });

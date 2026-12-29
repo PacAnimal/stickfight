@@ -767,6 +767,7 @@ export class Simulation implements Surroundings {
     for (const [victim, wounds] of struck) {
       // the worst of them decides
       const { spot, body } = wounds.find(wound => wound.spot === 'head') ?? wounds[0]!;
+      victim.shotWith = shooter === this.stickman ? gun.kind : null;
       victim.shot(spot, body, Math.sign(gun.direction().x) || gun.facing, this, power * wounds.length, harm && (victim === this.stickman ? harm.him : left < 1 ? passes!.harm * left : harm.them));
       left *= passes?.left ?? 1;
     }
@@ -1251,12 +1252,14 @@ export class Simulation implements Surroundings {
       for (const figure of this.figures()) {
         const { ragdoll, attack, action } = figure, { x: speed } = ragdoll.velocity(), off = at.x - ragdoll.end('torso', 'end').x;
         if (figure.riding || Math.abs(off) > CART_NEAR || Math.abs(ragdoll.end('torso', 'end').y - at.y) > CART.height) continue;
-        const struck = attack?.phase === 'strike' && !attack.duel ? attack.strikes.find(strike => !cart.felt.has(strike) && figure.nears(strike, at, CART.struck)) : undefined;
+        // in front of him, or behind him with a blow that goes round, and always away from him
+        const reaches = ({ move }: Strike): boolean => off * ragdoll.facing > 0 || Boolean(move.spins ?? move.round ?? move.whirls);
+        const struck = attack?.phase === 'strike' && !attack.duel ? attack.strikes.find(strike => reaches(strike) && !cart.felt.has(strike) && figure.nears(strike, at, CART.struck)) : undefined;
         if (struck) {
-          const heavy = struck.kind.startsWith('heavy') || struck.weapon !== null;
+          const heavy = struck.kind.startsWith('heavy') || struck.weapon !== null, away = Math.sign(off);
           cart.felt.add(struck);
-          cart.shove(ragdoll.facing * (heavy ? CART.heavy : CART.light), heavy ? 0.8 : 0);
-          this.dent(cart, heavy ? WRECKING.heavy : WRECKING.light, ragdoll.facing, struck.weapon);
+          cart.shove(away * (heavy ? CART.heavy : CART.light), heavy ? 0.8 : 0, ragdoll);
+          this.dent(cart, heavy ? WRECKING.heavy : WRECKING.light, away, struck.weapon);
         }
         else if (action === 'walk' && off * ragdoll.facing > 0 && Math.abs(off) < CART.ahead && speed * ragdoll.facing > 0.3 && cart.speed * ragdoll.facing < Math.abs(speed)) cart.push(speed * CART.leads);
         else if (!figure.dead && action !== 'down' && action !== 'held' && !attack?.duel && cart.rams(ragdoll)) {

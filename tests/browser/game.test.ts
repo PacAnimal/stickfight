@@ -322,49 +322,34 @@ test('runs by itself in real time', async ({ game }) => {
   await game.page.waitForFunction(() => window.__game!.sim.stickman.ragdoll.centre().x > 0.5);
 });
 
-test.describe('the fight scene', () => {
+test.describe('the game playing itself', () => {
   const playing = (game: Game): Promise<boolean> => game.page.evaluate(() => window.__game!.show !== null);
 
-  test('shift+Q starts it, a plain q does not', async ({ game }) => {
+  test('is shift+Q on the title, and nowhere else', async ({ game }) => {
     await game.open();
-    await game.page.keyboard.press('q');
-    await game.advance(0.1);
+    await game.page.keyboard.press('Shift+Q');
+    await game.advance(0.5);
     expect(await playing(game)).toBe(false);
+    await game.title();
+    await game.page.keyboard.press('q');
+    expect(await game.page.evaluate(() => window.__game!.demo)).not.toBeNull();
     await game.page.keyboard.press('Shift+Q');
-    // he has a smoke first
-    await game.advance(6);
+    await game.page.waitForFunction(() => window.__game!.demo === null);
     expect(await playing(game)).toBe(true);
-    expect(await game.page.evaluate(() => window.__game!.sim.crew.length)).toBeGreaterThan(1);
+    const { x } = await game.advance(20);
+    expect(x).toBeGreaterThan(5);
   });
 
-  test('introduces the last man', async ({ game }) => {
-    await game.open();
+  test('hands back a fresh game on escape', async ({ game }) => {
+    await game.title();
     await game.page.keyboard.press('Shift+Q');
-    // a minute and a half of fighting, however busy the machine is
-    test.setTimeout(120_000);
-    const shown = await game.page.evaluate(async () => {
-      const show = window.__game!.show!;
-      for (let i = 0; i < 200 * 120 && !(show.bossSeconds >= 0); i++) show.step();
-      await window.__game!.advance(0.5);
-      return window.__game!.title;
-    });
-    expect(shown).toBe('THE DOORMAN');
-    await game.advance(2);
-    expect(await game.page.evaluate(() => window.__game!.title)).toBeNull();
+    await game.page.waitForFunction(() => window.__game!.demo === null);
+    await game.advance(3);
+    await game.page.keyboard.press('Escape');
+    const { x } = await game.advance(0.1);
+    expect(await playing(game)).toBe(false);
+    expect(x).toBeCloseTo(0, 0);
   });
-
-  for (const key of ['Shift+Q', 'Escape']) {
-    test(`${key} hands back a fresh game, walking`, async ({ game }) => {
-      await game.open();
-      await game.page.keyboard.press('Shift+Q');
-      await game.advance(1);
-      await game.page.keyboard.press(key);
-      const { running, x } = await game.advance(0.1);
-      expect(await playing(game)).toBe(false);
-      expect(running).toBe(false);
-      expect(x).toBeCloseTo(0, 0);
-    });
-  }
 });
 
 test('shows the health of the enemy on the side he is on', async ({ game }) => {

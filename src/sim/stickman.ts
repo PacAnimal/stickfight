@@ -21,7 +21,7 @@ import { breathe, crouchWalkPose, limp, mixPoses, playDrawings, pose, POSES, TOT
 import { OTHER_FLOOR, FIGURE_GROUP, GRAVITY, place, Ragdoll, SKIP_DISTANCE, type Point, TANGLED_GAP } from './ragdoll.ts';
 import { reachFor } from './reach.ts';
 import { courseOf, RISES, risingAt, type Course, type Rise } from './rises.ts';
-import { Door, isClub, isGun, ITEMS, type Item } from './items.ts';
+import { Door, isClub, isGun, ITEMS, type Item, type ItemKind } from './items.ts';
 import { hangsOff, holdsOn, LADDER_POSE, restingHips, rungsPassed, slidesOn, type Ladder, IN_THE_WAY, KICKED_FROM, LADDER_BLOWS, type LadderBlow } from './ladders.ts';
 import { BONE_NAMES, HEAD_RADIUS, LIMB_RADIUS, SKELETON, type BoneName } from './skeleton.ts';
 
@@ -684,6 +684,8 @@ export class Stickman {
   readonly number: number;
   readonly ragdoll: Ragdoll;
   health = MAX_HEALTH;
+  // what the last round that hit him came out of, when it was his
+  shotWith: ItemKind | null = null;
   // what he had when he came, which is all of it
   fullHealth = MAX_HEALTH;
   // bottles on him, and how much of what he has taken is still to work. whatever hurts him takes as much off where it will get him
@@ -956,6 +958,7 @@ export class Stickman {
   // y is how high it hit him, if that matters
   hurt({ damage, launch: [away, up], spin, knockdown: floors, pins, doubles = false, topples = false, rocks = false, buckles = false, shot = false, flings = false }: Blow, direction: number, around: Surroundings, y = Infinity): void {
     if (this.untouchable) return;
+    if (!shot) this.shotWith = null;
     this.stunned = 0;
     // nobody reels without a floor under him
     const knockdown = floors || this.action === 'air' || this.hold !== null || this.rung !== null || this.rising !== null;
@@ -1505,6 +1508,11 @@ export class Stickman {
 
   update(told: Input, dt: number, around: Surroundings): void {
     if (this.riding) {
+      const steer = told.left === told.right ? 0 : told.left ? -1 : 1;
+      // he turns on the spot, and comes out that way
+      if (steer !== 0 && steer !== this.ragdoll.facing) this.turnInside(steer);
+      // and turns round from the back of it as soon as he is in
+      this.yaw -= clamp(wrapped(this.yaw * 180 / Math.PI) * Math.PI / 180, UNWINDING / 3 * dt);
       this.held = { ...told };
       return;
     }
@@ -3002,12 +3010,14 @@ export class Stickman {
 
   private passesThrough(): boolean {
     if (!this.opening) return false;
-    const beyond = this.ragdoll.facing * (this.ragdoll.centre().x - this.opening.x) > DIVING_THROUGH.clear;
-    if (beyond) {
+    const { x, y } = this.ragdoll.centre(), beyond = this.ragdoll.facing * (x - this.opening.x) > DIVING_THROUGH.clear;
+    // or he never got there, and falls back down on this side
+    const missed = !beyond && this.ragdoll.facing * this.ragdoll.velocity().x < 0.5 && y < this.opening.low;
+    if (beyond || missed) {
       this.opening = null;
       this.ragdoll.ghost = false;
     }
-    return !beyond;
+    return !beyond && !missed;
   }
 
   // jumps off for show, and is down when it is over
@@ -3129,6 +3139,14 @@ export class Stickman {
     this.getIn(elevator);
     elevator.board();
     emit({ kind: 'elevator', does: 'music', x: elevator.lift.x, y: elevator.y + LIFT.height, strength: 0 });
+  }
+
+  // nothing in the car is solid, so the mirror is all there is to it
+  private turnInside(way: number): void {
+    if (way === this.ragdoll.facing) return;
+    this.ragdoll.turn();
+    this.holding?.attach(this.ragdoll);
+    this.holding?.body.setActive(false);
   }
 
   getIn(elevator: Elevator): void {
@@ -4505,6 +4523,7 @@ export class Stickman {
     else if (this.showing?.taunt.looksOut) this.yaw = Math.PI / 2 * clamp01(Math.min(this.showing.time, this.showing.taunt.seconds - this.showing.time) / TURN_SECONDS / 2);
     else if (this.hold?.climb && 'moments' in this.hold.climb && this.hold.climb.whirl) this.yaw = 2 * Math.PI * ascending(this.hold.climb, this.actionTime / this.hold.tempo).whirled;
     else if (this.rung) this.yaw += clamp((this.rung.aim ? 0 : BACK_TURNED) - this.yaw, UNWINDING * dt);
+    else if (this.boarding && Math.abs(this.boarding.elevator.lift.x - this.ragdoll.centre().x) < LIFT.width / 2) this.yaw += clamp(BACK_TURNED - this.yaw, UNWINDING * dt);
     else if (this.turning && !this.turning.round) this.yaw = Math.PI / 2 * clamp01(this.turning.time / TURN_SECONDS);
     else {
       const left = wrapped(this.yaw * 180 / Math.PI) * Math.PI / 180;

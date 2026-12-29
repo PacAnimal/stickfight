@@ -45,11 +45,11 @@ export class Cart {
     return this.body.getLinearVelocity().x;
   }
 
-  // off it goes, and everybody is in the way again
-  shove(speed: number, up = 0): void {
+  // off it goes, and everybody but whoever sent it is in the way again
+  shove(speed: number, up = 0, by?: Ragdoll): void {
     this.direction = speed < 0 ? -1 : 1;
     this.through = new Set();
-    this.met = new Set();
+    this.met = new Set(by ? [by] : []);
     this.body.setAwake(true);
     this.body.setLinearVelocity(new Vec2(speed, Math.max(up, this.body.getLinearVelocity().y)));
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation, STEP } from '../../src/sim/simulation.ts';
-import { Hero } from '../../tools/hero.ts';
+import { Hero } from '../../src/sim/hero.ts';
 
 // Plays for that long with the real keys, against everybody, with only the health he has
 function played(seed: number, seconds: number, buildings?: number, enough: (sim: Simulation, hero: Hero) => boolean = () => false): { sim: Simulation; hero: Hero; gate: number; furthest: number; kills: number } {

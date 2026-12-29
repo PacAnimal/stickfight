@@ -14,9 +14,11 @@ export interface Temper {
   // how likely he is to slide down a ladder, and to have a grenade on him
   slides: number;
   bombs: number;
+  // how likely he is to make a mess of getting over something in his way, each time he tries
+  balks: number;
 }
 
-export const ORDINARY: Temper = { caution: 1, aims: 1, notices: 7, hears: { loud: 8, quiet: 0 }, fetches: 4, raids: 0.25, slides: 0.35, bombs: 0 };
+export const ORDINARY: Temper = { caution: 1, aims: 1, notices: 7, hears: { loud: 8, quiet: 0 }, fetches: 4, raids: 0.25, slides: 0.35, bombs: 0, balks: 0.2 };
 
 // how many whole difficulties there are from the start of the game to where it is as hard as it gets
 export const LEVELS = 7;
@@ -24,7 +26,7 @@ export const LEVELS = 7;
 // from the start of the game to the end of it, by how far he has come, from 0 to 1
 export function temperAt(hardness: number): Temper {
   const ramp = (early: number, late: number): number => early + (late - early) * hardness;
-  return { caution: ramp(1.5, 0.5), aims: ramp(1.3, 0.5), notices: ramp(5, 11), hears: { loud: ramp(6, 20), quiet: ramp(0, 10) }, fetches: ramp(3, 7), raids: ramp(0.1, 0.6), slides: ramp(0.1, 0.75), bombs: Math.max(0, ramp(-0.12, 0.32)) };
+  return { caution: ramp(1.5, 0.5), aims: ramp(1.3, 0.5), notices: ramp(5, 11), hears: { loud: ramp(6, 20), quiet: ramp(0, 10) }, fetches: ramp(3, 7), raids: ramp(0.1, 0.6), slides: ramp(0.1, 0.75), bombs: Math.max(0, ramp(-0.12, 0.32)), balks: ramp(0.5, 0.05) };
 }
 
 // how many are awake and after him at a time

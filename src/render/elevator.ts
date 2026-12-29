@@ -5,8 +5,8 @@ import { BLACK, Brush, GREY, type Paint, shaded } from './brush.ts';
 
 const STEEL = 0xb4bbc2, INSIDE = 0xe9e4d4, SHAFT = 0x2b2f33, GREEN = 0x35c04a, RED = 0xe0322b, UNLIT = 0x4a4f55;
 const FRAME = 0.12, HALF = LIFT.width / 2;
-// how much of the doors is left to see once he is behind them
-const SEEN_THROUGH = 0.4;
+// how much of the doors is left to see once he is behind them, and while it goes
+const SEEN_THROUGH = { still: 0.4, moving: 0.58 };
 // the car goes past this much of the slab it stops at
 const SILL = 0.3;
 const ROPES = [-0.12, 0.12];
@@ -30,14 +30,14 @@ export function carArt({ lift, y }: Elevator): Paint[] {
 export const insideCar = ({ lift }: Elevator, { x, y }: Point): Point => ({ x: Math.max(lift.x - HALF, Math.min(lift.x + HALF, x)), y });
 
 // two of them, each into the wall on its own side
-export function leavesArt({ lift, y, gap }: Elevator, floor = y, his = false): Paint[] {
+export function leavesArt({ lift, y, gap, state }: Elevator, floor = y, his = false): Paint[] {
   const brush = new Brush({ x: lift.x, y: floor }), open = floor === y ? gap * HALF : 0;
   if (open < HALF) for (const side of [-1, 1]) {
     brush.box(side * open, 0, side * HALF, LIFT.height, STEEL, BLACK, 1.5);
     const groove = side * (open + HALF * 0.5);
     if (Math.abs(groove) < HALF) brush.line([[groove, 0.15], [groove, LIFT.height - 0.15]], shaded(STEEL, 0.8), 1.2);
   }
-  return his ? brush.paints.map(paint => ({ ...paint, opacity: SEEN_THROUGH })) : brush.paints;
+  return his ? brush.paints.map(paint => ({ ...paint, opacity: SEEN_THROUGH[state === 'moving' ? 'moving' : 'still'] })) : brush.paints;
 }
 
 // what is on the wall of one floor, with the doors as they are there

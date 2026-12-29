@@ -3,7 +3,7 @@ import { Door } from '../../src/sim/items.ts';
 import { Level, type Thing } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { Simulation, STEP } from '../../src/sim/simulation.ts';
-import { Hero } from '../../tools/hero.ts';
+import { Hero } from '../../src/sim/hero.ts';
 
 const DOOR = 1.6, SEEDS = [1, 2, 4, 6, 7, 9];
 type DoorThing = Extract<Thing, { kind: 'door' }>;

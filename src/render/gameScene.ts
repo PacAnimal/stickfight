@@ -4,7 +4,7 @@ import Phaser from 'phaser';
 import { blessing, glow, lit } from './blessing.ts';
 import { explosion, EXPLOSION_SECONDS, OLIVE } from './explosion.ts';
 import { Demo, SCENES, type Scene } from '../sim/demo.ts';
-import { Showdown } from '../sim/showdown.ts';
+import { Playthrough } from '../sim/playthrough.ts';
 import { LEVEL_START, START_WALL, type Interior } from '../sim/level.ts';
 import { Simulation, STEP, WALL_TOP, type Prop, type Rect } from '../sim/simulation.ts';
 import { difficultyOf } from '../sim/temper.ts';
@@ -47,7 +47,6 @@ const SLOWED_PITCH = -7;
 const HIT_STOP_SECONDS = { thrown: 0.09, combo: 0.17, blast: 0.06 };
 const SHAKE = { milliseconds: { thrown: 160, combo: 160, blast: 420 }, strength: { thrown: 0.006, combo: 0.013, blast: 0.024 } };
 // the film: closer, wider when they spread out, black bars above and below
-const FILM = { closest: 4.2, widest: 6.4, bar: 0.09, floor: 0.05, headroom: 2.3, overhead: 1.3, ease: 2.5, reach: 4.5 };
 // he can shift this far without the camera minding, metres. breathing and swaying take less
 // more when he stands still, so that breathing never reaches the end of it
 const SLACK = { x: 0.1, still: 0.2, height: 0.2, ease: 4 };
@@ -60,7 +59,6 @@ const BAR = { width: 2.4, height: 0.13, own: 0.2, margin: 0.25, gap: 0.25, row: 
 // the last man in the fight scene. a share of the height of the picture, and seconds
 // over him while he is dead, in metres, bobbing up and down
 const PROMPT = { text: 'Press any key to resurrect', above: 1.1, bob: 0.06, pace: 2.5, margin: 0.2 };
-const TITLE = { name: 'THE DOORMAN', at: 0.7, band: 0.16, opens: 0.12, seconds: 1.8 };
 // metres on the screen, and how many metres of the world go into one of them. large is a share of the picture
 const MAP = {
   width: 3, height: 1.55, margin: 0.2, scale: 15, smallest: 60, large: 0.86, him: 0.05,
@@ -82,8 +80,8 @@ const KEYS: Record<string, Control> = {
 
 export interface GameHandle {
   readonly sim: Simulation;
-  // the fight that shift+Q plays, while it plays
-  readonly show: Showdown | null;
+  // the game that shift+Q on the title plays by itself, while it plays
+  readonly show: Playthrough | null;
   // the scene behind the title, while that is up
   readonly demo: string | null;
   // what the music goes by, from 0 to 1
@@ -99,8 +97,6 @@ export interface GameHandle {
   readonly bars: HealthBar[];
   // the arrow that points the way, while it does
   readonly arrow: Point | null;
-  // who is being introduced
-  readonly title: string | null;
   readonly prompt: string | null;
   // from 1 to 6, in the corner
   readonly difficulty: string | null;
@@ -123,7 +119,7 @@ export class GameScene extends Phaser.Scene {
   // what plays behind the title, until somebody presses space. any option goes straight to the game
   private demo: Demo | null = window.location.search ? null : this.nextDemo(null);
   private sim = this.demo?.sim ?? this.newGame();
-  private show: Showdown | null = null;
+  private show: Playthrough | null = null;
   private view: View = this.demo ? this.stage() : opening(this.sim);
   private slack = SLACK.still;
   // what the film camera is moving towards
@@ -134,7 +130,6 @@ export class GameScene extends Phaser.Scene {
   private pen!: Phaser.GameObjects.Graphics;
   private ammo!: Phaser.GameObjects.Text;
   private difficulty!: Phaser.GameObjects.Text;
-  private title!: Phaser.GameObjects.Text;
   private prompt!: Phaser.GameObjects.Text;
   private skeletons = false;
   private seen = new Seen();
@@ -168,10 +163,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   // from the title to the start of the level
-  private begin(): void {
+  private begin(show: Playthrough | null = null): void {
     this.demo = null;
     this.scene.stop('intro');
-    this.play(null);
+    this.play(show);
   }
 
   // all of them in some order, then all of them again
@@ -197,7 +192,6 @@ export class GameScene extends Phaser.Scene {
     this.pen = this.add.graphics();
     this.ammo = this.add.text(0, 0, '', { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 28, color: '#000' }).setOrigin(0, 0.5).setVisible(false);
     this.difficulty = this.add.text(0, 0, '', { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 22, color: '#000', stroke: '#fff', strokeThickness: 5 }).setOrigin(0, 1).setVisible(false);
-    this.title = this.add.text(0, 0, TITLE.name, { fontFamily: 'sans-serif', fontStyle: 'bold italic', fontSize: 64, color: '#fff', padding: { x: 12 } }).setOrigin(0.5).setVisible(false);
     this.prompt = this.add.text(0, 0, PROMPT.text, { fontFamily: 'sans-serif', fontStyle: 'bold', fontSize: 34, color: '#000', stroke: '#fff', strokeThickness: 8 }).setOrigin(0.5).setVisible(false);
     for (const [code, control] of Object.entries(KEYS)) {
       const key = this.input.keyboard!.addKey(code);
@@ -207,16 +201,16 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard!.on('keydown', ({ key, repeat }: KeyboardEvent) => {
       // not left to the title, which is not there yet for the first few frames
       if (this.demo && key === ' ') return this.begin();
+      if (this.demo && key === 'Q' && !repeat) return this.begin(new Playthrough(this.seed()));
       if (this.demo) return;
       if (!repeat) this.sim.resurrect();
-      if (key === 'Q' && !repeat) this.play(this.show ? null : new Showdown(this.seed()));
       if (key === 'W' && !repeat) this.skeletons = !this.skeletons;
       if (key.toLowerCase() === 'n' && !repeat && this.music) this.music.on = !this.music.on;
       if (key.toLowerCase() === 'm' && !repeat) this.largeMap = !this.largeMap;
       if (key === 'Escape' && this.show) this.play(null);
     });
     this.game.events.on(Phaser.Core.Events.BLUR, () => this.down.clear());
-    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, demo: () => this.demo?.scene.name ?? null, tension: () => this.tension.value, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), title: () => this.title.visible ? this.title.text : null, prompt: () => this.prompt.visible ? this.prompt.text : null, difficulty: () => this.difficulty.visible ? this.difficulty.text : null, version: () => this.scene.isActive('intro') ? this.scene.get<IntroScene>('intro').shownVersion : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
+    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, demo: () => this.demo?.scene.name ?? null, tension: () => this.tension.value, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), prompt: () => this.prompt.visible ? this.prompt.text : null, difficulty: () => this.difficulty.visible ? this.difficulty.text : null, version: () => this.scene.isActive('intro') ? this.scene.get<IntroScene>('intro').shownVersion : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
     window.__game = {
       get sim() { return current.sim(); },
       get show() { return current.show(); },
@@ -230,7 +224,6 @@ export class GameScene extends Phaser.Scene {
       toScreen: p => this.toScreen(p),
       heard: this.heard,
       get ammo() { return current.ammo(); },
-      get title() { return current.title(); },
       get prompt() { return current.prompt(); },
       get difficulty() { return current.difficulty(); },
       get version() { return current.version(); },
@@ -282,7 +275,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   // the fight takes the stage, or hands it back
-  private play(show: Showdown | null, sim = show?.sim ?? this.newGame()): void {
+  private play(show: Playthrough | null, sim = show?.sim ?? this.newGame()): void {
     this.show = show;
     this.sound.stopByKey('elevatorMusic');
     this.sim = sim;
@@ -358,8 +351,7 @@ export class GameScene extends Phaser.Scene {
   private follow(seconds: number): void {
     this.slack += ((this.sim.stickman.action === 'idle' ? SLACK.still : SLACK.x) - this.slack) * (1 - Math.exp(-SLACK.ease * seconds));
     const camera = this.cameras.main, hero = this.sim.stickman.ragdoll.centre().x;
-    if (this.show) this.view = this.frame(hero, 1 - Math.exp(-FILM.ease * seconds));
-    else if (this.demo) this.view = { ...this.view, x: this.view.x + (within(this.view.x, hero, this.slack) - this.view.x) * (1 - Math.exp(-CUT.ease * seconds)) };
+    if (this.demo) this.view = { ...this.view, x: this.view.x + (within(this.view.x, hero, this.slack) - this.view.x) * (1 - Math.exp(-CUT.ease * seconds)) };
     else if (this.sim.level) this.view = this.travel(1 - Math.exp(-JOURNEY.ease * seconds));
     else this.view = { x: within(this.view.x, hero, this.slack), y: 0, height: VIEW_HEIGHT_METRES };
     camera.setZoom(camera.height / (this.view.height * PIXELS_PER_METRE));
@@ -385,20 +377,9 @@ export class GameScene extends Phaser.Scene {
 
   private floorMargin(): number {
     if (this.demo) return this.demo.scene.view.below;
-    if (this.show) return this.view.height * (FILM.bar + FILM.floor);
     return this.sim.level ? JOURNEY.floor : GROUND_FROM_BOTTOM_METRES;
   }
 
-  // eases towards a shot with him and everybody near him in it
-  private frame(hero: number, ease: number): View {
-    const xs = [hero, ...this.sim.crew.map(({ figure }) => figure.ragdoll.centre().x).filter(x => Math.abs(x - hero) < FILM.reach)];
-    const left = Math.min(...xs), right = Math.max(...xs), { width, height } = this.cameras.main;
-    const { clinging, ragdoll } = this.sim.stickman, lifted = this.sim.crew.filter(({ figure }) => figure.action === 'held').map(({ figure }) => figure.ragdoll.centre().y + FILM.overhead);
-    const top = Math.max((clinging ? this.sim.balcony!.y : ragdoll.floor().height) + FILM.headroom, ...lifted), seen = 1 - 2 * FILM.bar - FILM.floor;
-    const wanted = Phaser.Math.Clamp(Math.max((right - left + 3) * height / width, top / seen), FILM.closest, FILM.widest);
-    this.shot = { y: 0, x: within(this.shot.x, (left + right + hero) / 3, this.slack), height: within(this.shot.height, wanted, SLACK.height) };
-    return { y: 0, x: this.view.x + (this.shot.x - this.view.x) * ease, height: this.view.height + (this.shot.height - this.view.height) * ease };
-  }
 
   // css pixels
   private toScreen({ x, y }: Point): Point {
@@ -507,11 +488,9 @@ export class GameScene extends Phaser.Scene {
     const arrow = this.sim.signpost?.arrow;
     if (arrow && !this.sim.departed && !this.demo) this.polygon(arrowShape(arrow.at, arrow.angle), 0x000000, arrow.opacity);
     if (this.demo) return;
-    if (this.show) this.letterbox();
     this.drawHud();
     this.drawMap();
     this.drawDifficulty();
-    this.titleCard();
     this.drawPrompt();
   }
 
@@ -697,12 +676,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private letterbox(): void {
-    const camera = this.cameras.main, { height } = this.view, wide = camera.width / camera.zoom / PIXELS_PER_METRE;
-    const x = camera.midPoint.x / PIXELS_PER_METRE - wide, floor = -this.floorMargin(), bar = height * FILM.bar;
-    this.pen.fillStyle(0x000000);
-    for (const y of [floor, floor + height - bar]) this.fill([{ x, y: y - (y === floor ? 1 : 0) }, { x: x + 2 * wide, y: y - (y === floor ? 1 : 0) }, { x: x + 2 * wide, y: y + bar + (y === floor ? 0 : 1) }, { x, y: y + bar + (y === floor ? 0 : 1) }]);
-  }
 
   private drawPrompt(): void {
     const { sim } = this, { left, right } = this.across(), { x, y } = sim.stickman.ragdoll.centre(), scale = this.view.height / VIEW_HEIGHT_METRES;
@@ -712,21 +685,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   // a name for the last one, slammed onto a black band that opens and shuts
-  private titleCard(): void {
-    const age = this.show?.bossSeconds ?? -1, camera = this.cameras.main, { height } = this.view;
-    this.title.setVisible(age >= 0 && age < TITLE.seconds);
-    if (!this.title.visible) return;
-    const open = Math.min(1, age / TITLE.opens, (TITLE.seconds - age) / TITLE.opens), slam = 1 + 1.5 * Math.max(0, 1 - age / TITLE.opens);
-    const wide = camera.width / camera.zoom / PIXELS_PER_METRE, x = camera.midPoint.x / PIXELS_PER_METRE, y = -this.floorMargin() + height * TITLE.at, half = height * TITLE.band * open / 2;
-    this.pen.fillStyle(0x000000).fillRect(...[x - wide, -y - half, 2 * wide, 2 * half].map(metres => metres * PIXELS_PER_METRE) as [number, number, number, number]);
-    this.title.setPosition(x * PIXELS_PER_METRE, -y * PIXELS_PER_METRE).setScale(slam * height / VIEW_HEIGHT_METRES, slam * open * height / VIEW_HEIGHT_METRES);
-  }
 
   // him in the middle with his rounds below, and everybody else on the side they are on
   private drawHud(): void {
     const camera = this.cameras.main, wide = camera.width / camera.zoom / PIXELS_PER_METRE, middle = camera.midPoint.x / PIXELS_PER_METRE;
     const scale = Math.min(this.view.height / VIEW_HEIGHT_METRES, wide / HUD_WIDTH), { width, height, own, margin, gap, row } = BAR;
-    const top = this.view.y + this.view.height * (1 - (this.show ? FILM.bar : 0)) - this.floorMargin() - margin * scale;
+    const top = this.view.y + this.view.height - this.floorMargin() - margin * scale;
     this.healthBar({ x: middle - width * scale / 2, top, width: width * scale, height: own * scale }, this.healthBars.own, 0x000000);
     for (const bar of this.healthBars.bars) {
       const sign = bar.side === 'left' ? -1 : 1, from = middle + sign * (width / 2 + gap) * scale;

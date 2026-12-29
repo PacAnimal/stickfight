@@ -80,8 +80,10 @@ const OTHER_FLOOR = 0.7;
 const LOOKING_ROUND = 9;
 const AGAINST_THE_WALL = 0.9;
 // walking this long without getting anywhere, something is in the way: over it, or a boot in it
-const HELD_UP_SECONDS = 0.5;
-const GETTING_NOWHERE = 0.25;
+// walking and getting no further than this, metres, for this long
+const HELD_UP = { seconds: 0.5, metres: 0.12 };
+// how long he gets over failing to get over it
+const BALKED_SECONDS = 1.6;
 // where he stands to go up or jump down, and how close that has to be
 const RUN_UP_TO_WALL = 0.5;
 const AT_THE_EDGE = 0.5;
@@ -164,8 +166,10 @@ export class Fighter {
   private jumper: boolean | null = null;
   // on his way in through a window
   private enters = false;
-  private heldUp = 0;
+  private heldUp = { x: 0, seconds: 0 };
   private shoves = 0;
+  // seconds before he has another go at whatever he failed to get over, on purpose
+  private balked = 0;
   private fetching: { item: Item; time: number; tempted: number } | null = null;
   private dice: number;
   private readonly willing: number;
@@ -236,12 +240,20 @@ export class Fighter {
   }
 
   private unblock(self: Stickman, input: Input, { ledges }: Terrain, dt: number): Input {
-    const walks = ledges.length > 0 && self.action === 'walk' && input.left !== input.right && !input.up;
-    this.heldUp = walks && Math.abs(self.ragdoll.velocity().x) < GETTING_NOWHERE ? this.heldUp + dt : 0;
-    if (this.heldUp < HELD_UP_SECONDS) return input;
-    this.heldUp = 0;
+    const walks = ledges.length > 0 && self.action === 'walk' && input.left !== input.right && !input.up, { x } = self.ragdoll.centre();
+    if (this.balked > 0) return (this.balked -= dt) > 0 && walks ? { ...input, left: false, right: false } : input;
+    if (!walks || Math.abs(x - this.heldUp.x) > HELD_UP.metres) this.heldUp = { x, seconds: 0 };
+    else this.heldUp.seconds += dt;
+    if (this.heldUp.seconds < HELD_UP.seconds) return input;
+    this.heldUp = { x, seconds: 0 };
+    // some jump at it from too close, fall back and need a moment
+    if (this.roll() < this.temper.balks) {
+      this.balked = BALKED_SECONDS;
+      return { ...input, left: false, right: false, up: true };
+    }
     return this.shoves++ % 2 === 0 ? { ...input, heavyKick: true } : { ...input, up: true };
   }
+
 
   // the shut doors between them, nearest first
   private shutDoors(self: Stickman, foe: Stickman, { doors }: Terrain): Door[] {

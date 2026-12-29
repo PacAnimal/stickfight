@@ -4,7 +4,7 @@ import { Level, type Stretch } from '../../src/sim/level.ts';
 import { SHOPS } from '../../src/sim/rooms.ts';
 import { Simulation, STEP } from '../../src/sim/simulation.ts';
 import { difficultyOf } from '../../src/sim/temper.ts';
-import { Hero } from '../../tools/hero.ts';
+import { Hero } from '../../src/sim/hero.ts';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8], PAST = 40;
 

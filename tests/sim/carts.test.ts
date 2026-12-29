@@ -47,6 +47,15 @@ describe('a shopping cart', () => {
     expect(player.now.health).toBe(100);
   });
 
+  it('behind him, is only ever sent away from him', () => {
+    for (const keys of ['lightKick 0.05, wait 2', 'heavyKick 0.05, wait 2', 'down 0.5, down+heavyKick 0.05, down 2']) {
+      const player = shop(-0.7);
+      player.play(keys);
+      expect(player.now.health, keys).toBe(100);
+      expect(cartX(player), keys).toBeLessThan(-0.6);
+    }
+  });
+
   it('goes through furniture and shop windows', () => {
     const player = shop(0.8, { fittings: [{ kind: 'stand', x: 2.4, y: 0 }], things: [{ kind: 'pane', x: 3.4, y: 0 }] });
     const wrecked = eventsOf(player.play('heavyKick 0.05, wait 1.5'), 'wreck').map(({ what }) => what);

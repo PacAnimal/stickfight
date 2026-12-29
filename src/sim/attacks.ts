@@ -1301,15 +1301,22 @@ export const CRAMPED: Partial<Record<ItemKind, Move[]>> = {
 // full of foam and made of steel, swung by its neck
 const CLOBBERED: { blow: Blow; finish: Blow } = { blow: { damage: 16, launch: [2.2, 0.5], spin: 0, knockdown: false, buckles: true }, finish: { damage: 28, launch: [5, 3], spin: 4, knockdown: true } };
 export const EXTINGUISHER_MOVES: Partial<Record<AttackKind, Move[]>> = {
+  // heavy, so he swings it round him with both hands, and only now and then pokes
   lightPunch: [
     // the bottom of it, straight into his face
     bat(pose(4, -8, [22, -12, 88], [-22, -26, 78], [10, 120], [30, 130]), [pose(-16, -10, [46, -8, 88], [-38, -38, 58], [88, 94], [70, 84])], [92], 96, [0.13, 0.2, 0.16], { ...CLOBBERED, lunge: 2.4 }),
-    // round from the side
-    bat(pose(8, -4, [24, -14, 88], [-22, -28, 78], [40, 140], [20, 120]), [pose(-6, -8, [38, -8, 88], [-32, -32, 64], [84, 104], [30, 80]), pose(-14, -8, [46, -8, 88], [-36, -40, 58], [90, 88], [-30, 40])], [150, 96, 84], 190, [0.14, 0.22, 0.17], { ...CLOBBERED, lunge: 2, late: 0.08, crosses: [70, -36] }),
-    // up from the floor, under his chin
-    bat(pose(-14, -14, [32, -26, 88], [-22, -40, 74], [-14, 4], [10, 40]), [pose(-6, -8, [36, -14, 88], [-28, -34, 70], [40, 60], [30, 60]), pose(10, -2, [36, -6, 88], [-30, -28, 66], [108, 124], [80, 110])], [10, 70, 128], -8, [0.14, 0.2, 0.17], { ...CLOBBERED, lunge: 2 }),
-    // both hands, down on top of him
-    bat(pose(10, 0, [22, -12, 88], [-26, -30, 76], [140, 190], [132, 184]), [pose(-8, -10, [40, -10, 88], [-32, -34, 64], [108, 124], [102, 118]), pose(-24, -16, [54, -16, 88], [-40, -48, 54], [74, 68], [70, 64])], [150, 90, 58], 200, [0.15, 0.2, 0.18], { ...CLOBBERED, lunge: 2.6 }),
+    // level, round into his ribs
+    swing(pose(6, -4, [24, -14, 88], [-20, -28, 78], [40, 146], [50, 152]), pose(-12, -8, [46, -8, 88], [-36, -40, 60], [80, 92], [72, 90]), pose(-8, -8, [46, -8, 88], [-36, -40, 60], [90, 112], [82, 110]), [170, 92, 116], [130, -75], [0.13, 0.22, 0.17], { ...CLOBBERED, lunge: 2.2, late: 0.07 }),
+    // back the other way, from over his far shoulder
+    swing(pose(-6, -10, [32, -24, 88], [-26, -40, 72], [16, 86], [24, 90]), pose(-14, -10, [52, -8, 88], [-40, -46, 54], [74, 86], [66, 82]), pose(-8, -8, [50, -8, 88], [-40, -46, 54], [76, 98], [68, 94]), [90, 88, 98], [-120, 90], [0.13, 0.22, 0.17], { ...CLOBBERED, lunge: 2.3, late: 0.07 }),
+    // round and up into the side of his head
+    swing(pose(2, -10, [28, -20, 88], [-22, -36, 74], [24, 110], [34, 116]), pose(-6, -4, [42, -8, 88], [-34, -36, 62], [96, 110], [88, 106]), pose(4, 0, [40, -8, 88], [-32, -34, 64], [114, 146], [106, 142]), [120, 112, 158], [125, -85], [0.14, 0.22, 0.17], { ...CLOBBERED, lunge: 2.1, late: 0.07 }),
+    // round and down across his collarbone
+    swing(pose(10, -2, [30, -20, 88], [-22, -36, 74], [80, 170], [88, 176]), pose(-18, -12, [52, -10, 88], [-40, -46, 54], [76, 84], [68, 82]), pose(-22, -14, [54, -10, 88], [-40, -46, 54], [58, 66], [52, 64]), [205, 84, 60], [130, -80], [0.15, 0.22, 0.18], { ...CLOBBERED, lunge: 2.5, late: 0.07 }),
+    // up from the floor and round, under his chin
+    swing(pose(-14, -14, [32, -26, 88], [-22, -40, 74], [-14, 40], [10, 60]), pose(-6, -8, [36, -14, 88], [-28, -34, 70], [60, 80], [50, 76]), pose(10, -2, [36, -6, 88], [-30, -28, 66], [112, 128], [86, 112]), [20, 90, 132], [110, -70], [0.14, 0.22, 0.17], { ...CLOBBERED, lunge: 2, late: 0.06 }),
+    // one way and back again, the weight of it doing the work
+    swing(pose(6, -4, [24, -14, 88], [-20, -28, 78], [40, 146], [50, 152]), pose(-12, -8, [48, -8, 88], [-36, -42, 58], [80, 90], [72, 88]), pose(-10, -6, [48, -8, 88], [-36, -42, 58], [86, 98], [78, 96]), [166, 88, 102], [115, -80, 90], [0.13, 0.42, 0.18], { twice: true, round: true, lunge: 1.8, late: 0.07, blow: { damage: 12, launch: [0.8, 0.2], spin: 0, knockdown: false }, finish: CLOBBERED.finish }),
   ],
   heavyPunch: [
     // once round with it first

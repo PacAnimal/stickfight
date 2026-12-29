@@ -166,6 +166,21 @@ describe('a fire extinguisher in his hands', () => {
     expect(EXTINGUISHER_MOVES.lightPunch!.length).toBeGreaterThan(2);
   });
 
+  it('is mostly swung round him, and only now and then poked with', () => {
+    const swung = EXTINGUISHER_MOVES.lightPunch!.filter(move => {
+      const player = facing(1.1, 1, 'extinguisher', 1000), him = player.sim.stickman, turns: number[] = [];
+      player.play('lightPunch 0.02');
+      him.attack!.strikes[0]!.move = move;
+      for (let i = 0; i < 100; i++) {
+        player.wait(1 / 120);
+        if (him.attack?.phase === 'strike') turns.push(him.twist * 180 / Math.PI);
+      }
+      return Math.max(...turns) > 80 && Math.min(...turns) < -55;
+    });
+    expect(swung.length).toBeGreaterThanOrEqual(5);
+    expect(swung.length / EXTINGUISHER_MOVES.lightPunch!.length).toBeGreaterThan(0.7);
+  });
+
   it('is thrown with the heavy one, and takes somebody off his feet', () => {
     for (const seed of SEEDS) {
       const player = facing(2.5, seed, 'extinguisher', 1000), [hit] = hits(player, 'heavyPunch 0.05, wait 0.8');

@@ -8,7 +8,7 @@ import { Showdown } from '../src/sim/showdown.ts';
 import { Simulation } from '../src/sim/simulation.ts';
 import { BONE_NAMES } from '../src/sim/skeleton.ts';
 import { BULLET_TIME, NO_INPUT, type Control, type Input, type Stickman } from '../src/sim/stickman.ts';
-import { Hero } from './hero.ts';
+import { Hero } from '../src/sim/hero.ts';
 
 // off the ground, neither rising nor falling. a jump is this slow for a tenth of a second
 const HOVERS = { speed: 0.6, high: 0.15, seconds: 0.3 };

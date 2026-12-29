@@ -121,6 +121,21 @@ describe('diving through a window', () => {
     expect(sim.stickman.ragdoll.embedded).toBe(false);
   });
 
+  // across the street with too little speed to get there
+  it('lets him fall back into the street if he never gets to it', () => {
+    const { player, sim } = house('window');
+    stand(sim, -0.4, UPSTAIRS);
+    player.wait(0.3);
+    player.play('run 0.05, right 0.4, right+up 0.1');
+    for (let i = 0; i < 60 && !sim.stickman.ragdoll.ghost; i++) player.play('right 0.0084');
+    expect(sim.stickman.ragdoll.ghost).toBe(true);
+    sim.stickman.ragdoll.addVelocity(-sim.stickman.ragdoll.velocity().x, 0);
+    player.wait(3);
+    expect(sim.stickman.ragdoll.ghost).toBe(false);
+    expect(sim.stickman.ragdoll.centre().y).toBeGreaterThan(0);
+    expect(sim.stickman.ragdoll.floor().height).toBeCloseTo(0, 1);
+  });
+
   it('is not what a jump next to a wall does', () => {
     const { player, sim } = house('pane');
     stand(sim, FRONT + 1.2, UPSTAIRS);

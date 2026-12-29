@@ -400,8 +400,8 @@ export class Ragdoll {
       this.buried = true;
       return;
     }
-    // whatever of him is in the ground comes out first, or he falls through it
-    if (this.buried && this.digOut()) return;
+    // whatever of him is in the ground comes out first, or he falls through it, or hangs in it for ever
+    if ((this.buried || (this.snagged && this.deep().length > 0)) && this.digOut()) return;
     if (this.snagged) {
       this.snagged = this.own.some(name => this.sunk(name, 0, 0));
       if (this.snagged) for (const name of LIMBS) if (this.own.includes(name)) this.collide(name, 0);
