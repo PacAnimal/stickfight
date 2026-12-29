@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { shards, SHATTER_SECONDS } from '../../src/render/shapes.ts';
-import { Level, LEVEL_START, STANDING_ROOM, type Ground, type Stretch } from '../../src/sim/level.ts';
+import { blank, Level, LEVEL_START, STANDING_ROOM, type Ground, type Stretch } from '../../src/sim/level.ts';
 import { HEALTH_KIT } from '../../src/sim/healthKit.ts';
 import { ROOMS, type Theme } from '../../src/sim/rooms.ts';
 import { DECOR } from '../../src/sim/scenery.ts';
@@ -10,7 +10,7 @@ import { eventsOf } from './helpers.ts';
 import { NO_INPUT } from '../../src/sim/stickman.ts';
 
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
-const FAR = 400;
+const FAR = 540;
 // as high as he gets by jumping and pulling himself up
 const JUMPED = 3;
 
@@ -19,11 +19,11 @@ const ladderTo = ({ ladders }: Stretch, from: number, to: number, low: number, h
 
 // the ordinary buildings, with no gate at the end
 function grown(seed: number): Stretch {
-  const level = new Level(seed, Infinity), all: Stretch = { solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], lifts: [], things: [], posts: [] };
+  const level = new Level(seed, Infinity), all = blank();
   for (let to = 20; to <= FAR; to += 20) {
     const more = level.grow(to);
     if (!more) continue;
-    for (const key of ['walls', 'interiors', 'fittings', 'grounds', 'platforms', 'ledges', 'ladders', 'stairs', 'things', 'posts'] as const) (all[key] as unknown[]).push(...more[key]);
+    for (const key of ['walls', 'interiors', 'fittings', 'grounds', 'platforms', 'ledges', 'ladders', 'stairs', 'lifts', 'belts', 'things', 'posts'] as const) (all[key] as unknown[]).push(...more[key]);
   }
   return all;
 }
@@ -113,7 +113,7 @@ describe('a level', () => {
       ...room, ladders: ladders.filter(({ x, from: foot }) => foot === room.y && x > room.from && x < room.to), things: fittings.filter(({ kind, x, y }) => kind !== 'lamp' && y === room.y && x > room.from && x < room.to),
     })));
     // few houses are that near, so it takes more levels to find some
-    const early = rooms(0, 90, Array.from({ length: 80 }, (_, i) => i + 1)).filter(({ theme }) => theme !== 'tunnel' && theme !== 'walkway'), late = rooms(180, 390);
+    const early = rooms(0, 90, Array.from({ length: 80 }, (_, i) => i + 1)).filter(({ theme }) => theme !== 'tunnel' && theme !== 'walkway'), late = rooms(180, 530);
 
     it('start out simple, with white walls, one floor and the light on', () => {
       expect(early.length).toBeGreaterThan(3);
@@ -122,7 +122,8 @@ describe('a level', () => {
 
     it('get fuller, darker and more different', () => {
       const clutter = (some: typeof late): number => some.reduce((sum, { things }) => sum + things.length, 0) / some.reduce((sum, { from, to }) => sum + to - from, 0);
-      expect(clutter(late)).toBeGreaterThan(1.4 * clutter(rooms(0, 110)));
+      // what stands in a shop is larger, and escalators need their room
+      expect(clutter(late.filter(({ theme }) => ROOMS[theme].after < Infinity))).toBeGreaterThan(1.4 * clutter(rooms(0, 110)));
       expect(late.filter(({ dark }) => dark).length / late.length).toBeGreaterThan(0.25);
       expect(new Set(late.map(({ theme }) => theme).filter(theme => ROOMS[theme].after < Infinity))).toEqual(new Set((Object.keys(ROOMS) as Theme[]).filter(theme => theme !== 'bare' && ROOMS[theme].after < Infinity)));
     });

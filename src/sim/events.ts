@@ -5,7 +5,7 @@ import type { Point } from './ragdoll.ts';
 import type { DecorKind, PartKind, Shed } from './scenery.ts';
 import type { BoneName } from './skeleton.ts';
 
-export type Gore = 'pierce' | 'withdraw' | 'heartbeat' | 'crush' | 'slap' | 'snap' | 'clank' | 'inflate' | 'flick';
+export type Gore = 'pierce' | 'withdraw' | 'heartbeat' | 'crush' | 'slap' | 'snap' | 'clank' | 'inflate' | 'flick' | 'pulp' | 'thud';
 export type Material = 'concrete' | 'wood' | 'leather' | 'rubber' | 'steel' | 'brass' | 'glass' | 'flesh';
 // what it sounds like to walk there
 export type Surface = 'floor' | 'carpet' | 'parquet' | 'tiles' | 'grating' | 'street' | 'wet' | 'stairs' | 'rung' | 'crate';
@@ -44,9 +44,9 @@ export type SimEvent = Point & { strength: number } & (
   // a crate to pieces, from its middle
   | { kind: 'smash'; direction: number; size: number; angle: number }
   // something that stood there for show, or a window, from its middle, and the weapon that did it
-  | { kind: 'wreck'; what: DecorKind | PartKind | 'pane'; by?: ItemKind; direction: number; width: number; height: number; serial: number }
+  | { kind: 'wreck'; what: DecorKind | PartKind | 'pane' | 'cart'; by?: ItemKind; direction: number; width: number; height: number; serial: number }
   // bits of it as it is hit, and whether something larger came off
-  | { kind: 'chip'; what: DecorKind | 'crate'; by?: ItemKind; off: boolean; direction: number; width: number; height: number; serial: number }
+  | { kind: 'chip'; what: DecorKind | 'crate' | 'cart'; by?: ItemKind; off: boolean; direction: number; width: number; height: number; serial: number }
   // something catches fire, or has not gone out yet
   | { kind: 'fire'; what: 'catch' | 'crackle' }
   // what comes out of it as it is hit, from its middle, whether it breaks or not
@@ -68,6 +68,9 @@ export type SimEvent = Point & { strength: number } & (
   | { kind: 'revived' }
   | { kind: 'grenade'; does: 'take' | 'pin' | 'throw' | 'bounce' }
   | { kind: 'elevator'; does: 'press' | 'denied' | 'start' | 'run' | 'stop' | 'ding' | 'open' | 'close' | 'music' }
+  // it goes on rattling as it rolls, and stairs that move hum until somebody stops them
+  | { kind: 'cart'; does: 'roll' | 'ram' }
+  | { kind: 'escalator'; does: 'hum' | 'halt' }
   | { kind: 'pills'; does: 'open' | 'take' | 'swallow' }
   | { kind: 'kit'; does: 'open' | 'rummage' | 'done' }
   // out of a punctured extinguisher, and how fast it goes

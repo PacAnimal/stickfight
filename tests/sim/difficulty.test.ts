@@ -11,7 +11,7 @@ describe('the further he gets', () => {
   it('the harder it is, from 1 to 8', () => {
     for (const seed of SEEDS) {
       const level = new Level(seed);
-      for (let x = 0; x < 900 && !level.complex; x += 10) level.grow(x);
+      for (let x = 0; x < 1100 && !level.complex; x += 10) level.grow(x);
       const { from, y } = level.complex!;
       const way = [0, 50, 100, from - 5].map(x => level.hardness({ x, y: 0 })), down = [0, 10, 20, 45, 200].map(deep => level.hardness({ x: from + 10, y: y - deep }));
       for (const values of [way, down]) expect(values).toEqual(values.toSorted((a, b) => a - b));

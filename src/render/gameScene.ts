@@ -1,4 +1,5 @@
 import type { Elevator } from '../sim/elevator.ts';
+import type { Escalator } from '../sim/escalator.ts';
 import Phaser from 'phaser';
 import { blessing, glow, lit } from './blessing.ts';
 import { explosion, EXPLOSION_SECONDS, OLIVE } from './explosion.ts';
@@ -25,6 +26,8 @@ import { interiorShape, sewage, vista } from './walls.ts';
 import { barricade, DARK, doorArt, darkness, inTheDark, ladderShape, lampShape, lightCone, paneArt, wallShape } from './world.ts';
 import { Brush, type Paint } from './brush.ts';
 import { carArt, elevatorArt, elevatorLights, floorsOf, insideCar, leavesArt, shaftArt } from './elevator.ts';
+import { escalatorFront, escalatorShape } from './escalator.ts';
+import { cartArt } from './shopping.ts';
 import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, enemyColour, effectLines, enemies, faded, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, grenadeShape, itemShapes, keepsakeShape, LABEL_OFFSET, landings, muzzleFlash, propShape, shards, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
 
 const PIXELS_PER_METRE = 100;
@@ -477,6 +480,7 @@ export class GameScene extends Phaser.Scene {
     for (const figure of this.sim.figures()) if (!figure.riding) for (const { shape, colour } of belongings(figure)) this.capsule(this.away(figure, shape), colour);
     for (const { figure } of this.sim.crew) this.drawLaser(this.sim.laser(figure));
     if (stickman.swallowing) this.paint(pillBottle(stickman.ragdoll.end(`${stickman.swallowing}Forearm`, 'end'), 0.17, stickman.ragdoll.facing * 2.2));
+    for (const escalator of this.escalatorsInView()) this.paint(escalatorFront(escalator));
     for (const room of this.roomsInView()) this.paint(sewage(room, this.sim.time));
     // over whoever is on his way through
     for (const hole of holes) {
@@ -558,6 +562,10 @@ export class GameScene extends Phaser.Scene {
     return this.sim.elevators.filter(({ lift }) => this.inView(lift.x, 2)).flatMap(elevator => floorsOf(elevator).filter(y => Math.abs(y - this.view.y) < this.view.height).map((y): [Elevator, number] => [elevator, y]));
   }
 
+  private escalatorsInView(): Escalator[] {
+    return this.sim.escalators.filter(({ belt: { from, to } }) => this.inView((from + to) / 2, (to - from) / 2 + 1));
+  }
+
   // what is behind everybody, and the walls between the rooms
   private drawFurniture(): void {
     const { decor, lamps, level } = this.sim, hour = hourOf(new Date());
@@ -569,6 +577,8 @@ export class GameScene extends Phaser.Scene {
     }
     for (const kit of this.sim.kits) if (this.inView(kit.at.x) && high(kit.floor)) this.paint(kitArt(kit));
     for (const canister of this.sim.canisters) this.paint(canisterArt(canister));
+    for (const escalator of this.escalatorsInView()) this.paint(escalatorShape(escalator));
+    for (const cart of this.sim.carts) if (this.inView(cart.body.getPosition().x, 1)) this.paint(cartArt(cart));
     for (const ladder of level?.ladders ?? []) if (this.inView(ladder.x)) this.paint(ladderShape(ladder));
     for (const lamp of lamps) {
       if (!this.inView(lamp.x, 3) || !high(lamp.floor)) continue;

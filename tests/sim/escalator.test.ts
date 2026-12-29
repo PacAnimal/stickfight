@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { type Belt, Escalator, ESCALATOR, heightOn } from '../../src/sim/escalator.ts';
+import { blank } from '../../src/sim/level.ts';
+import { Playtester } from '../../src/sim/playtester.ts';
+import { STEP } from '../../src/sim/simulation.ts';
+import { NO_INPUT } from '../../src/sim/stickman.ts';
+import { expectIntact } from './helpers.ts';
+
+const STEPS = 20, RISE = STEPS * ESCALATOR.rise, RUN = STEPS * ESCALATOR.run;
+const belt = (climbs: boolean, up: 1 | -1 = 1): Belt => ({ from: 3, to: 3 + RUN, low: 0, high: RISE, up, climbs });
+// with a floor to get off on
+const place = (one: Belt): Playtester => {
+  const player = new Playtester({ props: false }), floor = one.up > 0 ? { from: one.to, to: one.to + 6 } : { from: one.from - 6, to: one.from };
+  player.sim.build({ ...blank(), belts: [one], platforms: [{ ...floor, y: one.high, thickness: 0.24 }] });
+  return player;
+};
+const feet = (player: Playtester): number => player.sim.stickman.feet().y;
+const x = (player: Playtester): number => player.now.centre.x;
+const putOn = (player: Playtester, at: number, one: Belt): void => player.sim.stickman.ride(heightOn(one, at)! + ESCALATOR.rise, at - x(player));
+
+describe('an escalator', () => {
+  it.each([[true, 1], [true, -1], [false, 1], [false, -1]] as const)('takes him along when he stands still, climbs %s, up %i', (climbs, up) => {
+    const one = belt(climbs, up), player = place(one), start = climbs === (up > 0) ? 5 : 8;
+    putOn(player, start, one);
+    player.wait(0.5);
+    const before = { x: x(player), y: feet(player) }, frames = player.wait(3), way = climbs ? up : -up;
+    expect((x(player) - before.x) * way).toBeCloseTo(3 * ESCALATOR.speed, 0);
+    expect((feet(player) - before.y) * (climbs ? 1 : -1)).toBeCloseTo(3 * ESCALATOR.speed * RISE / RUN, 0);
+    for (const { action, headTop, centre } of frames) {
+      expect(action).toBe('idle');
+      expect(headTop - centre.y).toBeGreaterThan(0.6);
+    }
+    expectIntact(frames);
+  });
+
+  it('is quicker to walk up when it goes the same way, and can be beaten when it does not', () => {
+    const takes = (climbs: boolean): number => {
+      const player = place(belt(climbs));
+      player.goTo(2.8);
+      return player.goTo(3 + RUN + 0.6).length;
+    };
+    const along = takes(true), against = takes(false);
+    expect(against).toBeGreaterThan(1.5 * along);
+  });
+
+  it('leaves him standing on the floor at the top', () => {
+    const one = belt(true), player = place(one);
+    putOn(player, 7, one);
+    player.wait(12);
+    expect(feet(player)).toBeCloseTo(RISE, 1);
+    expect(player.now.action).toBe('idle');
+    expect(x(player)).toBeLessThan(3 + RUN + 1);
+    const before = x(player);
+    player.wait(1);
+    expect(x(player)).toBeCloseTo(before, 1);
+  });
+
+  it('takes along whatever lies on it, and people too', () => {
+    const one = belt(true), player = place(one), item = player.sim.lay('sword', 5, heightOn(one, 5)! + 0.3);
+    player.wait(0.5);
+    const before = item.position().y;
+    player.wait(2);
+    expect(item.position().y).toBeGreaterThan(before + 0.4);
+  });
+
+  it('can be run up with a gun in his hand without his arm coming off', () => {
+    const player = place(belt(true));
+    player.sim.lay('gun', 1);
+    player.goTo(0.9);
+    player.play('down 0.4, down+interact 0.3, wait 0.4');
+    expect(player.now.holding).toBe('gun');
+    expectIntact(player.play('run 0.05, right 3.5'));
+  });
+
+  it('stops for good when somebody blows it up, and is stairs from then on', () => {
+    const one = belt(true), player = place(one), [escalator] = player.sim.escalators;
+    escalator!.halt();
+    player.wait(1);
+    putOn(player, 6, one);
+    player.wait(0.5);
+    const before = x(player);
+    player.wait(1.5);
+    expect(x(player)).toBeCloseTo(before, 1);
+    player.goTo(3 + RUN + 0.5);
+    expect(feet(player)).toBeCloseTo(RISE, 0);
+  });
+
+  it('has steps that come out of the floor and go into it, never higher than the ends', () => {
+    for (const climbs of [true, false]) for (const up of [1, -1] as const) {
+      const player = place(belt(climbs, up)), { escalators: [escalator] } = player.sim;
+      for (let i = 0; i < 1.5 / STEP; i++) {
+        player.sim.step(NO_INPUT);
+        for (const { left, right, high } of (escalator as Escalator).treads()) {
+          expect(high).toBeGreaterThanOrEqual(-1e-9);
+          expect(high).toBeLessThanOrEqual(RISE + 1e-9);
+          expect(left).toBeGreaterThan(3 - ESCALATOR.run - 1e-9);
+          expect(right).toBeLessThan(3 + RUN + ESCALATOR.run + 1e-9);
+        }
+      }
+    }
+  });
+});

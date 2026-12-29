@@ -33,9 +33,11 @@ export const NO_INPUT: Readonly<Input> = { left: false, right: false, up: false,
 export type Action = 'idle' | 'walk' | 'duck' | 'crawl' | 'slide' | 'skid' | 'gather' | 'air' | 'hang' | 'climb' | 'ladder' | 'land' | 'hurt' | 'pinned' | 'held' | 'down' | 'rise';
 
 // a window with a sill, whether there is glass in it or not
-export interface Opening { x: number; low: number; high: number }
+// a whole one is a pane from the floor up, which anybody just runs through
+export interface Opening { x: number; low: number; high: number; whole?: boolean }
 // How far off he can jump at one from the floor, and in the air, how much too high or low he may be, and when he is clear of it
-const DIVING_THROUGH = { from: 1.6, near: 1.1, off: 1.1, clear: 1, steepest: 6 };
+// From a ladder a fresh direction is enough once he is as good as level with it, and with space he may be further off
+const DIVING_THROUGH = { from: 1.6, near: 1.1, off: 1.1, clear: 1, steepest: 6, ladder: { from: 1.9, level: 0.55, pressed: 1.25 } };
 
 export interface Surroundings {
   items: readonly Item[];
@@ -373,7 +375,7 @@ const BELLY = 0.16;
 const SEVERED = { arm: [0.4, 5, 10], armed: [1.4, 5.2, 14], leg: [1.8, 4.4, 7], head: [1.2, 4.2, 12] } as const;
 // which way it goes as well as how fast, m/s
 const SPILLS: Partial<Record<Gore, [away: number, up: number][]>> = {
-  pierce: [[4, 1.6], [3, 0.6], [2.2, 2.6], [-2, 1]], withdraw: [[-3, 1.2], [-2, 0.4], [1.6, 0.8]], crush: [[2, 2], [-1.6, 2.4], [0.4, 3]], slap: [[2.4, 1.4]],
+  pierce: [[4, 1.6], [3, 0.6], [2.2, 2.6], [-2, 1]], withdraw: [[-3, 1.2], [-2, 0.4], [1.6, 0.8]], crush: [[2, 2], [-1.6, 2.4], [0.4, 3]], slap: [[2.4, 1.4]], pulp: [[2.6, 2.4], [-2.2, 2], [0.8, 3.4], [3.6, 0.8]], thud: [[1, 1.6]],
 };
 const LUB_DUB = 0.17;
 const STUMP_SECONDS = 0.05;
@@ -1125,7 +1127,7 @@ export class Stickman {
 
   private spill({ foe }: DuelState, what: Gore, { emit }: Surroundings): void {
     const { ragdoll } = foe, { facing } = this.ragdoll, chest = point(foe.aimPoint('chest')), hand = point(this.ragdoll.end('nearForearm', 'end'));
-    const at = { pierce: chest, withdraw: chest, heartbeat: hand, crush: hand, snap: ragdoll.waist(), clank: ragdoll.waist() }[what as string] ?? point(ragdoll.bodies.head.getPosition());
+    const at = { pierce: chest, withdraw: chest, heartbeat: hand, crush: hand, snap: ragdoll.waist(), clank: ragdoll.waist(), thud: chest }[what as string] ?? point(ragdoll.bodies.head.getPosition());
     emit({ kind: 'gore', what, ...at, strength: 0 });
     for (const [x, y] of SPILLS[what] ?? []) emit({ kind: 'bleed', x: at.x + Math.sign(x) * facing * LIMB_RADIUS, y: at.y, spray: { x: facing * x, y }, strength: 0 });
   }
@@ -1271,7 +1273,7 @@ export class Stickman {
     if (plan.obliterates) {
       const head = point(foe.ragdoll.bodies.head.getPosition());
       foe.obliterate(facing, around);
-      for (let i = 0; i < POWDER.puffs; i++) around.emit({ kind: 'foam', ...head, drift: { x: Math.cos(i * 2.4) * POWDER.speed, y: Math.sin(i * 2.4) * POWDER.speed + 0.6 }, strength: 0 });
+      if (this.holding?.kind === 'extinguisher') for (let i = 0; i < POWDER.puffs; i++) around.emit({ kind: 'foam', ...head, drift: { x: Math.cos(i * 2.4) * POWDER.speed, y: Math.sin(i * 2.4) * POWDER.speed + 0.6 }, strength: 0 });
     }
     if (plan.sounds) around.emit({ kind: 'hit', attack: plan.sounds, weapon: this.holding && isClub(this.holding.kind) ? this.holding.kind : null, material: 'flesh', thrown: true, combo: plan.name, ...(plan.beats.at(-1)!.does === 'knee' ? point(this.ragdoll.end('nearShin', 'start')) : foe.bodyAt(this.ragdoll.end(limbOf(plan.sounds) === 'leg' ? 'nearFoot' : 'nearForearm', 'end').y)), strength: 0 });
   }
@@ -2484,6 +2486,7 @@ export class Stickman {
     this.airborneTime = 0;
     this.queued = [];
     this.standing = {};
+    if (steer !== 0 && (letsGo || (rung.steered !== null && steer !== rung.steered)) && this.leavesThrough(steer, letsGo ? DIVING_THROUGH.ladder.pressed : DIVING_THROUGH.ladder.level, around)) return;
     if (letsGo && !slides) return this.dropDown();
     if (letsGo && rung.sliding === 0) this.slide(rung, around);
     rung.sliding = slides ? Math.min(LADDER.sliding, rung.sliding + LADDER.gathers * dt) : 0;
@@ -2965,17 +2968,34 @@ export class Stickman {
     }
   }
 
+  // off a ladder and into the window next to it, whichever way he hangs there
+  private leavesThrough(steer: number, level: number, around: Surroundings): boolean {
+    if (!this.windowAhead(steer, DIVING_THROUGH.ladder.from, level, around) || this.armless || this.lame) return false;
+    this.release();
+    this.sinks = false;
+    if (this.ragdoll.facing !== steer) {
+      this.ragdoll.turn();
+      this.holding?.attach(this.ragdoll);
+    }
+    return this.divesThrough(steer, DIVING_THROUGH.ladder.from, around, level);
+  }
+
+  private windowAhead(way: number, reach: number, level: number, around: Surroundings): Opening | undefined {
+    const { x, y } = this.ragdoll.centre(), off = (opening: Opening): number => way * (opening.x - x);
+    return around.windows.filter(one => off(one) > 0.1 && off(one) < reach && Math.abs((one.low + one.high) / 2 - y) < level).sort((a, b) => off(a) - off(b))[0];
+  }
+
   // through the window he is heading for, glass or no glass
-  private divesThrough(steer: number, reach: number, around: Surroundings): boolean {
-    const { x, y } = this.ragdoll.centre(), { facing } = this.ragdoll, off = (opening: Opening): number => facing * (opening.x - x);
+  private divesThrough(steer: number, reach: number, around: Surroundings, level?: number): boolean {
+    const { x, y } = this.ragdoll.centre(), { facing } = this.ragdoll;
     if (steer !== facing || (this.attack && !this.leap) || this.hold || this.lame || this.helpless || this.armless || (this.action === 'air' && facing * this.ragdoll.velocity().x < 1)) return false;
-    const opening = around.windows.find(one => off(one) > 0.1 && off(one) < reach && Math.abs((one.low + one.high) / 2 - y) < DIVING_THROUGH.off);
-    if (!opening) return false;
+    const opening = this.windowAhead(facing, reach, level ?? DIVING_THROUGH.off, around);
+    if (!opening || (opening.whole && level === undefined && !this.hunting)) return false;
     this.leapOff(THROUGH_WINDOW, around);
     this.opening = opening;
     this.ragdoll.ghost = true;
     // so that he is in the middle of it when he gets there
-    const { x: across, y: rising } = this.ragdoll.velocity(), seconds = off(opening) / Math.abs(across);
+    const { x: across, y: rising } = this.ragdoll.velocity(), seconds = facing * (opening.x - x) / Math.abs(across);
     this.ragdoll.addVelocity(0, clamp(((opening.low + opening.high) / 2 - y) / seconds + GRAVITY * seconds / 2, DIVING_THROUGH.steepest) - rising);
     return true;
   }
@@ -3117,11 +3137,25 @@ export class Stickman {
     this.holding?.body.setActive(false);
   }
 
-  // as far as the car has gone
-  ride(up: number): void {
-    this.ragdoll.carry(up);
-    const item = this.holding?.body;
-    if (item) place(item, new Vec2(item.getPosition().x, item.getPosition().y + up), item.getAngle());
+  // as far as the car or the escalator has gone, with every place on it that he has in mind
+  ride(up: number, along = 0): void {
+    this.ragdoll.carry(up, along);
+    const item = this.holding?.body, { footing, standing, attack } = this;
+    if (item) place(item, new Vec2(item.getPosition().x + along, item.getPosition().y + up), item.getAngle());
+    this.leftAt += up;
+    for (const foot of Object.keys(standing) as (keyof typeof standing)[]) standing[foot]! += along;
+    if (attack?.duel) for (const victim of victimsOf(attack.duel)) victim.x += along;
+    if (!footing) return;
+    footing.under += up;
+    footing.height += up;
+    footing.wanted += up;
+    if (footing.stays !== null) footing.stays += along;
+    for (const foot of [footing.near, footing.far]) {
+      foot.x += along;
+      foot.y += up;
+      if (foot.stands !== null) foot.stands += along;
+      if (foot.step) foot.step = { from: foot.step.from + along, to: foot.step.to + along, seen: foot.step.seen + along };
+    }
   }
 
   alight(): void {

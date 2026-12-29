@@ -870,6 +870,16 @@ export const EXTINGUISHER_KILLS: Duel[] = [{
 const COCKED_BAT = pose(14, 0, [30, -30, 74], [-18, -24, 84], [40, 158], [54, 166]);
 const LOOKING_UP = { ...WARY, head: 38 };
 const [TAPPING, TAP] = [pose(2, -8, [22, -8, 88], [-20, -26, 80], [84, 128], [76, 124]), pose(-2, -10, [24, -8, 88], [-22, -28, 78], [80, 122], [72, 118])];
+// over his head and all the way down, for somebody on the floor
+const BAT_UP = pose(12, -14, [34, -14, 88], [-24, -34, 72], [150, 200], [142, 194]), BAT_CHOPS = pose(-16, -14, [48, -10, 88], [-34, -42, 58], [92, 100], [84, 94]), BAT_DOWN = pose(-42, -30, [70, -34, 88], [-26, -68, 40], [52, 56], [44, 50]);
+const BAT_LOW = pose(-30, -22, [62, -26, 88], [-34, -62, 46], [44, 60], [38, 54]), SPENT = pose(-10, -34, [28, -10, 88], [-22, -30, 76], [6, 24], [-8, 14]);
+const PRONE = pose(-92, -84, [-88, -92, -40], [-94, -100, -50], [-150, -120], [-60, -100]), PRONE_JOLTED = { ...pose(-98, -110, [-84, -120, -60], [-96, -136, -70], [-130, -90], [-40, -70]), fold: 16 };
+const SWEPT = pose(48, 30, [96, 60, 120], [80, 40, 110], [130, 160], [100, 140]), RIBS_JOLTED = { ...pose(76, 40, [66, 4, 80], [78, 20, 90], [50, 100], [30, 80]), fold: -34 };
+const STAYS_DOWN: Blow = { damage: 0, launch: [0, 0], spin: 0, knockdown: true };
+// up with it and down again. he jerks as it lands
+const pounded = (lies: Pose, jolted: Pose, gap: number, lifts: number, far: boolean, gore: Gore = 'pulp'): Beat[] => [
+  { seconds: lifts, his: { ...BAT_UP, torso: far ? 16 : 8 }, theirs: lies, gap, up: 0.14, club: 212 }, { seconds: 0.07, his: BAT_DOWN, theirs: lies, gap, up: 0.14, club: 34 }, { seconds: 0.06, his: BAT_DOWN, theirs: jolted, gap, up: 0.16, club: 36, gore },
+];
 export const BAT_KILLS: Duel[] = [
   // shows them where it is going, and then sends it there
   {
@@ -881,17 +891,40 @@ export const BAT_KILLS: Duel[] = [
     ],
     end: DROPS, sounds: 'heavyPunch', after: [{ seconds: 0.7, his: pose(6, 14, [30, -6, 88], [-26, -30, 74], [-10, 20], [70, 190]), theirs: DYING, gap: 1.2, club: 40 }],
   },
-  // tosses him up, and bats him out of the air
+  // on the crown, down on his face, and then the rest of him goes after it, faster and faster
   {
-    name: 'Fungo',
+    name: 'Tenderizer', gory: true, obliterates: true,
     beats: [
-      { seconds: 0.12, his: pose(-14, -8, [44, -8, 88], [-36, -38, 60], [76, 88], [64, 84]), theirs: RUN_THROUGH, gap: 1.3, club: 90 },
-      { seconds: 0.16, his: pose(-22, -18, [56, -30, 88], [-30, -60, 54], [44, 52], [48, 56]), theirs: RUN_THROUGH, gap: 1.2, club: 75, does: 'bonk' },
-      { seconds: 0.24, his: pose(6, 16, [30, -10, 88], [-26, -32, 74], [128, 150], [120, 146]), theirs: HOISTED.theirs, gap: 1.15, up: 2, club: 165 },
-      { seconds: 0.22, his: COCKED_BAT, theirs: TURNED_OVER.theirs, gap: 1.2, up: 1.85, club: 232, crosses: [0, 86] },
-      { seconds: 0.26, cuts: 'waist', his: pose(-12, -10, [52, -6, 88], [-40, -44, 54], [80, 88], [74, 94]), theirs: pose(-262, -250, [-190, -200, -120], [-180, -190, -110], [-120, -100], [-110, -90]), gap: 1.25, up: 1.15, club: 92, crosses: [86, 0] },
+      { seconds: 0.3, his: BAT_UP, theirs: LOOKING_UP, gap: 1.2, club: 214 }, { seconds: 0.09, his: BAT_CHOPS, theirs: LOOKING_UP, gap: 1.1, club: 92 }, { seconds: 0.14, his: BAT_DOWN, theirs: ON_HIS_KNEES, gap: 1.35, club: 50, gore: 'pulp' },
+      { seconds: 0.2, his: BAT_UP, theirs: PRONE, gap: 1.62, up: 0.14, club: 214 },
+      ...[0.17, 0.14, 0.11, 0.1].flatMap((lifts, i) => pounded(PRONE, PRONE_JOLTED, 1.62, lifts, i % 2 === 1)),
+      { seconds: 0.4, his: { ...BAT_UP, torso: 22, nearUpperArm: 166, farUpperArm: 158 }, theirs: PRONE, gap: 1.62, up: 0.14, club: 236 }, { seconds: 0.1, his: BAT_DOWN, theirs: PRONE, gap: 1.62, up: 0.14, club: 34 }, { seconds: 0.08, his: BAT_DOWN, theirs: PRONE, gap: 1.62, up: 0.14, club: 34 },
     ],
-    end: { damage: 0, launch: [10, 4], spin: 2.6, knockdown: true, flings: true }, sounds: 'heavyPunch',
+    end: STAYS_DOWN, sounds: 'heavyPunch', after: [{ seconds: 0.3, his: BAT_DOWN, theirs: DYING, gap: 1.62, club: 34 }, { seconds: 0.6, his: SPENT, theirs: DYING, gap: 1.66, club: 12 }],
+  },
+  // his knees first, then every rib there is, and all of him behind the last one
+  {
+    name: 'Rug beating', gory: true,
+    beats: [
+      { seconds: 0.24, his: { ...COCKED_BAT, torso: 4 }, theirs: WARY, gap: 1.2, club: 222, crosses: [0, 86] }, { seconds: 0.12, his: BAT_LOW, theirs: WARY, gap: 1.12, club: 62, crosses: [86, 0] },
+      { seconds: 0.2, his: BAT_LOW, theirs: SWEPT, gap: 1.05, up: 0.5, club: 80, gore: 'snap' }, { seconds: 0.18, his: BAT_UP, theirs: FACE_UP_LIMP, gap: 0.84, up: 0.14, club: 214, does: 'slam' },
+      ...[0.16, 0.13, 0.11, 0.1, 0.1].flatMap((lifts, i) => pounded(FACE_UP_LIMP, RIBS_JOLTED, 0.84, lifts, i % 2 === 1, 'thud')),
+      { seconds: 0.36, his: { ...BAT_UP, nearThigh: 60, nearShin: -40 }, theirs: FACE_UP_LIMP, gap: 0.86, up: 0.14, club: 226, leaps: 3 }, { seconds: 0.1, his: BAT_DOWN, theirs: FACE_UP_LIMP, gap: 0.84, up: 0.14, club: 34 },
+      { seconds: 0.12, his: BAT_DOWN, theirs: RIBS_JOLTED, gap: 0.84, up: 0.14, club: 34, gore: 'pulp' },
+    ],
+    end: STAYS_DOWN, sounds: 'heavyPunch', after: [{ seconds: 0.6, his: SPENT, theirs: DYING, gap: 0.9, club: 12 }],
+  },
+  // done with him, until he thinks of something else
+  {
+    name: 'And another thing', gory: true, obliterates: true,
+    beats: [
+      { seconds: 0.2, his: { ...COCKED_BAT, torso: 6 }, theirs: LOOKING_UP, gap: 1.25, club: 228, crosses: [0, 86] }, { seconds: 0.12, his: BAT_CHOPS, theirs: LOOKING_UP, gap: 1.1, club: 96, crosses: [86, 0] },
+      { seconds: 0.14, his: BAT_DOWN, theirs: ON_HIS_KNEES, gap: 1.35, club: 60, gore: 'pulp' }, { seconds: 0.2, his: BAT_UP, theirs: PRONE, gap: 1.62, up: 0.14, club: 200, does: 'slam' },
+      ...[0.09, 0.09, 0.09, 0.09].flatMap((lifts, i) => pounded(PRONE, PRONE_JOLTED, 1.62, lifts, i % 2 === 0)),
+      { seconds: 0.3, his: SPENT, theirs: PRONE, gap: 1.75, up: 0.14, club: 14 }, { seconds: 0.45, his: { ...SPENT, torso: 6, head: 40 }, theirs: PRONE, gap: 1.95, up: 0.14, club: 6 },
+      { seconds: 0.24, his: { ...BAT_UP, nearThigh: 48 }, theirs: PRONE, gap: 1.64, up: 0.14, club: 230 }, { seconds: 0.1, his: BAT_DOWN, theirs: PRONE, gap: 1.62, up: 0.14, club: 34 }, { seconds: 0.08, his: BAT_DOWN, theirs: PRONE, gap: 1.62, up: 0.14, club: 34 },
+    ],
+    end: STAYS_DOWN, sounds: 'heavyPunch', after: [{ seconds: 0.35, his: BAT_DOWN, theirs: DYING, gap: 1.62, club: 34 }, { seconds: 0.5, his: SPENT, theirs: DYING, gap: 1.7, club: 12 }],
   },
   // is anybody home? he looks up to see who it is, and then it is about his legs
   {

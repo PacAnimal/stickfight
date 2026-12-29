@@ -9,8 +9,10 @@ import { mostAwake, ORDINARY, temperAt, type Temper } from './temper.ts';
 import { BALL, basketball, meetRing, RING, shotAt } from './basketball.ts';
 import { Grenade } from './grenade.ts';
 import { CANISTER, Canister } from './canister.ts';
-import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, OTHER_FLOOR, GROUND_CATEGORY, insideSomething, LITTER_CATEGORY, overlaps, type Point, LIMB } from './ragdoll.ts';
+import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, OTHER_FLOOR, GROUND_CATEGORY, insideSomething, LITTER_CATEGORY, overlaps, place, type Point, LIMB } from './ragdoll.ts';
 import { isClub, Door, isGun, Item, ITEMS, type ItemKind, type Runway } from './items.ts';
+import { Cart, CART } from './cart.ts';
+import { Escalator, heightOn, STEPS } from './escalator.ts';
 import { CRATE, DOORWAY_HEIGHT, Level, LEVEL_START, SLAB, STANDING_ROOM, treads, WINDOW, type Backdrop, type Interior, type Platform, type Post, type Stage, type Stairs, type Stretch } from './level.ts';
 import { HEALTH_KIT, HealthKit } from './healthKit.ts';
 import { holeIn, isWired } from './piping.ts';
@@ -52,8 +54,6 @@ export type Prop =
 // how near a blow has to be, and how fast the ball leaves, metres a second
 const BALL_PLAYED = { within: 2, near: 0.16, low: 0.5, from: -0.1, to: 0.75, light: { speed: 5, up: 4.5 }, heavy: { speed: 9, up: 4 }, dribbled: 1.25 };
 export const WALL_TOP = 5;
-// marks steps, which are a floor to stand on but do not catch his legs on the way up
-const STEPS = 'steps';
 
 const BULLET_RANGE = 60;
 const SIGHT_RANGE = 12;
@@ -141,7 +141,11 @@ const THROUGH_CRATE_SPEED = 4;
 const PANE = { width: 0.05, height: DOORWAY_HEIGHT + 0.9, strength: 1, reach: 0.4, speed: 3.2 };
 // what a door does to whoever it swings into, or falls on
 const ROCKETED: Blow = { damage: 18, launch: [3.6, 2.4], spin: 2.4, knockdown: true };
+// how near a cart somebody has to be to have anything to do with it, and to hear it
+const CART_NEAR = 1.4, CART_HEARD = 10;
+const RAMMED: Blow = { damage: 16, launch: [2.6, 2.2], spin: 2.6, knockdown: true };
 const FOAMING_STEPS = 3;
+const HUMMING_STEPS = 230;
 // how near a fire it has to pass to put it out
 const DOUSING = 1.3;
 const CRATE_STAGES = 2;
@@ -217,6 +221,8 @@ export class Simulation implements Surroundings {
   readonly ledges: Ledge[] = [];
   readonly ladders: Ladder[] = [];
   readonly elevators: Elevator[] = [];
+  readonly escalators: Escalator[] = [];
+  readonly carts: Cart[] = [];
   readonly windows: Opening[] = [];
   readonly casings: Body[] = [];
   // everything that happened in the latest step
@@ -283,7 +289,7 @@ export class Simulation implements Surroundings {
     // people are held apart by their bodies. arms and legs that got tangled would tear, or lift one of them
     this.world.on('pre-solve', contact => {
       const [a, b] = [contact.getFixtureA(), contact.getFixtureB()];
-      if ((a.getUserData() === LIMB && b.getUserData() === LIMB) || this.entangled(contact) || this.lifts(contact)) contact.setEnabled(false);
+      if ((a.getUserData() === LIMB && b.getUserData() === LIMB) || this.entangled(contact) || this.lifts(contact) || this.rollsOver(contact)) contact.setEnabled(false);
     });
   }
 
@@ -294,6 +300,12 @@ export class Simulation implements Surroundings {
       const duel = attack?.duel, foe = duel?.foe.ragdoll;
       return duel?.plan.gory && foe && ((ragdoll.has(a) && foe.has(b)) || (ragdoll.has(b) && foe.has(a)));
     });
+  }
+
+  // wheels take the slope, not the steps
+  private rollsOver(contact: Contact): boolean {
+    const [a, b] = [contact.getFixtureA(), contact.getFixtureB()], steps = a.getUserData() === STEPS ? b : b.getUserData() === STEPS ? a : null;
+    return steps !== null && this.carts.some(({ body }) => body === steps.getBody());
   }
 
   // two people on their feet only push each other sideways. one who gets up or jumps right next to the other would take him along
@@ -331,12 +343,14 @@ export class Simulation implements Surroundings {
     this.stepDoors();
     this.stepRooms();
     this.stepCanisters();
+    this.stepCarts();
     this.stepItems();
     this.keepApart();
     const flying = new Map(this.figures().filter(({ dead, action }) => !dead && (action === 'down' || action === 'pinned')).map(figure => [figure, point(figure.ragdoll.velocity())]));
     this.world.step(STEP, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     this.steps++;
     this.stepElevators();
+    this.stepEscalators();
     this.stickman.ragdoll.untangle();
     for (const { figure, asleep } of this.crew) if (!asleep) figure.ragdoll.untangle();
     for (const item of this.items) if (item.body.isActive()) item.skim();
@@ -1230,6 +1244,49 @@ export class Simulation implements Surroundings {
     }
   }
 
+  // hands push them, blows send them off, and they go through whatever is in the way
+  private stepCarts(): void {
+    for (const cart of this.carts.filter(({ body }) => body.isActive())) {
+      const at = point(cart.body.getPosition()), { ragdoll: hero } = this.stickman;
+      for (const figure of this.figures()) {
+        const { ragdoll, attack, action } = figure, { x: speed } = ragdoll.velocity(), off = at.x - ragdoll.end('torso', 'end').x;
+        if (figure.riding || Math.abs(off) > CART_NEAR || Math.abs(ragdoll.end('torso', 'end').y - at.y) > CART.height) continue;
+        const struck = attack?.phase === 'strike' && !attack.duel ? attack.strikes.find(strike => !cart.felt.has(strike) && figure.nears(strike, at, CART.struck)) : undefined;
+        if (struck) {
+          const heavy = struck.kind.startsWith('heavy') || struck.weapon !== null;
+          cart.felt.add(struck);
+          cart.shove(ragdoll.facing * (heavy ? CART.heavy : CART.light), heavy ? 0.8 : 0);
+          this.dent(cart, heavy ? WRECKING.heavy : WRECKING.light, ragdoll.facing, struck.weapon);
+        }
+        else if (action === 'walk' && off * ragdoll.facing > 0 && Math.abs(off) < CART.ahead && speed * ragdoll.facing > 0.3 && cart.speed * ragdoll.facing < Math.abs(speed)) cart.push(speed * CART.leads);
+        else if (!figure.dead && action !== 'down' && action !== 'held' && !attack?.duel && cart.rams(ragdoll)) {
+          figure.hurt(RAMMED, cart.direction, this, at.y);
+          cart.slow(CART.through);
+          this.emit({ kind: 'cart', does: 'ram', ...at, strength: Math.abs(cart.speed) });
+        }
+      }
+      if (Math.abs(cart.speed) > CART.wrecks) {
+        for (const thing of this.decor) if (!cart.through.has(thing) && thing.near(at, 0)) {
+          cart.through.add(thing);
+          this.strike(thing, WRECKING.heavy, cart.speed);
+          cart.slow(CART.slowed);
+        }
+        for (const { kind, body } of this.props) if (kind === 'pane' && Math.abs(body.getPosition().x - at.x) < CART.width / 2 + 0.12 && Math.abs(body.getPosition().y - at.y) < DOORWAY_HEIGHT) this.damage(body, PANE.strength, Math.sign(cart.speed));
+      }
+      for (const event of this.events) if (event.kind === 'shot') for (const to of [event.to, ...event.others]) if (crosses(event, to, at, CART.width / 2, CART.height / 2)) this.dent(cart, WRECKING.light, to.x - event.x);
+      if (cart.rattle(STEP) && Math.hypot(hero.centre().x - at.x, hero.centre().y - at.y) < CART_HEARD) this.emit({ kind: 'cart', does: 'roll', ...at, strength: Math.abs(cart.speed) });
+    }
+    for (const cart of this.carts.filter(({ strength }) => strength <= 0)) {
+      this.emit({ kind: 'wreck', what: 'cart', ...point(cart.body.getPosition()), width: CART.width, height: CART.height, direction: cart.direction, serial: cart.serial, strength: 3 });
+      this.world.destroyBody(cart.body);
+      this.carts.splice(this.carts.indexOf(cart), 1);
+    }
+  }
+
+  private dent(cart: Cart, damage: number, direction: number, by?: ItemKind | null): void {
+    if (!cart.take(damage, direction)) this.emit({ kind: 'chip', what: 'cart', ...(by && { by }), off: false, ...point(cart.body.getPosition()), width: CART.width, height: CART.height, direction: cart.direction, serial: cart.serial + cart.hits, strength: damage });
+  }
+
   // a blow or a bullet only knocks one down
   private stepKits(): void {
     for (const kit of this.kits) {
@@ -1346,6 +1403,16 @@ export class Simulation implements Surroundings {
       else this.toss(body, at);
     }
     for (const { body } of this.dropped) if (off(body.getPosition()) < BLAST.reach) this.toss(body, at);
+    for (const cart of this.carts) if (off(cart.body.getPosition()) < BLAST.reach) {
+      cart.shove(0);
+      this.toss(cart.body, at);
+      this.dent(cart, off(cart.body.getPosition()) < BLAST.wrecks ? CART.strength : WRECKING.heavy, way(cart.body.getPosition().x));
+    }
+    for (const escalator of this.escalators) if (!escalator.halted && this.near(escalator, at)) {
+      escalator.halt();
+      this.emit({ kind: 'escalator', does: 'halt', ...at, strength: 5 });
+      this.emit({ kind: 'shed', what: 'sparks', ...at, width: 1.4, height: 0.4, direction: way(at.x + 1), serial: this.steps, strength: 3 });
+    }
     for (const { held, propped, body } of this.items) if (!held && !propped && off(body.getPosition()) < BLAST.reach) this.toss(body, at);
     for (const { by, body } of this.grenades) if (!by && off(body.getPosition()) < BLAST.reach) this.toss(body, at);
     for (const thing of this.decor) {
@@ -1387,6 +1454,28 @@ export class Simulation implements Surroundings {
         if (arrived) figure.alight();
       }
     }
+  }
+
+  // with everybody and everything on them
+  private stepEscalators(): void {
+    for (const escalator of this.escalators) {
+      if (escalator.speed === 0 || Math.abs((escalator.belt.from + escalator.belt.to) / 2 - this.stickman.ragdoll.centre().x) > LEFT_BEHIND) continue;
+      const { x, y } = escalator.step(STEP), at = this.stickman.ragdoll.centre(), { belt } = escalator, near = Math.max(belt.from, Math.min(belt.to, at.x)), height = heightOn(belt, near)!;
+      if (this.steps % HUMMING_STEPS === 0 && Math.hypot(near - at.x, height - at.y) < CART_HEARD) this.emit({ kind: 'escalator', does: 'hum', x: near, y: height, strength: 0 });
+      for (const figure of [...this.figures(), ...this.fallen]) if (!figure.riding && !figure.rung && !figure.clinging && escalator.carries({ x: figure.ragdoll.end('torso', 'end').x, y: figure.ragdoll.lowest() })) figure.ride(y, x);
+      for (const body of this.loose()) if (body.isActive() && escalator.carries(body.getPosition())) place(body, new Vec2(body.getPosition().x + x, body.getPosition().y + y), body.getAngle());
+    }
+  }
+
+  // a grenade on the steps, or right next to them
+  private near({ belt }: Escalator, { x, y }: Point): boolean {
+    const height = heightOn(belt, Math.max(belt.from, Math.min(belt.to, x)))!;
+    return x > belt.from - BLAST.tears && x < belt.to + BLAST.tears && Math.abs(y - height) < BLAST.wrecks;
+  }
+
+  // whatever lies about and nobody has hold of
+  private loose(): Body[] {
+    return [...this.items.filter(({ held, propped }) => !held && !propped), ...this.props.filter(({ body }) => body.isDynamic()), ...this.canisters, ...this.carts, ...this.dropped, ...this.grenades.filter(({ by }) => !by)].map(({ body }) => body);
   }
 
   // whoever has been waiting in one for him to come by
@@ -1599,7 +1688,7 @@ export class Simulation implements Surroundings {
     }
     this.wakeUp(x, y, room);
     const gone = (at: number): boolean => Math.abs(at - x) > LEFT_BEHIND;
-    for (const { body } of this.canisters) if (body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
+    for (const { body } of [...this.canisters, ...this.carts]) if (body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
     for (const { body, held } of this.items) if (!held && body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
     for (const { body, by } of this.grenades) if (!by && body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
     for (const { body } of [...this.dropped, ...this.props]) if (body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
@@ -1656,13 +1745,14 @@ export class Simulation implements Surroundings {
     member.figure.holding?.body.setActive(awake);
   }
 
-  build({ grounds = [], platforms = [], ledges = [], ladders = [], stairs = [], lifts = [], solids = [], walls = [], fittings = [], things = [], posts = [] }: Partial<Stretch>): void {
+  build({ grounds = [], platforms = [], ledges = [], ladders = [], stairs = [], lifts = [], belts = [], solids = [], walls = [], fittings = [], things = [], posts = [] }: Partial<Stretch>): void {
     this.posts.push(...posts);
     this.ledges.push(...ledges);
     this.ladders.push(...ladders);
     // the way on starts at the other end, so that he sees it come
     for (const lift of lifts) this.elevators.push(new Elevator(lift, lift.main || this.luck(this.elevators.length + 31) < 0.5 ? 'high' : 'low'));
     for (const flight of stairs) this.addStairs(flight);
+    for (const belt of belts) this.escalators.push(new Escalator(this.world, this.ground, belt));
     const solid = { friction: 1, filterCategoryBits: GROUND_CATEGORY };
     for (const { from, to, y } of grounds.filter(({ step }) => !step)) this.ground.createFixture(new Box((to - from) / 2, DEEP / 2, new Vec2((from + to) / 2, y - DEEP / 2)), solid);
     for (const { from, to, y, thickness } of platforms) this.ground.createFixture(new Box((to - from) / 2, thickness / 2, new Vec2((from + to) / 2, y - thickness / 2)), solid);
@@ -1692,8 +1782,12 @@ export class Simulation implements Surroundings {
       if (kind === 'crate' && thing.size > CRATE) this.addCargo(x, y, thing.size);
       else if (kind === 'crate') this.addCrate(x, y + thing.size / 2, thing.size);
       else if (kind === 'ball') this.addBall(x, y);
+      else if (kind === 'cart') this.carts.push(new Cart(this.world, { x, y }, serialOf(x, y)));
       else if (kind === 'door') this.addDoor(this.ground, x, y, thing.height ?? DOORWAY_HEIGHT + 0.9, thing.loose, thing.barred);
-      else if (kind === 'pane') this.addPane(x, y);
+      else if (kind === 'pane') {
+        this.addPane(x, y);
+        this.windows.push({ x, low: y, high: y + PANE.height, whole: true });
+      }
       else if (kind === 'window') {
         this.addPane(x, y + WINDOW.sill, WINDOW.high);
         this.windows.push({ x, low: y + WINDOW.sill, high: y + WINDOW.sill + WINDOW.high });

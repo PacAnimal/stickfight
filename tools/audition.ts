@@ -13,7 +13,7 @@ const WORTH: Record<string, number> = { kill: 6, plummet: 12, pane: 10, burst: 8
 
 // something has to happen this often, as long as anybody is left
 const QUIET_SECONDS = 1.7;
-const LOUD = new Set(['hit', 'shot', 'explosion', 'slam', 'bulletTime', 'clash', 'swing', 'plummet', 'jump', 'sever', 'throw']);
+const LOUD = new Set(['hit', 'shot', 'explosion', 'slam', 'bulletTime', 'clash', 'swing', 'plummet', 'jump', 'sever', 'throw', 'gore']);
 const BORING = ['hovers', 'stand about', 'takes a break', 'lies about'];
 
 export function play(scene: Scene, seed: number): Take {

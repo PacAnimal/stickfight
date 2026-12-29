@@ -127,4 +127,67 @@ describe('diving through a window', () => {
     player.play('wait 0.3, up 0.1, wait 1.5');
     expect(sim.stickman.ragdoll.centre().x).toBeGreaterThan(FRONT);
   });
+
+  describe('from a ladder next to it', () => {
+    const LADDER = FRONT - 0.9;
+    // up the outside of the house, past the window and on to the roof
+    function outside(kind: 'window' | 'pane' = 'window', side: 1 | -1 = 1): { player: Playtester; sim: Simulation } {
+      const player = new Playtester({ props: false }), { sim } = player, y = UPSTAIRS, sill = y + WINDOW.sill, far = 12, at = (x: number): number => side > 0 ? x : 2 * LADDER - x, span = (a: number, b: number): { from: number; to: number } => ({ from: Math.min(at(a), at(b)), to: Math.max(at(a), at(b)) });
+      sim.build({
+        platforms: [{ ...span(FRONT, far), y, thickness: 0.2 }, { ...span(FRONT - 0.3, far), y: y + 3.2, thickness: 0.2 }], ladders: [{ x: LADDER, from: 0, to: y + 3.2 }], ledges: [{ x: at(far), y, side: side > 0 ? 1 : -1, wall: false }],
+        walls: kind === 'window' ? [{ x: at(FRONT), y, top: sill }, { x: at(FRONT), y: sill + WINDOW.high, top: y + 3 }] : [], things: [{ kind, x: at(FRONT), y }],
+      });
+      return { player, sim };
+    }
+
+    const inside = ({ stickman: { ragdoll } }: Simulation, side: number): boolean => side * (ragdoll.centre().x - LADDER) > 1.2 && ragdoll.floor().height > UPSTAIRS - 0.1;
+
+    for (const kind of ['window', 'pane'] as const) for (const side of [1, -1] as const) for (const keys of ['up+DIR 2.5, DIR 0.5', 'up 1.8, DIR 0.7']) it(`takes him in through a ${kind} to the ${side > 0 ? 'right' : 'left'} with ${keys}`, () => {
+      const { player, sim } = outside(kind, side);
+      stand(sim, LADDER, 0);
+      player.wait(0.3);
+      player.play('interact 0.05, wait 0.3');
+      expect(sim.stickman.rung).not.toBeNull();
+      // however fast he climbs, he is told to go in somewhere near it
+      if (!keys.startsWith('up+')) for (let i = 0; i < 600 && sim.stickman.ragdoll.centre().y < UPSTAIRS + 1.2; i++) player.hold('up', 1 / 120);
+      player.play(`${keys.replaceAll('DIR', side > 0 ? 'right' : 'left').replace('up 1.8, ', '')}, wait 1.5`);
+      expect(inside(sim, side)).toBe(true);
+      expect(sim.stickman.health).toBe(100);
+      expect(sim.stickman.ragdoll.embedded).toBe(false);
+    });
+
+    it('goes on up without a word about it', () => {
+      const { player, sim } = outside();
+      stand(sim, LADDER, 0);
+      player.play('wait 0.3, interact 0.05, wait 0.2, up 1.5');
+      expect(sim.stickman.rung).not.toBeNull();
+    });
+
+    it('is a way in for an enemy, with him inside', () => {
+      const { player, sim } = outside();
+      stand(sim, FRONT + 4, UPSTAIRS);
+      const foe = sim.sendIn({ x: LADDER - 1.5, y: NECK_HEIGHT });
+      sim.stickman.hurt = () => undefined;
+      let came = false;
+      for (let i = 0; i < 12 * 120 && !came; i++) {
+        player.wait(1 / 120);
+        came = foe.ragdoll.centre().x > FRONT + 0.5 && foe.ragdoll.centre().y > UPSTAIRS;
+      }
+      expect(came).toBe(true);
+    });
+  });
+
+  it('is a way in for an enemy across the street', () => {
+    const { player, sim } = house('window');
+    stand(sim, FRONT + 5, UPSTAIRS);
+    const foe = sim.sendIn({ x: -3, y: UPSTAIRS + NECK_HEIGHT });
+    Object.assign(sim.crew.at(-1)!.mind!, { jumper: true });
+    sim.stickman.hurt = () => undefined;
+    let came = false;
+    for (let i = 0; i < 12 * 120 && !came; i++) {
+      player.wait(1 / 120);
+      came = foe.ragdoll.centre().x > FRONT + 0.5 && foe.ragdoll.centre().y > UPSTAIRS;
+    }
+    expect(came).toBe(true);
+  });
 });

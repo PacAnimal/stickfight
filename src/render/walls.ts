@@ -50,7 +50,41 @@ function tiled(wall: Wall, colour: number, border: number): void {
   brush.box(from, 1.2, to, 1.35, border, null).box(from, 0, to, 0.1, border, null);
 }
 
+// a painted wall with a band in the colour of the shop, as it says over the door
+const shop = (fill: number, band: number, floor = 0xd8d2c6): ((wall: Wall) => void) => ({ brush, from, to, high }) => void brush.box(from, 0, to, high, fill, null).box(from, high - 0.55, to, high - 0.4, band, null).box(from, 0, to, 0.1, floor, null);
+
 const WALLS: Record<Theme, (wall: Wall) => void> = {
+  // marble, pillars, and daylight from above
+  concourse: ({ brush, from, to, high, style }) => {
+    brush.box(from, 0, to, high, 0xf8f6f1, null).box(from, high - 0.3, to, high, 0xe2f1f7, null).box(from, 0, to, 0.14, 0xd9d2c4, null);
+    every(from, to, 0.75, x => brush.line([[x, high - 0.3], [x, high]], 0xc4d4db, 2));
+    every(from, to, 3.4, (x, i) => brush.box(x - 0.18, 0, Math.min(to, x + 0.18), high - 0.3, 0xece6d9, 0xd9d2c4, 1).line([[x - 0.1, 0.4 + (i + style) % 3 * 0.5], [x + 0.08, 0.8 + (i + style) % 3 * 0.5]], 0xdcd4c4, 1.5));
+  },
+  supermarket: wall => {
+    shop(0xf6faf4, [0x7fbf7a, 0xe08a5a, 0x7aa8d8][wall.style % 3]!)(wall);
+    every(wall.from, wall.to, 1.4, x => wall.brush.line([[x - 1.1, wall.high - 0.12], [x - 0.4, wall.high - 0.12]], 0xdfe8ea, 6));
+  },
+  fashion: wall => {
+    shop([0xf8ecee, 0xefeaf6, 0xf4efe6][wall.style % 3]!, 0x4a4246)(wall);
+    every(wall.from, wall.to, 1.1, x => wall.brush.line([[x, 0.1], [x, wall.high - 0.55]], 0xe4d6da, 1.5));
+  },
+  electronics: wall => {
+    shop(0xe9eef4, 0x3f86c0)(wall);
+    grid(wall, 0.1, wall.high - 0.55, 1.2, 0.7, 0xd3dde8);
+  },
+  toys: wall => {
+    shop(0xfff7dc, 0xe08ac0)(wall);
+    every(wall.from, wall.to, 0.8, (x, i) => wall.brush.round(x, 0.6 + (i * 5 + wall.style) % 7 * 0.24, 0.07, [0xf6c8d4, 0xc8e4f0, 0xd6ecc0, 0xf8dca0][(i + wall.style) % 4]!, null));
+  },
+  arcade: wall => {
+    shop(0xdcd6ea, 0x7a5ab0, 0xb8aed0)(wall);
+    every(wall.from, wall.to, 0.9, (x, i) => wall.brush.line([[x - 0.3, 0.7 + i % 3 * 0.5], [x - 0.1, 0.9 + i % 3 * 0.5], [x + 0.05, 0.7 + i % 3 * 0.5]], [0xf0a0c8, 0xa0d8e8, 0xf0d090][(i + wall.style) % 3]!, 3));
+  },
+  foodcourt: wall => {
+    tiled(wall, 0xfdf6ea, 0xe0a060);
+    wall.brush.box(wall.from, wall.high - 0.4, wall.to, wall.high - 0.25, 0xd0503c, null);
+  },
+  stockroom: wall => concrete(wall, 0xeceae4, 0xd6d3ca),
   bare: ({ brush, from, to, high }) => void brush.box(from, 0, to, high, WHITE, null).box(from, 0, to, 0.1, 0xe4e4e4, null),
   office: papered,
   lounge: papered,

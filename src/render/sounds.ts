@@ -28,6 +28,7 @@ export const SOUNDS = [
   'batFlesh1', 'batFlesh2', 'batBone', 'batSkull', 'batSteel', 'batWood', 'batStone', 'batSoft', 'batGlass',
   'tankFlesh1', 'tankFlesh2', 'tankBone', 'tankSkull', 'tankSteel', 'tankWood', 'tankStone', 'tankSoft', 'tankGlass',
   'elevatorPress', 'elevatorDenied', 'elevatorDing', 'elevatorStart', 'elevatorRun1', 'elevatorRun2', 'elevatorRun3', 'elevatorCreak1', 'elevatorCreak2', 'elevatorCreak3', 'elevatorCreak4', 'elevatorStop', 'elevatorOpen', 'elevatorClose', 'elevatorMusic',
+  'cartRoll1', 'cartRoll2', 'cartRoll3', 'escalatorRun',
   'ladderSlide', 'medicineOpen', 'pillsRattle', 'pillsTake', 'sniperShot', 'sniperBolt', 'laserOn', 'lighter', 'gunSpin', 'snore', 'airGuitar', 'found',
 ] as const;
 export type SoundName = (typeof SOUNDS)[number];
@@ -149,6 +150,16 @@ const WRECKS: Record<(SimEvent & { kind: 'wreck' })['what'], Cue> = {
   pump: layered(cue('pumpBreak', 1, 1.5), cue('steamHiss', 0.3, 1)), transformer: cue('transformerBlow', 0.9, 1), warning: cue('signFall', 0.6, 2),
   cubicle: layered(cue('crateBreak', 0.7, 1.5, -2), after(0.08, cue('potBreak', 1, 1.5, -3)), after(0.16, cue('waterSplash', 0.8, 1.5))), sink: layered(cue('potBreak', 1, 1.5), after(0.06, cue('waterSplash', 0.8, 1.5, 2))),
   mirror: layered(cue('windowBreak', 0.8, 1.5, 3), after(0.12, TINKLE)), urinal: layered(cue('potBreak', 0.9, 1.5, 2), after(0.05, cue('waterSplash', 0.7, 1.5, 3))), shower: layered(cue('windowBreak', 1, 1.5), after(0.1, cue('glassRain', 0.7, 1.5)), after(0.15, cue('waterSplash', 0.6, 1.5, 3))),
+  storeShelf: layered(cue('shelfFall', 1, 1.5), after(0.08, cue('cansFall', 1, 1.5)), after(0.25, cue('cansFall', 0.5, 1.5, 3))), freezer: layered(cue('windowBreak', 1, 1.5), after(0.1, cue('tankDrop', 0.8, 1.5, -6)), after(0.2, cue('cansFall', 0.6, 1.5))),
+  checkout: layered(cue('crateBreak', 0.8, 1.5, -2), after(0.05, cue('elevatorDing', 0.4, 0.5, 7)), after(0.12, cue('casing', 0.8, 2))), clothesRack: layered(cue('rugSnap', 0.8, 1.5, -2), cue('ladderSlide', 0.4, 1.5, 4)),
+  mannequin: layered(cue('crateBreak2', 0.7, 1.5, 3), cue('land', 0.5, 1.5, 3)), shoeWall: layered(cue('shelfFall', 0.8, 1.5, 2), after(0.08, cue('boardFall', 0.7, 1.5))), tvWall: layered(cue('screenBreak', 1, 1.5), after(0.08, cue('screenBreak', 0.8, 1.5, 3)), after(0.14, cue('sparks', 0.7, 2))),
+  perfume: layered(cue('glassBreak', 0.8, 1.5, 4), after(0.05, cue('glassRain', 0.6, 1.5, 3))), seat: cue('crateBreak', 0.8, 1.5, -2), palm: layered(cue('potBreak', 1, 1.5, -7), cue('rugSnap', 0.5, 1.5, -3)), directory: layered(cue('screenBreak', 0.9, 1.5), cue('glassRain', 0.4, 1.5)),
+  photoBooth: layered(cue('crateBreak', 0.8, 1.5, -3), after(0.06, cue('lampPop', 0.6, 1.5))), arcade: layered(cue('screenBreak', 1, 1.5, -2), after(0.1, cue('casing', 0.8, 2)), after(0.05, cue('powerDown', 0.4, 1, 5))), claw: layered(cue('windowBreak', 0.9, 1.5, 1), after(0.1, cue('ball', 0.4, 2, 5))),
+  gumball: layered(cue('vaseBreak', 0.9, 1.5, 3), after(0.08, cue('pillsRattle', 1, 1.5, -4))), atm: layered(cue('lockerFall', 0.8, 1.5), after(0.08, cue('paperBurst', 0.7, 1.5))), burgerBar: layered(cue('tankBonk', 0.7, 1.5, -3), after(0.05, cue('crockery', 0.9, 1.5))),
+  menu: layered(cue('screenBreak', 0.8, 1.5, 2), cue('lampPop', 0.6, 1.5)), cafeTable: layered(cue('crateBreak2', 0.6, 1.5, 2), after(0.05, cue('crockery', 0.7, 1.5, 2))), fountain: layered(cue('potBreak', 1, 1, -9), after(0.05, cue('waterSplash', 1, 1.5, -3))),
+  rocket: layered(cue('machineBreak', 0.7, 1.5, 4), after(0.1, cue('powerDown', 0.4, 1, 7))), neon: layered(cue('lampPop', 0.9, 1.5, 2), after(0.04, TINKLE), cue('sparks', 0.5, 2)), banner: cue('rugSnap', 0.6, 2, 2),
+  toyShelf: layered(cue('shelfFall', 0.8, 1.5, 3), after(0.1, cue('balloon', 0.3, 2, 6))), pallet: layered(cue('crateBreak', 0.9, 1.5, -3), after(0.08, cue('cansFall', 0.5, 1.5, -4))),
+  cart: layered(cue('lockerFall', 0.8, 1.5, 5), after(0.06, cue('cansFall', 0.7, 1.5)), cue('tankBonk', 0.5, 1.5, 6)),
   printer: cue('printerBreak', 1, 1), hoop: layered(cue('crateBreak', 0.7, 1.5, 2), cue('hoopClang', 0.8, 1.5)),
   pipes: cue('tankBonk', 0.8, 1.5, 2), fusebox: cue('powerDown', 0.65, 1), junction: layered(cue('lampPop', 0.8, 1.5, -3), cue('lampOn', 0.5, 1.5)), medicineCabinet: layered(cue('windowBreak', 0.6, 1.5, 5), after(0.08, cue('pillsRattle', 0.9, 1.5))), cupboard: layered(cue('crockery', 1, 1.5), cue('crate', 0.5, 1.5)), gunCabinet: layered(cue('windowBreak', 0.9, 1.5, 2), after(0.12, TINKLE)), grenadeCabinet: layered(cue('windowBreak', 0.8, 1.5, 4), after(0.12, TINKLE)),
 };
@@ -156,6 +167,7 @@ type Chipped = (SimEvent & { kind: 'chip' })['what'];
 // whatever is not in here is steel
 const MADE_OF: Partial<Record<Chipped | (SimEvent & { kind: 'wreck' })['what'], Stuff>> = {
   shelf: 'wood', bookcase: 'paper', desk: 'wood', tallClock: 'wood', picture: 'wood', cupboard: 'wood', bench: 'wood', crate: 'wood', bunk: 'wood', globe: 'wood', stand: 'stone',
+  storeShelf: 'steel', freezer: 'glass', checkout: 'wood', clothesRack: 'cloth', mannequin: 'wood', shoeWall: 'wood', tvWall: 'glass', perfume: 'glass', seat: 'wood', palm: 'stone', directory: 'glass', photoBooth: 'wood', claw: 'glass', gumball: 'glass', burgerBar: 'steel', menu: 'glass', cafeTable: 'wood', fountain: 'stone', neon: 'glass', banner: 'cloth', toyShelf: 'wood', pallet: 'wood',
   statue: 'stone', plant: 'stone', sink: 'stone', urinal: 'stone', cubicle: 'stone', armchair: 'cloth', sandbags: 'cloth', tyre: 'cloth',
   aquarium: 'glass', tank: 'glass', shower: 'glass', mirror: 'glass', screen: 'glass', gunCabinet: 'glass', grenadeCabinet: 'glass', medicineCabinet: 'glass', clock: 'glass', pane: 'glass', lamp: 'glass', carWindow: 'glass',
 };
@@ -170,12 +182,13 @@ function chipCue({ what, off, by }: SimEvent & { kind: 'chip' }): Cue {
 }
 const wreckCue = ({ what, by }: SimEvent & { kind: 'wreck' }): Cue => isArmed(by) ? over(WRECKS[what], softer(STRUCK[by][MADE_OF[what] ?? 'steel'], 0.8)) : WRECKS[what];
 
-const SHEDDING: Record<Shed, Cue> = { paper: cue('paperBurst', 0.7, 2), sparks: cue('sparks', 0.6, 2.5), steam: cue('steamHiss', 0.5, 1.5), water: cue('waterSplash', 0.4, 2, 5), ribbons: cue('paperBurst', 0.4, 2, 5) };
+const SHEDDING: Record<Shed, Cue> = { paper: cue('paperBurst', 0.7, 2), sparks: cue('sparks', 0.6, 2.5), steam: cue('steamHiss', 0.5, 1.5), water: cue('waterSplash', 0.4, 2, 5), ribbons: cue('paperBurst', 0.4, 2, 5), goods: cue('cansFall', 0.5, 2, 2), coins: cue('casing', 0.7, 2) };
 
 export const GORE: Record<Gore, Cue> = {
   pierce: layered(cue('chestBurst', 1, 1), cue('swordSlice', 0.6, 1.5, -7)), withdraw: cue('heartCrush', 0.6, 1.5, -3), heartbeat: cue('heartbeat', 1, 0.3), crush: cue('heartCrush', 1, 1),
   slap: layered(cue('wetSlap', 1, 1.5), cue('headHit', 0.6, 1.5)),
   snap: layered(cue('spineSnap', 1, 1), cue('bodySlam', 0.8, 1)), clank: layered(cue('tankBonk', 0.9, 1.5), cue('bodyHit', 0.7, 1.5)), inflate: layered(cue('balloon', 0.9, 0.5), cue('extinguisher', 0.3, 0.5, 4)), flick: cue('jabHit', 0.4, 1, 9),
+  pulp: layered(cue(['batSkull', 'batFlesh1', 'batFlesh2'], 1, 2, -2), cue('wetSlap', 0.9, 2, -4), cue('heartCrush', 0.5, 2, 3)), thud: layered(cue(['batBone', 'batFlesh1', 'batFlesh2'], 1, 2, -2), cue('bodyHit', 0.8, 2, -3)),
 };
 
 // a weapon against somebody. the big ones go through to the bone
@@ -210,6 +223,7 @@ function impactCue(material: Material, spot?: Spot): Cue {
   return material === 'wood' ? cue('crate', 0.6, 2, 4) : cue(['bulletImpact', 'ricochet'], 0.5, 3);
 }
 
+const CART_ROLLS: SoundName[] = ['cartRoll1', 'cartRoll2', 'cartRoll3'];
 const ELEVATOR: Record<Extract<SimEvent, { kind: 'elevator' }>['does'], Cue> = {
   press: cue('elevatorPress', 0.8, 0.5), denied: cue('elevatorDenied', 0.5, 0.1), ding: cue('elevatorDing', 0.6, 0.1), start: cue('elevatorStart', 0.7, 0.5), stop: cue('elevatorStop', 0.7, 0.5),
   run: layered(cue(['elevatorRun1', 'elevatorRun2', 'elevatorRun3'], 0.5, 0.2), seldom(0.4, after(0.3, cue(['elevatorCreak1', 'elevatorCreak2', 'elevatorCreak3', 'elevatorCreak4'], 0.4, 1)))),
@@ -250,6 +264,8 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'explosion': return layered(cue('explosion', 1, 1), cue('doorBlast', 0.7, 1, -6));
     case 'pills': return { open: cue('medicineOpen', 0.8, 1), take: cue('pillsRattle', 0.8, 1.5), swallow: cue('pillsTake', 1, 1) }[event.does];
     case 'elevator': return ELEVATOR[event.does];
+    case 'cart': return event.does === 'ram' ? layered(cue('tankFlesh1', 0.8, 1.5, 4), cue('bodySlam', 0.7, 1.5), cue(CART_ROLLS, 0.6, 1, 3)) : cue(CART_ROLLS, 0.5 * force(strength, 5), 1);
+    case 'escalator': return event.does === 'hum' ? cue('escalatorRun', 0.3, 0.2) : layered(cue('powerDown', 0.7, 0.5, -4), cue('machineBreak', 0.7, 1, 2));
     case 'grenade': return event.does === 'bounce' ? cue('grenadeDrop', force(strength, 4), 2) : event.does === 'pin' ? layered(cue('grenadePin', 1, 0.5), after(0.1, cue('fuse', 0.7, 0.2))) : event.does === 'take' ? cue('gunPickup', 0.7, 1.5, 3) : cue('batSwing', 0.4, 1.5, 4);
     case 'hoop': return event.does === 'basket' ? cue('netSwish', 0.8, 1) : cue('hoopClang', 0.5 * force(event.strength, 5), 1.5);
     case 'foam':

@@ -63,7 +63,7 @@ describe('a sniper rifle', () => {
   it('is carried by some of them further on, and never locked up in a cabinet', () => {
     const kinds = (seed: number) => {
       const level = new Level(seed), all = [];
-      for (let x = 20; x < 700; x += 20) {
+      for (let x = 20; x < 840; x += 20) {
         const stretch = level.grow(x, -60);
         if (stretch) all.push(...stretch.posts.map(({ armed: kind }) => kind));
         expect(stretch?.fittings.some(({ holds }) => holds === 'sniper') ?? false).toBe(false);

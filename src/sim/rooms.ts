@@ -1,7 +1,9 @@
 import type { Surface } from './events.ts';
 import type { DecorKind } from './scenery.ts';
 
-export type Theme = 'bare' | 'office' | 'lounge' | 'kitchen' | 'library' | 'servers' | 'factory' | 'laboratory' | 'tunnel' | 'sewer' | 'walkway' | 'barracks' | 'bunker' | 'carpark' | 'works' | 'vault' | 'shaft' | 'washroom' | 'showers';
+// the shops of a mall, and what is between them
+export const SHOPS = ['concourse', 'supermarket', 'fashion', 'electronics', 'toys', 'arcade', 'foodcourt', 'stockroom'] as const;
+export type Theme = (typeof SHOPS)[number] | 'bare' | 'office' | 'lounge' | 'kitchen' | 'library' | 'servers' | 'factory' | 'laboratory' | 'tunnel' | 'sewer' | 'walkway' | 'barracks' | 'bunker' | 'carpark' | 'works' | 'vault' | 'shaft' | 'washroom' | 'showers';
 // no ordinary building has one
 const ELSEWHERE = { after: Infinity, weight: 0 };
 // after and until say how far along the way it turns up, from 0 to 1. rows are the things that stand side by side in it. piped ones have pipes along the ceiling, wherever they are. in one that repeats, the same thing may stand there twice in a row
@@ -25,6 +27,14 @@ export const ROOMS: Record<Theme, Room> = {
   bunker: { ...ELSEWHERE, stands: ['sandbags', 'sandbags', 'locker', 'console', 'barrels'], hangs: ['warning', 'fusebox', 'junction', 'pipes', 'screen'], dark: 0.4, floor: 'floor' },
   carpark: { ...ELSEWHERE, stands: ['barrels', 'pump'], hangs: ['warning', 'extinguisher', 'pipes', 'fusebox', 'junction'], rows: 'car', dark: 0.5, floor: 'street' },
   works: { ...ELSEWHERE, stands: ['pump', 'pump', 'transformer', 'transformer', 'machine', 'barrels'], hangs: ['pipes', 'pipes', 'pipes', 'fusebox', 'junction', 'warning'], dark: 0.5, floor: 'grating' },
+  concourse: { ...ELSEWHERE, stands: ['seat', 'palm', 'directory', 'gumball', 'photoBooth', 'atm', 'rocket', 'seat', 'vending'], hangs: ['banner', 'banner', 'neon', 'extinguisher', 'clock'], dark: 0, floor: 'tiles' },
+  supermarket: { ...ELSEWHERE, stands: ['freezer', 'freezer', 'storeShelf', 'pallet'], hangs: ['banner', 'neon'], rows: 'storeShelf', dark: 0.1, floor: 'tiles', repeats: true },
+  fashion: { ...ELSEWHERE, stands: ['clothesRack', 'mannequin', 'shoeWall', 'mannequin', 'perfume', 'clothesRack'], hangs: ['neon', 'banner', 'mirror'], dark: 0.1, floor: 'carpet', repeats: true },
+  electronics: { ...ELSEWHERE, stands: ['storeShelf', 'printer', 'rack', 'desk'], hangs: ['tvWall', 'tvWall', 'screen', 'neon'], dark: 0.3, floor: 'carpet' },
+  toys: { ...ELSEWHERE, stands: ['toyShelf', 'toyShelf', 'rocket', 'gumball', 'claw', 'globe'], hangs: ['neon', 'banner'], dark: 0.1, floor: 'carpet' },
+  arcade: { ...ELSEWHERE, stands: ['claw', 'gumball', 'photoBooth', 'rocket'], hangs: ['neon', 'neon', 'screen'], rows: 'arcade', dark: 0.7, floor: 'carpet' },
+  foodcourt: { ...ELSEWHERE, stands: ['cafeTable', 'cafeTable', 'burgerBar', 'cafeTable', 'fridge', 'stove', 'vending'], hangs: ['menu', 'neon', 'extinguisher'], dark: 0, floor: 'tiles', repeats: true },
+  stockroom: { ...ELSEWHERE, stands: ['pallet', 'pallet', 'storeShelf', 'barrels', 'pallet'], hangs: ['pipes', 'fusebox', 'extinguisher', 'warning'], dark: 0.6, floor: 'floor', piped: true, repeats: true },
   // what is between two floors
   shaft: { ...ELSEWHERE, stands: [], hangs: [], dark: 0, floor: 'grating' },
   vault: { ...ELSEWHERE, stands: ['console', 'bench', 'rack', 'transformer'], hangs: ['screen', 'warning', 'pipes', 'fusebox', 'junction'], rows: 'tank', dark: 0.5, floor: 'tiles' },

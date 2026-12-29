@@ -1,3 +1,5 @@
+import type { Cart } from './cart.ts';
+import { heightOn, type Escalator } from './escalator.ts';
 import type { SimEvent } from './events.ts';
 import type { Decor } from './scenery.ts';
 import { GRENADE, type Grenade } from './grenade.ts';
@@ -51,7 +53,9 @@ const RELOADED_REST = 1.5;
 const SCOPED = { distance: 8, takes: 1.9, least: 1.05, holds: 0.45 };
 
 // what stands in his way, and how to get past it
-export interface Terrain { ahead(one: Stickman): number; windows: readonly Opening[]; emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
+export interface Terrain { ahead(one: Stickman): number; windows: readonly Opening[]; emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; carts: readonly Cart[]; escalators: readonly Escalator[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
+// how far off he sees an escalator, and how many of them kick a cart at him, from how far away
+const ESCALATORS = 24, CARTING = { chance: 0.75, nearest: 1.6, farthest: 8, reach: 0.95 };
 // how long he looks at a weapon before he goes for it, and when he gives up on it
 const TEMPTED_SECONDS = 0.7;
 const FETCHING_SECONDS = 4;
@@ -99,10 +103,13 @@ const WINDOW_REACH = 0.75;
 const AT_SILL = 0.42;
 const STEADY = 0.25;
 // how many would rather jump out of one than take the ladder, from how far in, and how far away he may be
-const JUMPERS = 0.5;
+const JUMPERS = 0.75;
 const JUMPING_OUT = { from: 1.3, nearest: 0.6, farthest: 9 };
+// how far from a window a ladder may be, how level with it he has to be, and how far across he jumps at one
+const JUMPING_IN = { ladder: 1.7, level: 0.45, across: 3 };
 // what he needs over an edge to get past it, and to jump off it, metres
 const OVER_THE_EDGE = { out: 0.6, standing: 1.65, jumping: 2.6 };
+const HIGHEST_SILL = 1.3;
 // no wall higher than this can be jumped at
 const HIGHEST_JUMP = 3.1;
 const AT_LADDER = 0.18, UNDER_LADDER = 0.7;
@@ -139,6 +146,7 @@ export class Fighter {
   // once every time he is down
   private stomped = false;
   private swaggered = false;
+  private readonly minds = new WeakMap<Cart, boolean>();
   // seconds he has pointed his pistol at him, and where to
   private aimed = 0;
   private sights: Point | null = null;
@@ -153,6 +161,8 @@ export class Fighter {
   private posted = false;
   // whether he is one of them, once it comes up
   private jumper: boolean | null = null;
+  // on his way in through a window
+  private enters = false;
   private heldUp = 0;
   private shoves = 0;
   private fetching: { item: Item; time: number; tempted: number } | null = null;
@@ -219,7 +229,7 @@ export class Fighter {
     const input = this.unblock(self, this.through(self, foe, this.decide(self, foe, terrain, dt, turn), terrain), terrain, dt);
     this.jumped = input.up;
     this.pressed = input.interact;
-    self.hunting = Boolean(this.descent);
+    self.hunting = Boolean(this.descent) || this.enters;
     if (self.sights !== this.sights) self.aim(this.sights);
     return input;
   }
@@ -294,6 +304,7 @@ export class Fighter {
     if (shut?.barred) return input;
     if (isGun(self.holding?.kind) && !self.holding!.spent && !shut && self.ragdoll.facing === side && Math.abs(gap) < (scoped ? SCOPED.distance : SHOOTING_DISTANCE)) return this.gunplay(self, foe, terrain, Math.abs(gap), aimed, dt, turn);
     if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
+    if (!shut && !self.attack && this.cart(self, x, gap, side, terrain)) return { ...input, heavyKick: true };
     if (self.running !== (this.runs && Math.abs(gap) > RUN_UP)) input.run = true;
     if (shut || Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE + ELBOW_ROOM * Math.max(0, terrain.ahead(self) - 1)) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = true;
     else if (turn && this.rest <= 0) {
@@ -396,16 +407,50 @@ export class Fighter {
   }
 
   // up and down to whatever floor he is on. null once they are on the same one
+  // the far end of one that goes to his floor, or some of the way there, from this one or from the middle of it
+  private escalator(x: number, mine: number, his: number, above: boolean, { escalators }: Terrain): number | null {
+    const from = above ? 'low' : 'high', ends = above ? 'high' : 'low';
+    const [nearest] = escalators.map(({ belt }) => belt).filter(belt => {
+      const height = heightOn(belt, x), off = x < belt.from ? belt.from - x : x - belt.to;
+      if (Math.abs(belt[ends] - his) > Math.abs(belt[from] - his)) return false;
+      return height !== null && Math.abs(height - mine) < OTHER_FLOOR || off > 0 && off < ESCALATORS && Math.abs(belt[from] - mine) < 0.2 && (belt.up > 0) === (above === x < belt.from);
+    }).sort((a, b) => Math.abs((a.from + a.to) / 2 - x) - Math.abs((b.from + b.to) / 2 - x));
+    return nearest ? ((nearest.up > 0) === above ? nearest.to + 0.4 : nearest.from - 0.4) : null;
+  }
+
+  // one that stands between them. each of them makes up his mind once about every cart
+  private cart(self: Stickman, x: number, gap: number, side: number, terrain: Terrain): boolean {
+    if (Math.abs(gap) < CARTING.nearest || Math.abs(gap) > CARTING.farthest || self.ragdoll.facing !== side || self.legless) return false;
+    const { y } = self.ragdoll.centre(), cart = terrain.carts.find(({ body }) => { const at = body.getPosition(); return (at.x - x) * side > 0.2 && (at.x - x) * side < CARTING.reach && Math.abs(at.y - y) < 0.8; });
+    if (!cart) return false;
+    if (!this.minds.has(cart)) this.minds.set(cart, this.roll() < CARTING.chance);
+    return this.minds.get(cart)!;
+  }
+
   private travel(self: Stickman, foe: Stickman, terrain: Terrain): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), at = foe.ragdoll.end('torso', 'end'), mine = terrain.floorAt(x, y), his = terrain.floorAt(at.x, at.y), side = at.x > x ? 1 : -1;
     if (self.clinging && !self.rung) return his < y - OTHER_FLOOR ? { ...NO_INPUT, down: true } : { ...NO_INPUT, up: true };
     const towards = (goal: number): Input => ({ ...NO_INPUT, [goal > x ? 'right' : 'left']: true });
+    // measured from the edge he jumps off, or he loses sight of it as he backs up for a run
+    const brink = terrain.ledges.filter(ledge => side * (ledge.x - x) > -0.1 && side * (at.x - ledge.x) > 0 && Math.abs(ledge.x - x) < LOOKING_ROUND && Math.abs(ledge.y - mine) < 0.2).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    const entry = self.rung ? this.wayIn(self.rung.ladder.x, at.x, his, JUMPING_IN.ladder, terrain) : this.wayIn(brink?.x ?? x, at.x, his, JUMPING_IN.across, terrain);
     if (self.rung) {
+      const middle = entry && (entry.low + entry.high) / 2;
+      if (middle !== null) return Math.abs(middle - self.ragdoll.centre().y) < JUMPING_IN.level ? towards(entry!.x) : { ...NO_INPUT, [middle > self.ragdoll.centre().y ? 'up' : 'down']: true };
       if (Math.abs(self.rung.ladder.to - his) < Math.abs(self.rung.ladder.from - his)) return { ...NO_INPUT, up: true };
       this.slides ??= this.roll() < this.temper.slides;
       return { ...NO_INPUT, down: true, interact: this.slides && self.rung.sliding === 0 && !this.pressed };
     }
-    if (self.action === 'air') return this.dive(self, foe);
+    if (self.action !== 'air') this.enters = false;
+    const across = brink !== undefined && entry !== null && side * (entry.x - brink.x) > 0;
+    if (entry && (across || !entry.whole) && Math.abs(mine - his) < OTHER_FLOOR + 0.3 && (this.jumper ??= this.roll() < JUMPERS)) {
+      const off = Math.abs(entry.x - x);
+      this.enters = true;
+      if (off < JUMPING_OUT.from) return { ...towards(entry.x), up: self.ragdoll.facing === side && !this.jumped };
+      if (across) return this.leap(self, side, side * (brink.x - x));
+      return towards(entry.x);
+    }
+    if (self.action === 'air') return entry && self.ragdoll.facing === side ? towards(entry.x) : this.dive(self, foe);
     // with his toes over the edge
     if (y - mine > ON_THE_BRINK && (self.action === 'idle' || self.action === 'walk')) return towards(x + self.ragdoll.facing);
     const near = terrain.ledges.filter(ledge => Math.abs(ledge.x - x) < LOOKING_ROUND), top = near.find(ledge => Math.abs(ledge.x - at.x) < 0.8 && Math.abs(ledge.y - mine) < 0.2);
@@ -415,7 +460,9 @@ export class Fighter {
     const above = his - mine > OTHER_FLOOR, below = mine - his > OTHER_FLOOR;
     const hole = (ledge: Ledge): boolean => Math.abs(ledge.y - mine) < 0.2 && Math.abs(terrain.floorAt(ledge.x - ledge.side * HOLE_ACROSS, y) - ledge.y) < 0.2;
     if ((above || below) && !this.walks(x, at.x, y, his, terrain)) {
-      const ladder = terrain.ladders.filter(({ x: stands, from, to }) => Math.abs(stands - x) < LOOKING_ROUND && Math.abs((above ? from : to) - mine) < 0.2 && (above ? to - his < OTHER_FLOOR : his - from < OTHER_FLOOR)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+      const ladder = terrain.ladders.filter(({ x: stands, from, to }) => Math.abs(stands - x) < LOOKING_ROUND && Math.abs((above ? from : to) - mine) < 0.2 && (above ? to - his < OTHER_FLOOR || this.wayIn(stands, at.x, his, JUMPING_IN.ladder, terrain) !== null : his - from < OTHER_FLOOR)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+      const moving = this.escalator(x, mine, his, above, terrain);
+      if (moving !== null && Math.abs(moving - x) < Math.abs((ladder?.x ?? Infinity) - x) + 4) return towards(moving);
       // waits for him at the end of it
       if (ladder && foe.rung?.ladder === ladder) return null;
       const jump = near.some(({ x: edge, y: height }) => Math.abs(edge - x) < Math.abs((ladder?.x ?? Infinity) - x) && (above ? height - his < OTHER_FLOOR && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP : Math.abs(height - mine) < 0.2));
@@ -514,6 +561,12 @@ export class Fighter {
     // room to get off the ground
     if (off < JUMPING_OUT.nearest) return { ...NO_INPUT, [side > 0 ? 'left' : 'right']: true };
     return { ...NO_INPUT, [ahead]: true, up: off < JUMPING_OUT.from && self.ragdoll.facing === side && !this.jumped };
+  }
+
+  // a window between there and him, on his floor, near enough to jump at
+  private wayIn(from: number, to: number, floor: number, reach: number, { windows }: Terrain): Opening | null {
+    const side = Math.sign(to - from);
+    return windows.filter(({ x, low }) => side * (x - from) > 0.1 && side * (x - from) < reach && side * (to - x) > 0 && low - floor > -0.2 && low - floor < HIGHEST_SILL).sort((a, b) => Math.abs(a.x - from) - Math.abs(b.x - from))[0] ?? null;
   }
 
   // up to the window, and out with the glass

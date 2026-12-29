@@ -2,11 +2,13 @@ import type { Item } from './items.ts';
 import type { Point } from './ragdoll.ts';
 
 // What stands about or hangs on a wall, behind everybody. Nobody can bump into it, but blows and bullets that come near it break it.
-export type DecorKind = 'stand' | 'plant' | 'cooler' | 'picture' | 'clock' | 'aquarium' | 'extinguisher' | 'shelf' | 'screen'
+// what there is in a shopping mall and nowhere else
+export type ShopKind = 'storeShelf' | 'freezer' | 'checkout' | 'clothesRack' | 'mannequin' | 'shoeWall' | 'tvWall' | 'perfume' | 'seat' | 'palm' | 'directory' | 'photoBooth' | 'arcade' | 'claw' | 'gumball' | 'atm' | 'burgerBar' | 'menu' | 'cafeTable' | 'fountain' | 'rocket' | 'neon' | 'banner' | 'toyShelf' | 'pallet';
+export type DecorKind = ShopKind | 'stand' | 'plant' | 'cooler' | 'picture' | 'clock' | 'aquarium' | 'extinguisher' | 'shelf' | 'screen'
   | 'bookcase' | 'globe' | 'desk' | 'vending' | 'armchair' | 'rack' | 'console' | 'machine' | 'barrels' | 'bench' | 'stove' | 'fridge' | 'tallClock' | 'statue' | 'pipes' | 'fusebox' | 'cupboard'
   | 'bunk' | 'locker' | 'sandbags' | 'car' | 'tank' | 'pump' | 'transformer' | 'warning' | 'junction' | 'printer' | 'hoop' | 'cubicle' | 'sink' | 'mirror' | 'urinal' | 'shower' | 'gunCabinet' | 'grenadeCabinet' | 'medicineCabinet';
 // what comes out of it every time it is hit
-export type Shed = 'paper' | 'sparks' | 'steam' | 'water' | 'ribbons';
+export type Shed = 'paper' | 'sparks' | 'steam' | 'water' | 'ribbons' | 'goods' | 'coins';
 interface DecorSpec { width: number; height: number; strength: number; hangs?: number; sheds?: Shed }
 // hangs is how high up the wall its lower edge is. strength is how much it takes, where a light blow is 1 and a heavy one 2
 export const DECOR: Record<DecorKind, DecorSpec> = {
@@ -55,6 +57,31 @@ export const DECOR: Record<DecorKind, DecorSpec> = {
   grenadeCabinet: { width: 0.56, height: 0.36, strength: 1, hangs: 1.2 },
   medicineCabinet: { width: 0.5, height: 0.46, strength: 2, hangs: 1.25 },
   extinguisher: { width: 0.3, height: 0.72, strength: 1, hangs: 0.8 },
+  storeShelf: { width: 1.3, height: 2, strength: 4, sheds: 'goods' },
+  freezer: { width: 1.4, height: 2.05, strength: 4, sheds: 'goods' },
+  checkout: { width: 1.7, height: 1.4, strength: 4, sheds: 'coins' },
+  clothesRack: { width: 1.3, height: 1.5, strength: 2 },
+  mannequin: { width: 0.56, height: 1.8, strength: 3 },
+  shoeWall: { width: 1.2, height: 1.9, strength: 3, sheds: 'goods' },
+  tvWall: { width: 1.7, height: 1.3, strength: 4, hangs: 0.8, sheds: 'sparks' },
+  perfume: { width: 1.2, height: 1.36, strength: 2 },
+  seat: { width: 1.4, height: 0.85, strength: 3 },
+  palm: { width: 1.2, height: 2.7, strength: 3 },
+  directory: { width: 0.8, height: 1.9, strength: 2, sheds: 'sparks' },
+  photoBooth: { width: 1.3, height: 2, strength: 4, sheds: 'paper' },
+  arcade: { width: 0.74, height: 1.85, strength: 3, sheds: 'coins' },
+  claw: { width: 0.9, height: 1.95, strength: 3, sheds: 'goods' },
+  gumball: { width: 0.44, height: 1.3, strength: 1, sheds: 'goods' },
+  atm: { width: 0.8, height: 1.9, strength: 4, sheds: 'paper' },
+  burgerBar: { width: 1.9, height: 1.3, strength: 4 },
+  menu: { width: 1.7, height: 0.56, strength: 1, hangs: 2.1, sheds: 'sparks' },
+  cafeTable: { width: 1.3, height: 1, strength: 2 },
+  fountain: { width: 2.4, height: 1.6, strength: 6, sheds: 'water' },
+  rocket: { width: 1.2, height: 1.5, strength: 3, sheds: 'sparks' },
+  neon: { width: 1.1, height: 0.5, strength: 1, hangs: 2.3, sheds: 'sparks' },
+  banner: { width: 0.7, height: 1.3, strength: 1, hangs: 1.9 },
+  toyShelf: { width: 1.2, height: 1.9, strength: 3, sheds: 'goods' },
+  pallet: { width: 1.2, height: 1.5, strength: 3, sheds: 'goods' },
 };
 
 // What can break off something before the rest of it does, from its middle and its foot, as it faces right. only a blade or a bullet gets through a tyre
@@ -105,6 +132,25 @@ export const PIECES: Partial<Record<DecorKind, Piece[]>> = {
   cupboard: [cover(0.02, 0.04, 0.42, 0.56)],
   cubicle: [off(-0.02, 0.2, 0.48, 1.86), off(-0.58, 1.86, 0.58, 2.06)],
   shower: [off(-0.02, 0.06, 0.5, 1.96)],
+  storeShelf: [off(-0.65, 1.86, 0.65, 2.01), cover(-0.58, 1.02, -0.05, 1.38), cover(0.05, 0.14, 0.58, 0.5)],
+  freezer: [cover(-0.62, 0.3, -0.04, 1.75), off(-0.7, 1.84, 0.7, 2.06)],
+  checkout: [off(0.32, 0.9, 0.72, 1.41), cover(-0.75, 0.1, -0.1, 0.72)],
+  clothesRack: [off(-0.5, 0.6, -0.1, 1.4)],
+  mannequin: [off(-0.12, 1.5, 0.12, 1.81), off(0.12, 0.82, 0.29, 1.44)],
+  shoeWall: [off(-0.6, 1.2, 0, 1.44), off(0, 0.55, 0.6, 0.79)],
+  tvWall: [off(-0.83, 0.66, -0.29, 1.28), off(0.29, 0.02, 0.83, 0.64)],
+  seat: [off(-0.7, 0.5, 0.7, 0.86)],
+  palm: [off(-0.6, 1.9, 0.1, 2.5)],
+  photoBooth: [off(-0.65, 1.78, 0.65, 2.01), off(-0.1, 0.5, 0.3, 1.76)],
+  arcade: [cover(-0.3, 0.1, 0.3, 0.62), off(-0.37, 1.62, 0.37, 1.86)],
+  claw: [cover(-0.38, 0.08, 0.38, 0.6)],
+  atm: [cover(-0.3, 0.1, 0.3, 0.72), off(-0.4, 1.66, 0.4, 1.91)],
+  burgerBar: [off(0.4, 0.9, 0.85, 1.31), cover(-0.85, 0.1, -0.1, 0.72)],
+  cafeTable: [off(-0.65, 0, -0.33, 0.9)],
+  fountain: [off(-0.42, 1.12, 0.42, 1.3)],
+  rocket: [off(-0.24, 1.22, 0.24, 1.51)],
+  toyShelf: [off(-0.6, 1.76, 0.6, 1.91), cover(-0.54, 0.65, 0, 1.12)],
+  pallet: [off(-0.55, 0.98, 0.05, 1.5)],
   printer: [cover(-0.42, 0.34, 0.42, 0.54), cover(-0.45, 0.88, 0.45, 0.99)],
 };
 // how often it prints a sheet, and how far away that is heard
@@ -119,7 +165,7 @@ export const piecesOff = (worn: number, count: number): number => Math.min(count
 // Now and then a blow sets fire to it, there, that wide. inside is only one that lands there
 export const FLAMMABLE: Partial<Record<DecorKind, { x: number; y: number; width: number; inside?: true }>> = {
   car: { x: 1.12, y: 0.72, width: 0.75, inside: true }, rack: { x: 0, y: 1.2, width: 0.45 }, console: { x: 0, y: 0.95, width: 0.45 }, machine: { x: -0.2, y: 1.1, width: 0.6 },
-  transformer: { x: 0, y: 1.2, width: 0.65 }, stove: { x: -0.05, y: 0.9, width: 0.45 }, vending: { x: 0, y: 1.3, width: 0.5 }, printer: { x: 0, y: 0.85, width: 0.7 },
+  transformer: { x: 0, y: 1.2, width: 0.65 }, stove: { x: -0.05, y: 0.9, width: 0.45 }, vending: { x: 0, y: 1.3, width: 0.5 }, arcade: { x: 0, y: 1.2, width: 0.5 }, clothesRack: { x: 0, y: 0.8, width: 0.9 }, burgerBar: { x: -0.4, y: 0.95, width: 0.6 }, pallet: { x: 0, y: 0.9, width: 0.8 }, printer: { x: 0, y: 0.85, width: 0.7 },
 };
 const FLAMES_HIGH = 0.25;
 export const FIRE = { chance: 0.12, seconds: 14, crackles: 1.7, heard: 9, shines: 1.9 };
@@ -155,7 +201,7 @@ export const PUNCTURED: DecorKind = 'extinguisher';
 // the lamps in the room are out once it breaks, and flicker when it takes a knock
 export const POWERS: DecorKind = 'fusebox';
 // these are on the mains, and go on spraying once they are broken: how high up the pipe is
-export const LEAKS: Partial<Record<DecorKind, number>> = { cubicle: 0.35, sink: 0.6, urinal: 0.95, shower: 2 };
+export const LEAKS: Partial<Record<DecorKind, number>> = { cubicle: 0.35, sink: 0.6, urinal: 0.95, shower: 2, fountain: 0.7 };
 export const LEAKING_SECONDS = 12;
 // a blow this near it is near enough, metres
 const NEARBY = 0.28;

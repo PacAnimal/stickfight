@@ -603,9 +603,9 @@ export class Ragdoll {
     }
   }
 
-  carry(up: number): void {
+  carry(up: number, along = 0): void {
     if (this.carried !== null) this.carried += up;
-    this.shift(0, up);
+    this.shift(along, up);
   }
 
   private shift(x: number, y = 0): void {

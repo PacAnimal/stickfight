@@ -1,9 +1,10 @@
 import { Brush, type Paint, WHITE } from './brush.ts';
 import type { SimEvent } from '../sim/events.ts';
+import type { Point } from '../sim/ragdoll.ts';
 import type { Shed } from '../sim/scenery.ts';
 
 // What comes out of things as they are hit: sheets of paper that take their time, sparks, and steam.
-export const SHEDDING_SECONDS: Record<Shed, number> = { paper: 4, sparks: 0.7, steam: 1.3, water: 0.9, ribbons: 4.5 };
+export const SHEDDING_SECONDS: Record<Shed, number> = { paper: 4, sparks: 0.7, steam: 1.3, water: 0.9, ribbons: 4.5, goods: 5, coins: 4 };
 
 const PAPER = { sheets: 13, sinks: 0.62, drag: 2.6, fades: 0.8, half: 0.075, tall: 0.1 };
 const SPARKS = { count: 16, gravity: 9, long: 0.025 };
@@ -12,9 +13,22 @@ const WATER_DROPS = { count: 26, gravity: 11, long: 0.03 };
 const RIBBONS = { count: 3, pieces: 14, long: 0.09 };
 const STEAM = { puffs: 14, speed: 2.8 };
 
+// how many, how big, and how much of its speed is left after it has bounced
+const GOODS = { count: 9, gravity: 10, size: 0.075, bounce: 0.35, colours: [0xd05040, 0xe0b840, 0x4a8a5a, 0x4aa0e0, 0xe08ac0, 0xf4f1e6, 0xe07a30] }, COINS = { count: 22, size: 0.022 };
+
 const mixed = (i: number, salt: number): number => Math.abs(Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453) % 1;
 
 type Shedding = SimEvent & { kind: 'shed' };
+
+// where something thrown from there is by now, after bouncing once, and how far it has turned
+function tumbled(from: Point, vx: number, vy: number, time: number, floor: number): { x: number; y: number; lies: boolean; flown: number } {
+  const { gravity, bounce } = GOODS, falls = (vy + Math.sqrt(vy * vy + 2 * gravity * Math.max(0, from.y - floor))) / gravity;
+  if (time < falls) return { x: from.x + vx * time, y: from.y + vy * time - gravity * time * time / 2, lies: false, flown: time };
+  const up = bounce * (gravity * falls - vy), hop = 2 * up / gravity, t = Math.min(hop, time - falls);
+  // and then it rolls a little
+  const rolls = time > falls + hop ? (1 - Math.exp(-3 * (time - falls - hop))) / 3 : 0;
+  return { x: from.x + vx * falls + vx * bounce * (t + rolls), y: floor + Math.max(0, up * t - gravity * t * t / 2), lies: time > falls + hop, flown: falls + t };
+}
 
 const SHEDDING: Record<Shed, (brush: Brush, event: Shedding, time: number, floor: number) => void> = {
   // thrown out, soon slowed down by the air, then rocking to the floor, where they lie flat
@@ -58,6 +72,25 @@ const SHEDDING: Record<Shed, (brush: Brush, event: Shedding, time: number, floor
         const [ax, ay] = along[piece - 1]!, [bx, by] = along[piece]!;
         brush.shape([[ax, ay - wide / 2], [bx, by - wide / 2], [bx, by + wide / 2], [ax, ay + wide / 2]], WHITE, 0x777777, 1);
       }
+    }
+  },
+  // tins, boxes and fruit, off the shelves and across the floor
+  goods: (brush, { x, y, width, height, direction, serial }, time, floor) => {
+    for (let i = 0; i < GOODS.count; i++) {
+      const r = (salt: number): number => mixed(i + serial * 23, salt), size = GOODS.size * (0.7 + r(1) * 0.7), colour = GOODS.colours[Math.floor(r(2) * GOODS.colours.length)]!;
+      const at = tumbled({ x: x + (r(3) - 0.5) * width * 0.8, y: y + (r(4) - 0.4) * height * 0.7 }, direction * (0.4 + r(5) * 2.4) + (r(6) - 0.5) * 1.8, 0.6 + r(7) * 2.2, time, floor + size);
+      if (i % 3 === 0) {
+        brush.round(at.x, at.y, size, colour);
+        continue;
+      }
+      const angle = at.lies ? 0 : at.flown * (r(8) - 0.5) * 18, c = Math.cos(angle), s = Math.sin(angle), wide = size * (i % 3 === 1 ? 0.75 : 1.15), corner = (across: number, up: number): readonly [number, number] => [at.x + across * wide * c - up * size * s, at.y + across * wide * s + up * size * c];
+      brush.shape([corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)], colour).shape([corner(-1, -0.3), corner(1, -0.3), corner(1, 0.35), corner(-1, 0.35)], WHITE, null);
+    }
+  },
+  coins: (brush, { x, y, width, direction, serial }, time, floor) => {
+    for (let i = 0; i < COINS.count; i++) {
+      const r = (salt: number): number => mixed(i + serial * 29, salt), at = tumbled({ x: x + (r(1) - 0.5) * width * 0.4, y }, direction * r(2) * 2.2 + (r(3) - 0.5) * 2.6, 1 + r(4) * 3, time, floor + 0.012);
+      brush.round(at.x, at.y, COINS.size, i % 3 ? 0xf0c840 : 0xc3ccd2, 0x7a6420, at.lies ? COINS.size * 0.4 : COINS.size * (0.3 + 0.7 * Math.abs(Math.sin(at.flown * 25 + i))));
     }
   },
   steam: (brush, { x, y, width, direction, serial }, time) => {

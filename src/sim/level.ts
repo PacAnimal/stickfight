@@ -3,13 +3,14 @@ import type { Ledge } from './climbs.ts';
 import { GRENADE } from './grenade.ts';
 import { BUNKER, DEEPER, SKIPPED, ZONES, type Zone } from './complex.ts';
 import { type Ambush, LIFT, type Lift } from './elevator.ts';
+import { type Belt, ESCALATOR, heightOn } from './escalator.ts';
 import { PIPE_KINDS, PIPES, isWired, type PipeKind, type Run } from './piping.ts';
 import { HEALTH_KIT } from './healthKit.ts';
 import { PAINKILLERS } from './painkillers.ts';
 import type { ItemKind } from './items.ts';
 import type { Ladder } from './ladders.ts';
 import type { Point } from './ragdoll.ts';
-import { ROOMS, type Theme } from './rooms.ts';
+import { ROOMS, type SHOPS, type Theme } from './rooms.ts';
 import { DECOR, type DecorKind } from './scenery.ts';
 import { difficultyOf, hardnessOf } from './temper.ts';
 
@@ -19,7 +20,7 @@ export interface Ground { from: number; to: number; y: number; step?: true }
 // a slab hanging in the air, y is its top
 export interface Platform { from: number; to: number; y: number; thickness: number }
 // loose is a door that comes off its hinges
-export type Thing = { kind: 'crate'; x: number; y: number; size: number } | { kind: 'ball' | 'pane' | 'window'; x: number; y: number } | { kind: 'door'; x: number; y: number; loose: boolean; height?: number; barred?: 1 | -1 } | { kind: ItemKind; x: number; y: number; lean?: number };
+export type Thing = { kind: 'crate'; x: number; y: number; size: number } | { kind: 'ball' | 'pane' | 'window' | 'cart'; x: number; y: number } | { kind: 'door'; x: number; y: number; loose: boolean; height?: number; barred?: 1 | -1 } | { kind: ItemKind; x: number; y: number; lean?: number };
 // somebody who turns up once the player is close enough
 export interface Post { x: number; y: number; armed?: ItemKind; runs?: boolean; health: number }
 // low is where it starts, up which way it goes from there
@@ -42,7 +43,7 @@ export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y:
 export interface Turn { x: number; y: number; go: 'up' | 'down' }
 // rock, or the wall at the end of it all. edge is the side of it that shows, if any
 export interface Solid { from: number; to: number; low: number; high: number; edge?: number }
-export interface Stretch { solids: Solid[]; walls: Wall[]; interiors: Interior[]; fittings: Fitting[]; grounds: Ground[]; platforms: Platform[]; ledges: Ledge[]; ladders: Ladder[]; stairs: Stairs[]; lifts: Lift[]; things: Thing[]; posts: Post[] }
+export interface Stretch { solids: Solid[]; walls: Wall[]; interiors: Interior[]; fittings: Fitting[]; grounds: Ground[]; platforms: Platform[]; ledges: Ledge[]; ladders: Ladder[]; stairs: Stairs[]; lifts: Lift[]; belts: Belt[]; things: Thing[]; posts: Post[] }
 
 // a wall behind him, and nothing but trouble ahead
 export const LEVEL_START = -2.5;
@@ -132,6 +133,13 @@ const AMBUSHES = { ahead: 0.5, behind: 0.45 };
 const LOFT = { chance: 0.6, least: 3.3, over: LIFT.front + 0.3, wide: [4, 5.6], aside: 1.5, guarded: 0.5, kit: 0.5 } as const;
 const LIFT_ROOM = 1.25, LIFTS = 0.4, WORKING = 0.4;
 const NEIGHBOUR = 0.55, LINKED = 0.8;
+// The shopping mall. steps are from one floor to the next, under is how far the floor above goes on over the foot of an escalator, against how often one runs the wrong way.
+// hall, near, court, far and market are how long the parts of the way through it are, in that order
+const MALL = {
+  floors: 3, steps: 20, under: 2.4, against: 0.25, glazed: 0.45, shop: 8.5,
+  plaza: [13, 16], hall: [15, 18], near: [17, 21], court: [22, 27], far: [16, 20], market: [22, 27],
+} as const;
+type Shop = (typeof SHOPS)[number];
 const FENCE = 4;
 // how far the rock goes on where nobody ever gets
 const BEHIND = 30;
@@ -186,6 +194,10 @@ export class Level {
   // all of them in the complex
   readonly ways: Way[] = [];
   readonly lifts: Lift[] = [];
+  readonly belts: Belt[] = [];
+  // where he has to go through a shopping mall, and how much longer that makes the way
+  mall: Span | null = null;
+  private detour = 0;
   // where each house along the street begins
   readonly fronts: number[] = [];
   // y is the ground above it, bottom its lowest floor
@@ -196,7 +208,7 @@ export class Level {
   readonly backdrop: Backdrop | null;
   private dice: number;
   private unprepared = false;
-  private readonly other: Record<'windows' | 'medicine' | 'marksmen' | 'arms' | 'lifts', number>;
+  private readonly other: Record<'windows' | 'medicine' | 'marksmen' | 'arms' | 'lifts' | 'mall', number>;
   private x = LEVEL_START;
   private y = 0;
   private last: Part = 'yard';
@@ -225,7 +237,7 @@ export class Level {
     this.streets = stage === 'street' ? this.wanted : 0;
     if (stage === 'base') this.base = LEVEL_START;
     this.dice = (seed * 16807 + 1234577) % 2147483646 + 1;
-    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1, arms: (seed * 16807 + 7418529) % 2147483646 + 1, lifts: (seed * 30011 + 3692581) % 2147483646 + 1 };
+    this.other = { windows: (seed * 69621 + 7654321) % 2147483646 + 1, medicine: (seed * 48271 + 1928374) % 2147483646 + 1, marksmen: (seed * 39373 + 5647382) % 2147483646 + 1, arms: (seed * 16807 + 7418529) % 2147483646 + 1, lifts: (seed * 30011 + 3692581) % 2147483646 + 1, mall: (seed * 52361 + 9182736) % 2147483646 + 1 };
     if (backdrop) this.setUp(backdrop);
     else {
       this.floor(14.5);
@@ -277,6 +289,8 @@ export class Level {
 
   // how high the way on is there
   pathAt(x: number): number {
+    const belt = this.belts.find(({ main, from, to }) => main && x >= from && x <= to);
+    if (belt) return heightOn(belt, x)!;
     return (this.lids.find(({ from, to }) => x > from && x < to) ?? [this.open, ...this.grounds].find(({ from, to }) => x >= from && x < to))?.y ?? this.y;
   }
 
@@ -338,7 +352,7 @@ export class Level {
 
   // from 0 to 1, for what is made next
   private get toughness(): number {
-    return this.site || this.stage !== 'street' || this.wanted === 0 ? 1 : Math.min(1, Math.max(0, this.at ?? this.x) / TOUGHEST_AT);
+    return this.site || this.stage !== 'street' || this.wanted === 0 ? 1 : Math.min(1, Math.max(0, (this.at ?? this.x) - this.detour) / TOUGHEST_AT);
   }
 
   // the same, only from the first building on
@@ -363,6 +377,7 @@ export class Level {
   }
 
   private add(): void {
+    if (this.stage === 'street' && this.fronts.length >= HOUSES.whole && !this.mall) return this.shopping();
     if (this.built >= this.wanted) return this.stage === 'base' ? this.gate() : this.descend();
     if (this.stage === 'base') {
       this.last = this.last === 'building' ? 'yard' : 'building';
@@ -795,6 +810,109 @@ export class Level {
     return this.roll() < this.ramp(...LOOKOUTS);
   }
 
+  // Nobody gets past it. The escalators lead up to the food court on the top floor and down again on the other side, and are walls to whoever is behind them, so the rest of every floor is only reached by ladder, by elevator or over the edge.
+  private shopping(): void {
+    const { y: ground, x: start } = this, plaza = this.apart('mall', () => this.between(...MALL.plaza));
+    this.floor(plaza);
+    this.apart('mall', () => {
+      const run = MALL.steps * ESCALATOR.run, rise = MALL.steps * ESCALATOR.rise, floors = [0, 1, 2].map(floor => ground + floor * rise) as [number, number, number], [y0, y1, y2] = floors;
+      const a = this.x, up1 = a + this.between(...MALL.hall), up2 = up1 + run + this.between(...MALL.near), down2 = up2 + run + this.between(...MALL.court), down1 = down2 + run + this.between(...MALL.far), b = down1 + run + this.between(...MALL.market);
+      this.mall = { from: a, to: b };
+      this.floor(b - a, { covered: true });
+      for (const [from, low, up] of [[up1, y0, 1], [up2, y1, 1], [down2, y1, -1], [down1, y0, -1]] as const) this.belt({ from, to: from + run, low, high: low + rise, up, climbs: (up > 0) !== this.roll() < MALL.against, main: true });
+      // the way on, which is not on the ground
+      for (const [from, to, y] of [[up1 + run, up2, y1], [up2 + run, down2, y2], [down2 + run, down1, y1]] as const) this.lids.push({ from, to, y, thickness: SLAB });
+      for (const [y, up, down] of [[y1, up1, down1], [y2, up2, down2]] as const) {
+        this.slab(a - 0.05, up + MALL.under, y, true, { left: false, right: true });
+        this.slab(up + run, down, y, false);
+        this.slab(down + run - MALL.under, b + 0.05, y, true, { left: true, right: false });
+      }
+      this.slab(a - 0.3, b + 0.3, y2 + rise, false);
+      this.stores(floors, { a, b, up1, up2, down1, down2, run });
+    });
+    this.floor(6);
+    this.detour = this.x - start;
+  }
+
+  // everything between its walls. what goes up or down comes first, so that nothing is put in front of it
+  private stores([y0, y1, y2]: [number, number, number], { a, b, up1, up2, down1, down2, run }: Record<'a' | 'b' | 'up1' | 'up2' | 'down1' | 'down2' | 'run', number>): void {
+    const height = y1 - y0 - SLAB, lift = (x: number, low: number, high: number, works = true): Span => {
+      this.elevator({ x, low, high, works, ...this.apart('lifts', () => this.ambush(works ? 'ahead' : 'behind', x, works ? low : high)) });
+      return liftSpan(x);
+    };
+    const rung = (x: number, low: number, high: number): Span => {
+      this.ladder(x, low, high);
+      return spot(x);
+    };
+    const over = (from: number, up: 1 | -1): Span => up > 0 ? { from: from + MALL.under, to: from + run } : { from, to: from + run - MALL.under }, belt = (from: number): Span => ({ from, to: from + run });
+    const middle = up2 + run, ends = down2 + run;
+    // up to the galleries at either end, down to what the customers never see, and back up from there
+    const west = lift(a + 9.5, y0, y1), westUp = rung(a + 1.6, y0, y1), loft = rung(up1 - 3, y1, y2), store = rung(up1 + run + 2.2, y0, y1), back = lift(ends + 4.5, y0, y1), hatch = rung(middle + this.between(2.5, 4), y1, y2), dead = lift(down2 - 4, y1, y2, false), east = lift(b - 6.5, y1, y2), market = rung(b - 3, y0, y1), attic = rung(ends + this.between(1.5, 2.5), y1, y2);
+    const fountain = { from: a + 4.2, to: a + 6.8 };
+    this.stretch.fittings.push({ kind: 'fountain', x: a + 5.5, y: y0 });
+    this.arcades(a, up1 + run, y0, height, [west, westUp, fountain, belt(up1)], ['concourse']);
+    this.arcades(up1 + run, down1, y0, height, [store, back], ['stockroom', 'carpark', 'stockroom', 'works'], { off: true });
+    this.arcades(down1, b, y0, height, [belt(down1), market], ['supermarket'], { carts: 5 });
+    this.arcades(a, up1 + run, y1, height, [west, westUp, loft, over(up1, 1)], ['concourse', 'fashion'], { off: true });
+    this.arcades(up1 + run, middle, y1, height, [store, belt(up2)], ['fashion', 'electronics', 'fashion']);
+    this.arcades(middle, down2, y1, height, [hatch, dead], ['stockroom', 'servers'], { off: true });
+    this.arcades(down2, down1 + run, y1, height, [belt(down2), back, attic, over(down1, -1)], ['toys', 'electronics', 'toys']);
+    this.arcades(down1 + run, b, y1, height, [east, market], ['fashion', 'toys'], { off: true });
+    this.arcades(a, middle, y2, height, [loft, over(up2, 1)], ['electronics', 'office', 'concourse'], { off: true });
+    this.arcades(middle, down2, y2, height, [hatch, dead], ['foodcourt', 'arcade', 'foodcourt']);
+    this.arcades(down2, b, y2, height, [over(down2, -1), attic, east], ['concourse', 'toys', 'arcade'], { off: true });
+    // the way in and out, and glass all the way up over it
+    for (const x of [a, b]) {
+      this.door(x, y0, height);
+      for (const y of [y1, y2]) this.glass(x, y, height);
+    }
+    for (const [from, to] of [[a - 8, a - 2], [b + 1, b + 4]] as const) for (let i = this.oneOf([1, 2]); i > 0; i--) this.thing('cart', this.between(from, to), y0);
+    this.stretch.fittings.push({ kind: 'seat', x: a - 9.5, y: y0 }, { kind: 'palm', x: a - 11.3, y: y0 }, { kind: 'directory', x: a - 1.6, y: y0 });
+    this.guards(a - 9, a - 2, y0);
+  }
+
+  // one shop after another on one floor. the first one has whatever goes through it to itself, if that takes up all of it
+  private arcades(from: number, to: number, y: number, height: number, spans: Span[], shops: readonly (Shop | Theme)[], { off = false, carts = 1 }: { off?: boolean; carts?: number } = {}): void {
+    const here = spans.filter(span => span.to >= from && span.from <= to), fronts: number[] = [];
+    for (let x = from + MALL.shop; x < to - MALL.shop / 2; x += this.between(MALL.shop - 1, MALL.shop + 3)) {
+      const front = this.beside(x, from + 4, to - 4, here, INDOORS);
+      if (front !== null && front - (fronts.at(-1) ?? from) > 4) fronts.push(front);
+    }
+    for (const x of fronts) {
+      const luck = this.roll();
+      if (luck < MALL.glazed) this.glass(x, y, height);
+      else if (luck < 0.75 || off) this.door(x, y, height);
+    }
+    const bounds = [from, ...fronts, to], first = Math.floor(this.roll() * shops.length);
+    for (const [i, right] of bounds.slice(1).entries()) {
+      const left = bounds[i]!, theme = shops[(first + i) % shops.length]!, taken = here.filter(span => span.to > left && span.from < right), dark = off && this.roll() < ROOMS[theme].dark;
+      this.room({ from: left, to: right, y, top: y + height, dark, style: Math.floor(this.roll() * 997), theme });
+      this.lamps(left, right, y + height, dark);
+      const ball = this.decorate(left, right, y, taken, theme, height, off);
+      if (ball !== null) this.thing('ball', ball, y);
+      // what is free from one end to the other
+      const walls = [spot(left), ...[...taken].sort((a, b) => a.from - b.from), spot(right)], [low, high] = walls.slice(1).map((next, n) => [walls[n]!.to + INDOORS, next.from - INDOORS] as const).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0]!;
+      if (high - low < 1) continue;
+      this.guards(low, high, y);
+      if (off && this.roll() < 0.5) this.weapon(LOOSE, this.between(low, high), y);
+    }
+    for (let i = 0; i < carts; i++) {
+      const x = off && this.roll() < 0.6 ? null : this.beside(this.between(from + 1, to - 1), from + 1, to - 1, [...here, ...fronts.map(spot)], 0.7);
+      if (x !== null) this.thing('cart', x, y);
+    }
+  }
+
+  // a shop window from the floor, with a wall over it
+  private glass(x: number, y: number, height: number): void {
+    this.thing('pane', x, y);
+    this.wall(x, y + CEILING, y + height);
+  }
+
+  private belt(belt: Belt): void {
+    this.belts.push(belt);
+    this.stretch.belts.push(belt);
+  }
+
   // sandbags and a tower between the buildings of the base
   private camp(): void {
     const { from, to } = this.floor(this.between(13, 18)), { y } = this, tower = from + this.between(4, 6);
@@ -1072,11 +1190,16 @@ export class Level {
     this.stretch.interiors.push(interior);
   }
 
+  private lamps(from: number, to: number, y: number, dark: boolean): void {
+    const lamps = Math.max(1, Math.round((to - from) / 3.4));
+    for (let i = 0; i < lamps; i++) this.stretch.fittings.push({ kind: 'lamp', x: from + (i + 0.5) * (to - from) / lamps, y, dark });
+  }
+
   // lamps, things against the wall and on it, something in the way, and somebody who works there
   private furnish(from: number, to: number, y: number, spans: Span[], theme: Theme, dark: boolean, off: boolean, height = CEILING): void {
-    const interior = { from, to, y, top: y + height, dark, style: Math.floor(this.roll() * 997), theme }, lamps = Math.max(1, Math.round((to - from) / 3.4)), { fittings } = this.stretch;
+    const interior = { from, to, y, top: y + height, dark, style: Math.floor(this.roll() * 997), theme };
     this.room(interior);
-    for (let i = 0; i < lamps; i++) fittings.push({ kind: 'lamp', x: from + (i + 0.5) * (to - from) / lamps, y: y + height, dark });
+    this.lamps(from, to, y + height, dark);
     const ball = this.decorate(from, to, y, spans, theme, height, off);
     if (ROOMS[theme].piped && !this.site) this.plumb(from, to, y, height, spans);
     const walls = [spot(from), ...spans.filter(span => span.to > from && span.from < to), spot(to)].sort((a, b) => a.from - b.from), [left, right] = walls.slice(1).map((next, i) => [walls[i]!.to + INDOORS, next.from - INDOORS] as const).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0]!;
@@ -1175,4 +1298,4 @@ const way = (kind: 'ladder' | 'shaft' | 'hole', x: number): Way => {
   return { kind, x, foot: x, y: 0, low: 0, above: { from: x - half, to: x + half }, below: { from: x - half / 2, to: x + half / 2 } };
 };
 const nearest = (x: number, others: number[]): number => Math.min(...others.map(other => Math.abs(other - x)));
-const blank = (): Stretch => ({ solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], lifts: [], things: [], posts: [] });
+export const blank = (): Stretch => ({ solids: [], walls: [], interiors: [], fittings: [], grounds: [], platforms: [], ledges: [], ladders: [], stairs: [], lifts: [], belts: [], things: [], posts: [] });

@@ -169,7 +169,8 @@ export class Hero {
 
   // through doors, and over whatever is in the way
   private go(sim: Simulation, to: number, x: number, floor: number, tap: boolean): Input {
-    const side = to > x ? 1 : -1, door = sim.doors.some(({ open, x: at, y }) => !open && Math.abs(y - floor) < 1 && (at - x) * side > 0 && (at - x) * side < 0.9);
+    const side = to > x ? 1 : -1, ahead = (at: number, y: number): boolean => Math.abs(y - floor) < 1 && (at - x) * side > 0 && (at - x) * side < 0.9;
+    const door = sim.doors.some(({ open, x: at, y }) => !open && ahead(at, y)) || sim.props.some(prop => prop.kind === 'pane' && ahead(prop.body.getPosition().x, prop.body.getPosition().y - prop.size / 2));
     this.stuck = Math.abs(x - this.last) > 0.3 ? 0 : this.stuck + 1;
     if (this.stuck === 0) this.last = x;
     return { ...NO_INPUT, [side > 0 ? 'right' : 'left']: true, heavyKick: door && tap, up: this.stuck > NOWHERE && this.stuck % 90 < 10 };

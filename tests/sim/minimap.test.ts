@@ -3,7 +3,7 @@ import { minimap, Seen, type MapLine } from '../../src/render/minimap.ts';
 import { Level } from '../../src/sim/level.ts';
 
 const EVERYTHING = { left: -1e3, right: 1e3, low: -1e3, high: 1e3 };
-const house = { grounds: [{ from: 0, to: 20, y: 0 }], platforms: [{ from: 4, to: 14, y: 3.24, thickness: 0.24 }], interiors: [{ from: 4, to: 14, y: 0, top: 3 }], solids: [], lifts: [{ x: 12, low: 0, high: 3.24, works: true }], ladders: [{ x: 6, from: 0, to: 3.24 }], flights: [] } as unknown as Level;
+const house = { grounds: [{ from: 0, to: 20, y: 0 }], platforms: [{ from: 4, to: 14, y: 3.24, thickness: 0.24 }], interiors: [{ from: 4, to: 14, y: 0, top: 3 }], solids: [], lifts: [{ x: 12, low: 0, high: 3.24, works: true }], belts: [], ladders: [{ x: 6, from: 0, to: 3.24 }], flights: [] } as unknown as Level;
 const drawn = (seen: Seen): MapLine[] => minimap(house, [{ x: 4, y: 0, high: 2.1 }], [], seen, EVERYTHING);
 const looked = (...views: [left: number, right: number, low: number, high: number][]): Seen => {
   const seen = new Seen();

@@ -2,6 +2,7 @@ import { OLIVE } from './explosion.ts';
 import { BLACK, Brush, GLOW, GREY, LEAF, PALE, WATER, WHITE, type Corner, type Paint } from './brush.ts';
 import { scorched } from './fire.ts';
 import { moved, takenApart } from './pieces.ts';
+import { SHOP_DEBRIS, SHOP_REMAINS, SHOP_WHOLE } from './shopping.ts';
 import { PICTURES } from './pictures.ts';
 import { CANISTER, type Canister } from '../sim/canister.ts';
 import type { SimEvent } from '../sim/events.ts';
@@ -98,6 +99,7 @@ const PILL_BOTTLE = 0.2, SHELF = 0.08;
 const shelves = (brush: Brush): Brush => brush.box(-0.25, 0, 0.25, 0.46, 0xe6ebed).box(-0.21, 0.04, 0.21, 0.42, 0xc3ccd0, BLACK, 1).box(-0.21, 0.05, 0.21, SHELF, WHITE, BLACK, 1);
 
 const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time: number, gone: ReadonlySet<PartName>, way: 1 | -1, hour: number) => void> = {
+  ...SHOP_WHOLE,
   // the door stands ajar, and what is in there shows
   cubicle: (brush, serial) => {
     const panel = [0x8fb0b8, 0xb9a88c, 0x9aa7c0][serial % 3]!;
@@ -425,6 +427,7 @@ const WHOLE: Record<DecorKind, (brush: Brush, serial: number, hits: number, time
 
 // what stays where it stood
 const REMAINS: Partial<Record<DecorKind, (brush: Brush) => void>> = {
+  ...SHOP_REMAINS,
   stand: brush => brush.shape([[-0.2, 0], [0.2, 0], [0.2, 0.62], [0.08, 0.7], [0.02, 0.6], [-0.09, 0.74], [-0.2, 0.66]], WHITE),
   plant: brush => brush.shape([[-0.15, 0], [0.15, 0], [0.17, 0.12], [0.05, 0.2], [-0.03, 0.11], [-0.18, 0.19]], 0xc4714a),
   cooler: brush => brush.box(-0.17, 0, 0.17, 0.85, WHITE).box(-0.1, 0.5, 0.1, 0.72, PALE),
@@ -573,7 +576,8 @@ export function canisterArt({ body }: Canister): Paint[] {
 }
 
 // what flies when something breaks: how many pieces, how big, and in which colours
-const DEBRIS: Record<DecorKind | PartKind | 'pane' | 'crate', { pieces: number; size: number; colours: number[] }> = {
+const DEBRIS: Record<DecorKind | PartKind | 'pane' | 'crate' | 'cart', { pieces: number; size: number; colours: number[] }> = {
+  ...SHOP_DEBRIS,
   stand: { pieces: 12, size: 0.09, colours: [WHITE, 0x7c9fc4, WHITE] },
   plant: { pieces: 16, size: 0.1, colours: [LEAF, 0xc4714a, 0x5b4030] },
   cooler: { pieces: 18, size: 0.07, colours: [WATER, WATER, WHITE] },
@@ -614,6 +618,7 @@ const DEBRIS: Record<DecorKind | PartKind | 'pane' | 'crate', { pieces: number; 
   carWindow: { pieces: 20, size: 0.07, colours: [WATER, WHITE] },
   tyre: { pieces: 6, size: 0.06, colours: [0x333333] },
   pane: { pieces: 34, size: 0.13, colours: [WATER, WHITE] },
+  cart: { pieces: 26, size: 0.09, colours: [STEEL, 0x9aa4aa, 0xd05040, 0xe0b840, 0x7fae6a] },
   crate: { pieces: 30, size: 0.09, colours: [WHITE, 0xe3cfae] },
   printer: { pieces: 24, size: 0.12, colours: [WHITE, 0xe9e9e6, 0xcfd2d4, 0x35506b] },
   cubicle: { pieces: 34, size: 0.13, colours: [WHITE, 0x8fb0b8, WHITE, 0xe4ebed] },
