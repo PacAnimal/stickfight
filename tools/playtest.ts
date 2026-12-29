@@ -1,5 +1,6 @@
 // Plays a script headless and writes a filmstrip plus a summary.
 //   npm run playtest -- "right 2, right+up 0.1, wait 1, interact" [--fps 12] [--name jump] [--no-props] [--enemy 1] [--skeletons]
+import '../src/sim/maths.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';

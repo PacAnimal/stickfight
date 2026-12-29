@@ -17,7 +17,7 @@ describe('the action never takes a break', () => {
       watch.look(play.sim);
     }
     expect(say(watch.found.filter(({ what, seconds }) => seconds > (MOST[what] ?? Infinity)))).toEqual([]);
-  }, 60_000);
+  });
 });
 
 describe('while he is on the floor', () => {

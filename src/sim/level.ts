@@ -108,7 +108,7 @@ const HARDNESS = { street: 0.34, bunkered: 0.56, base: 0.573, gate: 0.63, camp: 
 // the difficulty from the second house on, and how much each one after that adds. the first is at 1
 const HOUSES = { second: 2, each: 0.1 };
 // what an enemy can take, at first and in the end. most of it comes late
-const HEALTH = { least: 36, more: 62, late: 1.5 };
+const HEALTH = { least: 36, more: 62 };
 // and how far along that is when the first building stands there
 const OUTDOORS = 0.3;
 // how often a floor of the complex is a high one, and how high
@@ -464,8 +464,9 @@ export class Level {
   }
 
   private soldier(x: number, y: number, weapon?: ItemKind): Post {
-    const armed = weapon ?? this.apart('arms', () => this.roll() < armedShare(this.hardness({ x, y })) && !this.unprepared ? this.choose(CARRIED, { x, y }) : undefined);
-    return { x, y, health: Math.round(HEALTH.least + HEALTH.more * this.hardness({ x, y }) ** HEALTH.late + this.between(0, 15)), runs: this.roll() < RUNNERS.least + RUNNERS.more * this.hardness({ x, y }), ...(armed && { armed }) };
+    const hardness = this.hardness({ x, y });
+    const armed = weapon ?? this.apart('arms', () => this.roll() < armedShare(hardness) && !this.unprepared ? this.choose(CARRIED, { x, y }) : undefined);
+    return { x, y, health: Math.round(HEALTH.least + HEALTH.more * hardness * Math.sqrt(hardness) + this.between(0, 15)), runs: this.roll() < RUNNERS.least + RUNNERS.more * hardness, ...(armed && { armed }) };
   }
 
   // two of them, or three later on

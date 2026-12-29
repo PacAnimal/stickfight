@@ -1,5 +1,6 @@
 // Plays everything there is to play and lists where the action takes a break: people who hover, slide, lie about or stand looking at each other.
 //   node tools/lulls.ts [hero|gate|keys|show|demo|brawl] [--seeds 1,2,3] [--seconds 90] [--all]
+import '../src/sim/maths.ts';
 import { parseArgs } from 'node:util';
 import { Demo, SCENES } from '../src/sim/demo.ts';
 import type { ItemKind } from '../src/sim/items.ts';

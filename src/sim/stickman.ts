@@ -2248,7 +2248,7 @@ export class Stickman {
     // how high his hips will be over it when he gets there, or are now if that takes too long
     const over = ({ x, y, side }: Ledge): number => {
       const seconds = runs ? side * (x - hips.x) / speed : 0;
-      return hips.y + v.y * seconds - GRAVITY * seconds ** 2 / 2 - y;
+      return hips.y + v.y * seconds - GRAVITY * seconds * seconds / 2 - y;
     };
     const ledge = around.ledges.find(ledge => {
       const { x, y, side, wall } = ledge, off = side * (x - hips.x);
@@ -3332,7 +3332,7 @@ export class Stickman {
     const at = foe ? { x: foe.ragdoll.centre().x, y: foe.feet().y } : { x: from.x + facing * (this.crouching ? LOB.rolled : LOB.blind), y: this.feet().y };
     const off = Math.abs(at.x - from.x), room = Math.max(0.05, around.headroom(this) - (from.y - this.ragdoll.floor().height) - LOB.clears), rises = (seconds: number): number => (at.y - from.y) / seconds + GRAVITY * seconds / 2;
     let seconds = Math.min(LOB.least + off * LOB.each, Math.max(LOB.least, left)) * (this.crouching ? 0.6 : 1);
-    while (seconds > 0.15 && Math.max(0, rises(seconds)) ** 2 / (2 * GRAVITY) > room) seconds *= 0.9;
+    while (seconds > 0.15 && squared(Math.max(0, rises(seconds))) / (2 * GRAVITY) > room) seconds *= 0.9;
     const x = foe ? at.x + foe.ragdoll.velocity().x * seconds : at.x;
     return { x: (x - from.x) / seconds, y: rises(seconds) };
   }
@@ -3702,7 +3702,7 @@ export class Stickman {
     const { facing } = this.ragdoll, foe = around.inSights(this), v = this.ragdoll.velocity(), x = this.ragdoll.centre().x;
     const another = this.attack?.strikes[0]!.move.vaults && this.attack.foe !== foe && this.attack.phase === 'strike' && this.attack.time > VAULTING.again;
     if (!foe || (this.attack && !another) || Math.abs(foe.ragdoll.centre().x - x) > VAULTING.distance) return false;
-    if (this.ragdoll.end('torso', 'end').y - this.ragdoll.floor().height + VAULTING.up ** 2 / (2 * GRAVITY) + VAULTING.above > Math.min(around.headroom(this), around.headroom(foe))) return false;
+    if (this.ragdoll.end('torso', 'end').y - this.ragdoll.floor().height + squared(VAULTING.up) / (2 * GRAVITY) + VAULTING.above > Math.min(around.headroom(this), around.headroom(foe))) return false;
     const over = foe.ragdoll.centre().x + facing * VAULTING.beyond - x, seconds = 2 * VAULTING.up / GRAVITY;
     this.ragdoll.addVelocity(clamp(over / seconds, VAULTING.fastest) - v.x, VAULTING.up - v.y);
     around.emit({ kind: 'jump', ...this.feet(), strength: VAULTING.up });
@@ -4662,7 +4662,7 @@ export class Stickman {
   private get kick(): number {
     const seconds = this.holding && ITEMS[this.holding.kind].fires?.recoil.seconds;
     if (!seconds || this.sinceShot > seconds) return 0;
-    return this.sinceShot < KICKING_SECONDS ? this.sinceShot / KICKING_SECONDS : (1 - (this.sinceShot - KICKING_SECONDS) / (seconds - KICKING_SECONDS)) ** 2;
+    return this.sinceShot < KICKING_SECONDS ? this.sinceShot / KICKING_SECONDS : squared(1 - (this.sinceShot - KICKING_SECONDS) / (seconds - KICKING_SECONDS));
   }
 
   // the rest of him takes it up. a long gun is thrown about in his hands, a pistol takes the arm along
@@ -5099,8 +5099,10 @@ function nearestPhase(from: Pose, cycle: (phase: number) => Pose): number {
   return phases[distances.indexOf(Math.min(...distances))]!;
 }
 
+const squared = (x: number): number => x * x;
+
 const legDistance = (a: Pose, b: Pose): number =>
-  LEG_BONES.reduce((sum, bone) => sum + (a[bone] - b[bone]) ** 2, 0);
+  LEG_BONES.reduce((sum, bone) => sum + squared(a[bone] - b[bone]), 0);
 
 function legs(p: Pose): Pick<Pose, 'nearThigh' | 'nearShin' | 'nearFoot' | 'farThigh' | 'farShin' | 'farFoot'> {
   return { nearThigh: p.nearThigh, nearShin: p.nearShin, nearFoot: p.nearFoot, farThigh: p.farThigh, farShin: p.farShin, farFoot: p.farFoot };

@@ -1,5 +1,6 @@
 // Plays every scene of the demo with many seeds and says which takes are worth showing.
 //   node tools/audition.ts [scene name] [--takes 60] [--best 5]
+import '../src/sim/maths.ts';
 import { parseArgs } from 'node:util';
 import { Demo, SCENES, type Scene } from '../src/sim/demo.ts';
 import { describe, JankWatch } from './jank.ts';

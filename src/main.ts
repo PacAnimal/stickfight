@@ -1,3 +1,4 @@
+import './sim/maths.ts';
 import Phaser from 'phaser';
 import { GameScene } from './render/gameScene.ts';
 import { IntroScene } from './render/introScene.ts';

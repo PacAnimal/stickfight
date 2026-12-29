@@ -197,7 +197,7 @@ describe('the complex', () => {
 
   it('can be walked, climbed and fallen through, from the gate and down', () => {
     expect(new Set([1, 2, 3, 4, 5, 6, 7, 8].flatMap(seed => descend(seed, 5)))).toEqual(new Set(['ladder', 'shaft', 'hole', 'stairs']));
-  }, 120000);
+  });
 
   it('has nothing to climb without room to stand on it', () => {
     const tight = places.flatMap(({ stretches }, i) => {

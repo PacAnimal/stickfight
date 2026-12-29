@@ -32,14 +32,14 @@ describe('somebody who only knows the keys', () => {
       expect(gate).toBeLessThanOrEqual(1);
       expect(hero.deaths).toBeLessThan(5);
       expect(kills).toBeGreaterThan(5 * hero.deaths);
-    }, 120_000);
+    });
 
     // one fight more or less decides whether he gets there in time
     it('is hard, but not hopeless', () => {
       const levels = SEEDS.map(level);
       expect(levels.reduce((sum, { hero }) => sum + hero.deaths, 0)).toBeGreaterThan(0);
       expect(levels.filter(({ sim, hero }) => under(sim, hero)).length).toBeGreaterThanOrEqual(3);
-    }, 120_000);
+    });
   });
 
   describe('down through the bunker and up in the elevator', () => {
@@ -54,7 +54,7 @@ describe('somebody who only knows the keys', () => {
       const { x } = sim.stickman.ragdoll.centre();
       expect(x).toBeGreaterThan(level.base!);
       expect(sim.stickman.ragdoll.floor().height).toBeCloseTo(level.pathAt(x), 1);
-    }, 240_000);
+    });
   });
 
   describe('into the first buildings', () => {
@@ -62,11 +62,11 @@ describe('somebody who only knows the keys', () => {
 
     it.each(SEEDS)('gets well into them, seed %i', seed => {
       expect(level(seed).furthest).toBeGreaterThan(55);
-    }, 120_000);
+    });
 
     it('does so without dying much', () => {
       expect(SEEDS.map(level).reduce((sum, { hero }) => sum + hero.deaths, 0) / SEEDS.length).toBeLessThan(1.5);
-    }, 120_000);
+    });
   });
 
   it('walks over to a health kit when he is hurt and nobody is about, and uses it', () => {
@@ -83,7 +83,7 @@ describe('somebody who only knows the keys', () => {
   it('plays the same level the same way every time', () => {
     const end = (): unknown => played(3, 15, 0).sim.stickman.ragdoll.centre();
     expect(end()).toEqual(end());
-  }, 60_000);
+  });
 });
 
 it('blows and bullets do less to him in a level, but not in the arena', () => {

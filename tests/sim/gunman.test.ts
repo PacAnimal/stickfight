@@ -96,7 +96,7 @@ it('is a rare sight', () => {
   }
   expect(armed / met).toBeGreaterThan(0.05);
   expect(armed / met).toBeLessThan(0.3);
-}, 120_000);
+});
 
 it('has him standing again after a bullet', () => {
   const { player, foe } = gunman(5);

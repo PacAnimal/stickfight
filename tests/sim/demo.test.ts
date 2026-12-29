@@ -15,7 +15,7 @@ describe.each(SCENES)('the scene $name', scene => {
     expect(died).toBe(false);
     expect(counts.kill).toBeGreaterThan(1);
     expect(seconds).toBeLessThan(scene.seconds + 0.1);
-  }, 60_000);
+  });
 });
 
 it('never leaves anybody in the dark, whatever happens to the fuse box', () => {
@@ -27,9 +27,9 @@ it('never leaves anybody in the dark, whatever happens to the fuse box', () => {
     expect(demo.sim.level!.interiors.some(({ dark }) => dark)).toBe(false);
   }
   expect(blown).toBe(true);
-}, 60_000);
+});
 
 it('has people going through windows, off roofs, to pieces and up in the air', () => {
   const seen = SCENES.flatMap(scene => Object.entries(play(scene, scene.seeds[0]!).counts).filter(([, many]) => many > 0).map(([what]) => what));
   for (const what of ['pane', 'plummet', 'sever', 'explosion', 'slam', 'shot', 'bulletTime']) expect(seen).toContain(what);
-}, 60_000);
+});

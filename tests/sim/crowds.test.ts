@@ -65,7 +65,7 @@ describe('a room full of people', () => {
     expect(most, `seed ${seed}`).toBeGreaterThanOrEqual(everybody);
     expect(met.size, `seed ${seed}`).toBeGreaterThanOrEqual(everybody - 1);
     expect(fighting).toBeLessThan(5);
-  }, 120_000);
+  });
 });
 
 describe('a hole in the floor', () => {

@@ -80,7 +80,7 @@ describe('the way round a barricade', () => {
     expect(ragdoll.centre().x).toBeGreaterThan(door.x + 1.9);
     expect(lowest < -1).toBe(by === 'sewer');
     expect(sim.doors.find(({ x, y }) => Math.abs(x - door.x) < 0.1 && Math.abs(y - door.y) < 0.1)!.barred).toBe(1);
-  }, 120_000);
+  });
 });
 
 describe('the sewer', () => {

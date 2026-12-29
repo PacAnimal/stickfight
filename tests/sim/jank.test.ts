@@ -17,7 +17,7 @@ describe('nothing looks broken', () => {
     }
     expect(show.done).toBe(true);
     expect(say(watch.found)).toEqual([]);
-  }, 120_000);
+  });
 
   // every key at random, mostly to the right, through ledges, crates and doorways
   it.each([3, 14, 24, 41, 57])('in level %i, whatever he presses', seed => {
@@ -38,7 +38,7 @@ describe('nothing looks broken', () => {
     expect(say(watch.found)).toEqual([]);
     // nor has anything fallen out of the world
     for (const { body } of [...player.sim.props, ...player.sim.items]) expect(body.getPosition().y).toBeGreaterThan(-20);
-  }, 120_000);
+  });
 
   const kills: [ItemKind | null, 'lightPunch' | 'heavyPunch', Duel[]][] = [['sword', 'lightPunch', [...SKEWERS, ...SWORD_KILLS]], ['sword', 'heavyPunch', SWORD_CLEAVES], [null, 'lightPunch', FIST_KILLS], ['extinguisher', 'lightPunch', EXTINGUISHER_KILLS], ['bat', 'lightPunch', BAT_KILLS], ['gun', 'heavyPunch', PISTOL_KILLS], ['rifle', 'heavyPunch', RIFLE_KILLS], ['shotgun', 'heavyPunch', SHOTGUN_KILLS]];
   it.each(kills.flatMap(([weapon, key, duels]) => duels.map(duel => [duel.name, weapon, key, duel] as const)))('in %s', (_, weapon, key, duel) => {
