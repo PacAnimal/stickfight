@@ -609,6 +609,8 @@ const TAKING_COVER: Blow['launch'] = [2.8, 1.3];
 const BLOWN_OFF: Exclude<BoneName, 'torso'>[][] = [['nearForearm', 'farShin'], ['farUpperArm', 'nearShin'], ['nearThigh'], ['farUpperArm'], ['head', 'nearForearm']];
 const BEHIND = 0.12;
 const REACH_SECONDS = 0.2;
+// lower than this he can take something off the wall from the crouch, metres
+const LOW_ITEM = 0.5;
 // how long the crouch takes to bring the hand near the floor
 const CROUCHED_SECONDS = 0.35;
 const ITEM_REACH = 1;
@@ -752,7 +754,7 @@ export class Stickman {
   private crowdedBy = Infinity;
   holding: Item | null = null;
   // high is something he does not bend down for
-  private reaching: { item: Item; time: number; there: number; high?: true; nearest?: number; since?: number } | null = null;
+  private reaching: { item: Item; time: number; there: number; high?: boolean; nearest?: number; since?: number } | null = null;
   // kicked up off the floor, on its way to his hand
   private flipped: { item: Item; time: number } | null = null;
   // seconds since down was held, and left to do something about space
@@ -1049,7 +1051,10 @@ export class Stickman {
     if (!isGun(this.holding?.kind) && Math.abs(this.feet().y - foe.feet().y) > SLOPE.least) return null;
     // much closer than it begins, and he is hauled back through it
     const apart = Math.abs(foe.ragdoll.centre().x - this.ragdoll.centre().x), room = (plan: Duel): boolean => plan.beats[0]!.gap - apart < CLOSER_THAN_BEGUN;
-    return this.roll() < FINISHING_CHANCE ? this.pick(killsWith(this.holding?.kind ?? null), plan => room(plan) && headroomFor(plan) < headroom && !(plan.unarmed && foe.holding) && !(plan.gory && foe.ragdoll.lost.length > 0) && (roundsFor(plan) <= (this.holding?.rounds ?? 0) || !isGun(this.holding?.kind))) : null;
+    const suits = (plan: Duel): boolean => room(plan) && headroomFor(plan) < headroom && !(plan.unarmed && foe.holding) && !(plan.gory && foe.ragdoll.lost.length > 0) && (roundsFor(plan) <= (this.holding?.rounds ?? 0) || !isGun(this.holding?.kind));
+    // one that suits, or none at all
+    const plans = killsWith(this.holding?.kind ?? null);
+    return this.roll() < FINISHING_CHANCE && plans.some(suits) ? this.pick(plans, suits) : null;
   }
 
   // the two of them are busy with each other from here on. y is how high the blade is
@@ -2171,8 +2176,9 @@ export class Stickman {
   private ledgeAhead(steer: number, { ledges }: Surroundings): Ledge | null {
     const { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), { facing } = this.ragdoll, speed = facing * this.ragdoll.velocity().x;
     if (this.attack || this.armless || (steer !== 0 && steer !== facing)) return null;
+    // a wall lower than his chest is got up as a rise, once he has finished turning
     const distance = (high: boolean): number => LEDGE.distance + (high && speed > RUNNING_UP.speed ? RUNNING_UP.sooner * speed : 0);
-    return ledges.find(({ x: edge, y, side, wall }) => side === facing && side * (edge - x) > 0 && side * (edge - x) < distance(wall && y - height >= LEDGE.chest) && y - height > LEDGE.lowest && y - height < LEDGE.highest) ?? null;
+    return ledges.find(({ x: edge, y, side, wall }) => side === facing && side * (edge - x) > 0 && side * (edge - x) < distance(wall && y - height >= LEDGE.chest) && y - height > LEDGE.lowest && y - height < LEDGE.highest && !(wall && this.turning && y - height < LEDGE.chest)) ?? null;
   }
 
   // far down, and nothing on the other side that he could jump to or run into
@@ -3842,6 +3848,8 @@ export class Stickman {
     if (this.found && this.action === 'idle') this.holdUp(around);
     if (!this.reaching) return;
     this.reaching.time += dt;
+    // low enough to take from the crouch, if that is where he is
+    if (this.reaching.high && this.crouching && this.reaching.item.position().y - this.ragdoll.floor().height < LOW_ITEM) this.reaching.high = false;
     if (this.towardsItem() !== 0 || this.crouching === (this.reaching.high === true)) this.reaching.there = 0;
     else this.reaching.there += dt;
     const { item, time, there } = this.reaching;

@@ -177,3 +177,22 @@ describe('the ways up', () => {
     expectIntact(player.frames);
   });
 });
+
+it.each([0.25, 0.35, 0.5])('turning round to a wall a little lower than his chest, %f m off, he rises onto it without freezing', away => {
+  const height = 1.1, player = new Playtester({ props: false }), { sim } = player, { ragdoll } = sim.stickman, watch = new JankWatch();
+  sim.build({ grounds: [{ from: EDGE, to: 16, y: height }], ledges: [{ x: EDGE, y: height, side: 1, wall: true }] });
+  player.play('left 0.05, wait 0.6');
+  const x = EDGE - away - ragdoll.centre().x;
+  for (const body of ragdoll.all()) body.setPosition({ x: body.getPosition().x + x, y: body.getPosition().y });
+  player.wait(0.4);
+  let climbed = false;
+  for (let i = 0; i < 2.4 / STEP; i++) {
+    // up while he is still turning round
+    player.hold(i >= 12 && i < 72 ? ['right', 'up'] : ['right'], STEP);
+    watch.look(sim);
+    climbed ||= sim.stickman.action === 'climb' && !sim.stickman['rising'];
+  }
+  expect(climbed).toBe(false);
+  expect(ragdoll.floor().height).toBeCloseTo(height, 1);
+  expect(say(watch.found)).toEqual([]);
+});

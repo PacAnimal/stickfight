@@ -135,3 +135,14 @@ describe('the watch itself notices', () => {
     expect(say(watch.found).join()).toContain('into the floor');
   });
 });
+
+it('begins no finishing move he is far too close for', () => {
+  const player = new Playtester({ props: false, seed: 2 }), { sim } = player;
+  player.wait(0.2);
+  sim.stickman.take(sim['lay']('bat', 0));
+  const foe = sim.sendIn({ x: 0.45, fights: false, health: 5 });
+  player.play('right 0.02, wait 0.35');
+  sim.stickman['roll'] = () => 0;
+  const plan = sim.stickman.duelWith(foe, sim.stickman['strikeWith']('heavyPunch'), true, 3);
+  expect(plan === null || plan.beats[0]!.gap - Math.abs(foe.ragdoll.centre().x - sim.stickman.ragdoll.centre().x) < 0.35).toBe(true);
+});

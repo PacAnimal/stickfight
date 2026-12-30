@@ -155,6 +155,22 @@ describe('a fire extinguisher in his hands', () => {
     return player;
   };
 
+  it('is crouched for, once he finds it low beside him', () => {
+    const player = new Playtester({ props: false }), { sim } = player;
+    player.wait(0.3);
+    const item = sim['lay']('extinguisher', 0.35, 0.35);
+    item.prop({ x: 0.35, y: 0.35 });
+    sim.stickman['reachFor'](item);
+    let stooped = 0;
+    // down held, as an enemy does who is going for something on the floor
+    for (let i = 0; i < 1.6 * 120; i++) {
+      player.hold('down', 1 / 120);
+      if (player.sim.stickman.stooping) stooped += 1 / 120;
+    }
+    expect(player.sim.stickman.holding?.kind).toBe('extinguisher');
+    expect(stooped).toBeLessThan(1);
+  });
+
   it('comes off the wall', () => {
     const { sim } = beside();
     expect(sim.stickman.holding?.kind).toBe('extinguisher');

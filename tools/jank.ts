@@ -111,7 +111,7 @@ export class JankWatch {
     this.frozen(sim, figure, who);
     this.treads(sim, figure, who);
     if (this.lasts(sim, `${who} ${figure.number} stoops`, figure.stooping) > STOOPED) this.report(sim, who, `has been bent over something on the floor for ${STOOPED} s`);
-    if (this.lasts(sim, `${who} ${figure.number} buried`, !GOING_THROUGH.includes(figure.action) && ragdoll.deep().length >= BURIED.limbs) > BURIED.seconds) this.report(sim, who, `is stuck in the ground, ${figure.action}`);
+    if (this.lasts(sim, `${who} ${figure.number} buried`, !GOING_THROUGH.includes(figure.action) && !figure['sinks'] && ragdoll.deep().length >= BURIED.limbs) > BURIED.seconds) this.report(sim, who, `is stuck in the ground, ${figure.action}`);
     const { x: across, y: rising } = ragdoll.velocity(), drifts = Math.hypot(across, rising);
     if (this.lasts(sim, `${who} ${figure.number} hung`, figure.action === 'air' && !figure.attack && drifts < HUNG_UP.speed) > HUNG_UP.seconds) this.report(sim, who, 'hangs in the air by nothing');
     if (this.lasts(sim, `${who} ${figure.number} glides`, figure.action === 'down' && (!figure.dead || figure.ragdoll.centre().y - figure.ragdoll.floor().height < LYING) && Math.abs(across) > GLIDING.slowest && drifts < GLIDING.fastest) > GLIDING.seconds) this.report(sim, who, 'glides along the floor');
