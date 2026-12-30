@@ -1505,9 +1505,9 @@ export class Simulation implements Surroundings {
     return x > belt.from - BLAST.tears && x < belt.to + BLAST.tears && Math.abs(y - height) < BLAST.wrecks;
   }
 
-  // whatever lies about and nobody has hold of
-  private loose(): Body[] {
-    return [...this.items.filter(({ held, propped }) => !held && !propped), ...this.props.filter(({ body }) => body.isDynamic()), ...this.canisters, ...this.carts, ...this.dropped, ...this.grenades.filter(({ by }) => !by)].map(({ body }) => body);
+  // whatever lies about and nobody has hold of, or with all, also what is propped up or stands still
+  private loose(all = false): Body[] {
+    return [...this.items.filter(({ held, propped }) => !held && (all || !propped)), ...this.props.filter(({ body }) => all || body.isDynamic()), ...this.canisters, ...this.carts, ...this.dropped, ...this.grenades.filter(({ by }) => !by)].map(({ body }) => body);
   }
 
   // whoever has been waiting in one for him to come by
@@ -1720,10 +1720,7 @@ export class Simulation implements Surroundings {
     }
     this.wakeUp(x, y, room);
     const gone = (at: number): boolean => Math.abs(at - x) > LEFT_BEHIND;
-    for (const { body } of [...this.canisters, ...this.carts]) if (body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
-    for (const { body, held } of this.items) if (!held && body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
-    for (const { body, by } of this.grenades) if (!by && body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
-    for (const { body } of [...this.dropped, ...this.props]) if (body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
+    for (const body of this.loose(true)) if (body.isActive() === gone(body.getPosition().x)) body.setActive(!body.isActive());
   }
 
   private dismiss(figure: Stickman): void {

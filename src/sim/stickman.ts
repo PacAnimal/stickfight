@@ -1629,7 +1629,8 @@ export class Stickman {
     if (this.rung) return this.scale(input, steer, interactPressed && !caught, kickPressed, struck === 'lightPunch', dt, around);
     if (this.clinging) return this.cling(input, dt, around);
     this.unhook(dt, around);
-    this.advanceAction(this.errand(steer), jumpPressed && !this.tossing, input.down || (this.reaching !== null && !this.reaching.high), around);
+    // he gets up off his heels to see to a kit, whatever he holds
+    this.advanceAction(this.errand(steer), jumpPressed && !this.tossing, (input.down && !this.patient) || (this.reaching !== null && !this.reaching.high), around);
     this.sinceDown = input.down ? 0 : this.sinceDown + dt;
     this.handling = interactPressed ? HANDLING_SECONDS : Math.max(0, this.handling - dt);
     this.advancePocket(dt, around);
@@ -3093,6 +3094,8 @@ export class Stickman {
       return this.enter('walk', 0.1);
     }
     this.kneels = !busy && hard && leap?.lands !== 'feet';
+    // down on one knee he has stopped running, or straightening up would throw him in the air
+    if (this.kneels) this.gait = 0;
     this.landing = this.vary(LANDINGS, this.landing);
     this.enter('land', 0.06);
   }
@@ -3502,6 +3505,11 @@ export class Stickman {
       this.pocketing = { from: duds, at: point(duds[0]!.body.getPosition()), time: 0 };
       return this.startBlend(REACH_SECONDS);
     }
+    // a first aid kit on the floor is opened from the crouch as well as standing
+    if (this.grounded && this.kneelBy(around, true)) {
+      this.handling = 0;
+      return;
+    }
     if (this.holding) {
       this.handling = 0;
       this.putDown = [...this.putDown.filter(item => item !== this.holding && item.distance(this.ragdoll.end('torso', 'end').x) < SAME_SPOT), this.holding];
@@ -3539,10 +3547,10 @@ export class Stickman {
   }
 
   // a health kit within reach, on the wall or already on the floor
-  private kneelBy({ kits }: Surroundings): boolean {
+  private kneelBy({ kits }: Surroundings, fallen = false): boolean {
     if (this.guard || this.attack || this.armless || this.health >= MAX_HEALTH) return false;
     const { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), away = ({ at }: HealthKit): number => Math.abs(at.x - x);
-    const kit = kits.filter(one => one.left > 0 && away(one) < TAKING_REACH + (one.hangs ? 0 : MENDING.ahead) && Math.abs(one.floor - height) < 0.5).sort((a, b) => away(a) - away(b))[0];
+    const kit = kits.filter(one => one.left > 0 && (!fallen || !one.hangs) && away(one) < TAKING_REACH + (one.hangs ? 0 : MENDING.ahead) && Math.abs(one.floor - height) < 0.5).sort((a, b) => away(a) - away(b))[0];
     if (!kit) return false;
     this.showing = null;
     this.patient = { kit, from: kit.at, to: kit.at, time: 0, walked: 0 };
@@ -3562,7 +3570,7 @@ export class Stickman {
     const { patient } = this;
     if (!patient) return;
     const { kit } = patient, { takes, lowers, opens, rustles, heals, rummages, ahead, gettingThere } = MENDING;
-    if (!['idle', 'walk'].includes(this.action) || this.attack || this.queued.length > 0 || patient.walked > gettingThere) return this.packUp();
+    if (!['idle', 'walk', 'duck'].includes(this.action) || this.attack || this.queued.length > 0 || patient.walked > gettingThere) return this.packUp();
     if (patient.time === 0) {
       patient.walked += dt;
       if (this.towardsItem() !== 0 || this.turning || this.action !== 'idle') return;

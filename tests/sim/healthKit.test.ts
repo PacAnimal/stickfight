@@ -74,6 +74,20 @@ describe('a health kit', () => {
     expect(player.sim.stickman.health).toBeGreaterThan(31);
   });
 
+  it.each(['interact 0.05', 'down 0.3, down+interact 0.05', 'down+interact 0.05'])('on the floor is opened with down and space as well as space: %s', keys => {
+    const player = hurt(30, 0.5), kit = kitOf(player);
+    kit.hangs = false;
+    player.wait(1);
+    player.play(`${keys}, wait 6`);
+    expect(player.sim.stickman.health).toBeGreaterThan(30 + HEALS / 2);
+  });
+
+  it('on the wall is not taken down with down and space', () => {
+    const player = hurt();
+    player.play('down 0.3, down+interact 0.05, wait 1');
+    expect(kitOf(player).hangs).toBe(true);
+  });
+
   it('stays on the wall when nothing is wrong with him', () => {
     const player = hurt(100);
     player.play('interact 0.05, wait 1');
