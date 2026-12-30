@@ -105,6 +105,13 @@ describe('somebody close on either side', () => {
     expect(stickman['crowded']('heavyPunch')).toEqual([]);
   });
 
+  it('does not come in the middle of landing, while he is still crouched from it', () => {
+    const { player } = between(0.5, 0.5), { stickman } = player.sim;
+    player.wait(0.2);
+    stickman['enter']('land', 0);
+    expect(stickman['crowded']('heavyKick')).toEqual([]);
+  });
+
   it('is never for the enemies', () => {
     const { player, pair } = between(0.5, 0.5);
     player.wait(0.2);

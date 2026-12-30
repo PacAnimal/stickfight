@@ -880,7 +880,8 @@ export class Ragdoll {
     const { x, y } = this.end('torso', 'end');
     const floor = { height: -Infinity, material: 'concrete' as Material };
     this.world.rayCast(new Vec2(x, y), new Vec2(x, y - FLOOR_BELOW), (fixture, point, _normal, fraction) => {
-      if (fixture.getFilterGroupIndex() < 0 || fixture.isSensor()) return -1;
+      // he walks through whatever is litter, a cart too
+      if (fixture.getFilterGroupIndex() < 0 || fixture.isSensor() || fixture.getFilterCategoryBits() === LITTER_CATEGORY) return -1;
       floor.height = point.y;
       floor.material = materialOf(fixture.getBody()) ?? 'concrete';
       return fraction;

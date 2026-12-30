@@ -195,7 +195,9 @@ export class JankWatch {
     const others = sim.crew.map(({ figure }) => figure).filter(figure => figure.attack?.phase === 'strike');
     for (const event of events) {
       const club = event.kind === 'hit' && (event.weapon === 'bat' || event.weapon === 'extinguisher') ? hero.holding : null;
-      if (event.kind === 'hit' && duel && (event.weapon === null || club) && hero.action !== 'hurt') {
+      // the sound a finishing move ends with is on him, whatever it was done with
+      const closing = event.kind === 'hit' && event.combo === duel?.plan.name;
+      if (event.kind === 'hit' && duel && !closing && (event.weapon === null || club) && hero.action !== 'hurt') {
         const near = club ? this.off(club, event) : reach(hero, event);
         if (near > REACH && !others.some(other => other.attack!.kind === event.attack && reach(other, event) < REACH)) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
       }

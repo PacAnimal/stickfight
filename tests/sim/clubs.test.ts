@@ -237,3 +237,17 @@ it('lets go of reaching for an extinguisher that a bullet has made a canister of
   expect(() => player.play('wait 0.6')).not.toThrow();
   expect(player.sim.stickman.holding).toBeNull();
 });
+
+// somebody in the way of whatever it is
+it('gives up reaching for something he gets no nearer to', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim.build({ things: [{ kind: 'bat', x: 0.95, y: 0 }], walls: [{ x: 0.45, y: 0, top: 3 }] });
+  player.play('wait 0.3, down+interact 0.05');
+  let stooped = 0;
+  for (let i = 0; i < 240; i++) {
+    player.play(`down ${1 / 120}`);
+    stooped += Number(sim.stickman.stooping);
+  }
+  expect(stooped / 120).toBeLessThan(1);
+  expect(sim.stickman.holding).toBeNull();
+});

@@ -264,6 +264,8 @@ const SWORD_THROW_DISTANCE = 1.5;
 const AFOOT: Action[] = ['idle', 'walk', 'duck', 'crawl', 'gather', 'land', 'rise', 'hurt'];
 // his foot is there, and how long he may be late
 const BOOTING = { reach: 0.28, seconds: 0.3 };
+// how much longer than drawn a cut may take to get there
+const CUTTING_LATE = 0.1;
 const KICKED_OFF_SECONDS = 0.35;
 const KNEEING_DISTANCE = 0.62;
 // near enough for a blow that only makes sense at somebody
@@ -343,6 +345,8 @@ const HANGING_DRAG = 9;
 const VAULTING = { distance: 1.7, up: 5, beyond: 0.95, fastest: 5.4, again: 0.4, above: 1 };
 // the first beat over somebody on the floor waits until he is there, but not for ever
 const THERE = { distance: 0.12, seconds: 0.7 };
+// how much closer than the first beat a finishing move may begin
+const CLOSER_THAN_BEGUN = 0.35;
 const OTHER_HAND = 0.07;
 const BOOT_ASIDE = 0.14;
 // now and then a flying kick holds on
@@ -584,7 +588,7 @@ const JAMMED_SECONDS = 0.4;
 const HANDLING_SECONDS = 0.18;
 // how far his hand gets, and how long he goes after something before he gives up
 const STOOPING_REACH = 0.8;
-const REACHING_SECONDS = 1.6;
+const REACHING_SECONDS = 1.6, REACHING = { blocked: 0.5, crawl: 0.3 };
 const POCKETING_SECONDS = 0.3;
 // Throwing a grenade. waits is how long a press is remembered, cocks how soon he can throw, lets when it leaves his hand. blind and rolled
 // are how far with nobody there, clears how far under the ceiling, and it takes least seconds and each more for every metre
@@ -1038,17 +1042,21 @@ export class Stickman {
     if (!lethal || !faced || limbOf(kind) === 'leg' || move.round || (weapon && !isGun(weapon) && !isClub(weapon)) || this.holding?.spent) return null;
     // hands only reach somebody on the same step
     if (!isGun(this.holding?.kind) && Math.abs(this.feet().y - foe.feet().y) > SLOPE.least) return null;
-    return this.roll() < FINISHING_CHANCE ? this.pick(killsWith(this.holding?.kind ?? null), plan => headroomFor(plan) < headroom && !(plan.unarmed && foe.holding) && !(plan.gory && foe.ragdoll.lost.length > 0) && (roundsFor(plan) <= (this.holding?.rounds ?? 0) || !isGun(this.holding?.kind))) : null;
+    // much closer than it begins, and he is hauled back through it
+    const apart = Math.abs(foe.ragdoll.centre().x - this.ragdoll.centre().x), room = (plan: Duel): boolean => plan.beats[0]!.gap - apart < CLOSER_THAN_BEGUN;
+    return this.roll() < FINISHING_CHANCE ? this.pick(killsWith(this.holding?.kind ?? null), plan => room(plan) && headroomFor(plan) < headroom && !(plan.unarmed && foe.holding) && !(plan.gory && foe.ragdoll.lost.length > 0) && (roundsFor(plan) <= (this.holding?.rounds ?? 0) || !isGun(this.holding?.kind))) : null;
   }
 
   // the two of them are busy with each other from here on. y is how high the blade is
-  engage(plan: Duel, foe: Stickman, dealt: Blow, y: number, around: Surroundings): void {
+  engage(plan: Duel, foe: Stickman, dealt: Blow, y: number, around: Surroundings, strike?: Strike): void {
     const victim = woundedAt(foe, y), hand = this.ragdoll.end('nearForearm', 'end'), stabs = plan.skewers || SWORD_KILLS.includes(plan);
     const second = stabs && !plan.shallow && !this.guard ? this.behind(foe, around) : null;
     this.turning = this.chain = null;
     if (this.action !== 'idle') this.enter('idle', 0.08);
     this.attack!.phase = 'strike';
     this.attack!.foe = foe;
+    // a kick pressed with it would keep him on one leg
+    if (strike) this.setStrikes(this.attack!, [strike]);
     this.attack!.duel = { plan, ...victim, dealt, beat: 0, time: 0, from: Math.abs(foe.bodyAt(y).x - hand.x), second: second && woundedAt(second, y) };
     foe.captured(this, stabs ? dealt.damage * (plan.shallow ? SHALLOW : 1) : Math.max(0, Math.min(plan.damage ?? Infinity, foe.health - 1)), around);
     if (second) {
@@ -1169,6 +1177,14 @@ export class Stickman {
     return Boolean(this.attack?.duel && beatOf(this.attack.duel).hose);
   }
 
+  // where his fist, knee or foot is nearest the man, however he lies
+  private struck(foe: Stickman): Point {
+    const ends = (['nearForearm', 'farForearm', 'nearThigh', 'farThigh', 'nearFoot', 'farFoot'] as const).map(bone => this.ragdoll.end(bone, 'end'));
+    const spine = Array.from({ length: 11 }, (_, i) => foe.ragdoll.spine(i / 10));
+    const gap = (at: Point): number => Math.min(...ends.map(end => distanceTo(end, at)));
+    return spine.reduce((best, at) => gap(at) < gap(best) ? at : best);
+  }
+
   private perform(deed: Deed, { foe, wound }: Victim, around: Surroundings): void {
     const { emit } = around;
     if (deed === 'fire') return this.shoot(this.attack!, around);
@@ -1177,7 +1193,7 @@ export class Stickman {
     if (deed === 'rack') return emit({ kind: 'rack', ...point(this.holding!.position()), strength: 0 });
     if (deed === 'crackle') return emit({ kind: 'whipcrack', ...point(foe.ragdoll.end('nearFoot', 'end')), strength: 0 });
     if (deed === 'knee') foe.noseBleeds = NOSEBLEED_SECONDS;
-    const { facing } = this.ragdoll, body = foe.ragdoll.bodies, at = point(deed === 'through' || deed === 'out' ? body.torso.getWorldPoint(wound) : deed === 'crack' || deed === 'knee' ? body.head.getPosition() : deed === 'punch' ? foe.aimPoint('chest') : deed === 'boot' ? foe.bodyAt(this.ragdoll.end('nearFoot', 'start').y) : body.torso.getPosition());
+    const { facing } = this.ragdoll, body = foe.ragdoll.bodies, at = point(deed === 'through' || deed === 'out' ? body.torso.getWorldPoint(wound) : deed === 'crack' || deed === 'knee' ? body.head.getPosition() : deed === 'punch' ? this.struck(foe) : deed === 'boot' ? foe.bodyAt(this.ragdoll.end('nearFoot', 'start').y) : body.torso.getPosition());
     if (deed === 'through') emit({ kind: 'stab', direction: facing, out: false, x: at.x + facing * LIMB_RADIUS, y: at.y, strength: 0 });
     if ((foe.floored || beatOf(this.attack!.duel!).spike) && (deed === 'through' || deed === 'out')) emit({ kind: 'bleed', ...at, spray: SPRAY, strength: 0 });
     if (deed === 'through' && foe.floored) foe.trodden({ ...DROPS, damage: this.attack!.duel!.plan.damage ?? foe.health, launch: [0, 1] }, facing);
@@ -1213,6 +1229,8 @@ export class Stickman {
       const heel = this.ragdoll.end('nearFoot', 'start');
       if (distanceTo(foe.bodyAt(heel.y), heel) > BOOTING.reach) return;
     }
+    // nor does a cut that has not got there yet
+    if (beat.cuts && !this.arrived(duel, beat) && duel.time < beat.seconds + CUTTING_LATE) return;
     duel.from = beat.blade ?? beat.tip ?? duel.from;
     duel.time = 0;
     if (duel.beat === plan.beats.length - 1) this.finish(duel, around);
@@ -3803,7 +3821,9 @@ export class Stickman {
     if (this.towardsItem() !== 0 || this.crouching === (this.reaching.high === true)) this.reaching.there = 0;
     else this.reaching.there += dt;
     const { item, time, there } = this.reaching;
-    if (time > REACHING_SECONDS || item.held || !around.items.includes(item) || this.action === 'air' || this.action === 'gather' || this.action === 'slide') {
+    // somebody in the way, or he would be there by now
+    const blocked = time > REACHING.blocked && this.towardsItem() !== 0 && Math.abs(this.ragdoll.velocity().x) < REACHING.crawl;
+    if (time > REACHING_SECONDS || blocked || item.held || !around.items.includes(item) || this.action === 'air' || this.action === 'gather' || this.action === 'slide') {
       this.reaching = null;
       this.startBlend(0.2);
     } else if (there >= REACH_SECONDS && (this.reaching.high || this.actionTime >= CROUCHED_SECONDS) && !this.turning) {
@@ -3891,7 +3911,7 @@ export class Stickman {
   // what he can do to the two of them with that key and what he has in his hands
   private crowded(kind: AttackKind): CrowdedMove[] {
     const gone = this.flanks && [this.flanks.front, this.flanks.back].some(({ dead, action }) => dead || action === 'down');
-    if (!this.flanks || gone || this.guard || !this.grounded || this.queued.length > 1 || this.action === 'slide' || this.holding?.spent) return [];
+    if (!this.flanks || gone || this.guard || !this.grounded || this.queued.length > 1 || this.action === 'slide' || this.action === 'land' || this.holding?.spent) return [];
     const { apart } = this.flanks, held = this.holding;
     return CROWDED_MOVES.filter(({ key, arms, low, apart: [least, most], move }) => key === kind && !!low === this.crouching && apart >= least && apart <= most
       && (arms === 'any' || (held ? !!arms?.includes(held.kind) : !arms)) && (!held || arms === 'any' || highest(move, held.kind) < this.ceiling)

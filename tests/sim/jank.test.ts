@@ -57,6 +57,24 @@ describe('nothing looks broken', () => {
       expect(say(watch.found)).toEqual([]);
     }
   });
+
+  // from closer than they were drawn for, and whichever he picks there with a kick pressed too
+  it.each([...FIST_KILLS.map(duel => [duel.name, null, duel] as const), ...BAT_KILLS.map(duel => [duel.name, 'bat', duel] as const), ['his own pick', 'bat', null] as const]
+    .flatMap(([name, weapon, duel]) => [0.5, 0.6, 0.75].map(at => [name, at, weapon, duel] as const)))('in %s from %f m', (_, at, weapon, duel) => {
+    const player = new Playtester({ props: false, seed: 2 }), { sim } = player, watch = new JankWatch();
+    player.wait(0.2);
+    if (weapon) sim.stickman.take(sim['lay'](weapon, 0));
+    sim.sendIn({ x: at, fights: false, health: 5 });
+    player.play('right 0.02, wait 0.35');
+    if (duel) sim.stickman.duelWith = () => duel;
+    else sim.stickman['roll'] = () => 0;
+    player.hold(duel ? 'lightPunch' : ['heavyPunch', 'lightKick'], 0.02);
+    for (let i = 0; i < 2.5 / STEP; i++) {
+      player.wait(STEP);
+      watch.look(sim);
+    }
+    expect(say(watch.found)).toEqual([]);
+  });
 });
 
 describe('nothing looks broken over somebody on the floor', () => {

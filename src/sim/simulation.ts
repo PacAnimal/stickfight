@@ -1099,7 +1099,7 @@ export class Simulation implements Surroundings {
       const piece = !cuts ? null : move.mows ? (victim === this.stickman ? null : victim.legUnder(at)) : dealt.damage >= victim.health ? 'head' : victim === this.stickman ? null : victim.limbUnder(body => overlaps(limb, body), at);
       const homer = move.homers === true && dealt.damage >= victim.health && !victim.dead && victim !== this.stickman && this.luck(this.steps) < HOME_RUN_CHANCE;
       const duel = touch || this.obstructed(attacker, victim) ? null : attacker.duelWith(victim, strike, dealt.damage >= victim.health, this.headroom(victim));
-      if (duel) attacker.engage(duel, victim, dealt, limb.getPosition().y, this);
+      if (duel) attacker.engage(duel, victim, dealt, limb.getPosition().y, this, strike);
       else {
         victim.hurt(dealt, facing, this, at.y);
         // the first of two only opens him up

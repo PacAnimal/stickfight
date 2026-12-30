@@ -85,4 +85,12 @@ describe('a shopping cart', () => {
     expect(eventsOf(player.play('heavyKick 0.05, wait 0.6'), 'wreck').map(({ what }) => what)).toEqual(['cart']);
     expect(player.sim.carts).toEqual([]);
   });
+
+  it('is no floor to whoever stands over it, who stands on the real one', () => {
+    const player = shop(0);
+    player.wait(1);
+    const { stickman } = player.sim;
+    expect(stickman.ragdoll.floor().height).toBeCloseTo(0, 2);
+    expect(stickman.ragdoll.end('torso', 'end').y).toBeGreaterThan(0.8);
+  });
 });
