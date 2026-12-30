@@ -356,7 +356,7 @@ export function itemShapes(sim: Simulation): { item: Item; parts: Point[][]; inF
   });
 }
 
-// the panel foreshortens as it swings out towards the viewer, or goes over in one piece
+// the panel swings out towards the viewer until it faces him, or goes over in one piece
 export function doorShape({ x, y, swing, way, fallen }: Door): Point[] {
   const half = Door.thickness / 2;
   if (fallen) {
@@ -364,8 +364,9 @@ export function doorShape({ x, y, swing, way, fallen }: Door): Point[] {
     const s = Math.sin(fallen.angle) * way, c = Math.cos(fallen.angle), foot = x + way * (half + fallen.away), back = -way * (half + (fallen.hole === null ? 0 : Math.sin(2 * fallen.angle) * Door.width * 0.6)), front = way * half;
     return [[back, 0], [back, Door.height], [front, Door.height], [front, 0]].map(([across = 0, up = 0]) => ({ x: foot + up * s + across * c, y: y + fallen.up + up * c + Math.abs(s) * half - across * s }));
   }
-  const hinge = x - way * half, free = x + way * (half + Door.width * swing);
-  return [{ x: hinge, y }, { x: hinge, y: y + Door.height }, { x: free, y: y + Door.height - 0.1 * swing }, { x: free, y }];
+  // it turns a quarter round towards us, and the free edge is further away until it faces us: seen from above, as he is, its top is higher
+  const turn = swing * Math.PI / 2, hinge = x - way * half, free = x + way * (half + Door.width * Math.sin(turn)), away = Door.width * Math.cos(turn);
+  return [{ x: hinge, y }, { x: hinge, y: y + Door.height }, { x: free, y: y + Door.height + away * TILT }, { x: free, y }];
 }
 
 export interface PropShape { outline: Point[] | null; centre: Point; angle: number; radius: number }

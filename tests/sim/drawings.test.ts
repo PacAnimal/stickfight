@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { terrainShapes } from '../../src/render/shapes.ts';
+import { doorShape, terrainShapes } from '../../src/render/shapes.ts';
 import { doorArt, lampShape } from '../../src/render/world.ts';
+import { Door } from '../../src/sim/items.ts';
 import { Level } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
+import type { Point } from '../../src/sim/ragdoll.ts';
 import { Lamp } from '../../src/sim/scenery.ts';
 import { NO_INPUT } from '../../src/sim/stickman.ts';
 
@@ -33,6 +35,19 @@ it('a door has panels, hinges and a handle once it is open', () => {
   door!.toggle([], 1);
   for (let i = 0; i < 120; i++) sim.step(NO_INPUT);
   expect(doorArt(door!).length).toBeGreaterThan(shut + 6);
+});
+
+it('an open door is seen from above as he is: its free edge stands higher while it is further away, and it ends facing us, as wide as it is', () => {
+  const { sim } = new Playtester(), [door] = sim.doors;
+  const edges = [0.3, 0.6, 1].map(swing => {
+    door!.swing = swing;
+    const [hinge, top, far, free] = doorShape(door!) as [Point, Point, Point, Point];
+    return { rises: far.y - top.y, wide: Math.abs(free.x - hinge.x) };
+  });
+  expect(edges[0]!.rises).toBeGreaterThan(edges[1]!.rises);
+  expect(edges[1]!.rises).toBeGreaterThan(0);
+  expect(edges[2]!.rises).toBeCloseTo(0);
+  expect(edges[2]!.wide).toBeCloseTo(Door.width + Door.thickness);
 });
 
 it('lamps come in several kinds, all with a bulb that breaks', () => {
