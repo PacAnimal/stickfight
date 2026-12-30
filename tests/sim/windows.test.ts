@@ -41,6 +41,32 @@ describe('a gunman at a window upstairs', () => {
     expect(sim.stickman.health).toBeLessThan(100);
   });
 
+  it('keeps on to the window while the man in the street moves about', () => {
+    const { player, sim } = house('window');
+    // and a way down behind him, which is where he goes without it
+    sim.build({ ladders: [{ x: 10, from: 0, to: UPSTAIRS }] });
+    stand(sim, -1, 0);
+    const foe = sim.sendIn({ x: FRONT + 2.5, y: UPSTAIRS + NECK_HEIGHT, armed: 'gun', alert: false }), mind = sim.crew[0]!.mind!, decide = mind['decide'].bind(mind);
+    // one who would never jump out of it
+    mind['jumper'] = false;
+    let turns = 0, last = 0, broken = false;
+    mind['decide'] = (...args: Parameters<typeof decide>) => {
+      // now in view through it and now not
+      args[2] = Object.create(args[2], { lookout: { value: (...on: Parameters<Simulation['lookout']>) => Math.floor(sim.time * 4) % 2 ? null : sim.lookout(...on) } });
+      const input = decide(...args), way = Number(input.right) - Number(input.left);
+      if (way !== 0 && way !== last) turns++;
+      if (way !== 0) last = way;
+      return input;
+    };
+    for (let i = 0; i < 3 * 120 && !broken; i++) {
+      player.wait(1 / 120);
+      broken = sim.events.some(event => event.kind === 'wreck' && event.what === 'pane');
+    }
+    expect(broken).toBe(true);
+    expect(turns).toBeLessThan(3);
+    expect(foe.dead).toBe(false);
+  });
+
   it('leaves the glass alone with nobody in the street', () => {
     const { player, sim } = house('window');
     stand(sim, -5.5, 0);
@@ -75,6 +101,8 @@ describe('an enemy upstairs, with him down in the street', () => {
   // whether he is one of those who jump
   function waits(jumper: boolean, armed?: ItemKind): { dived: boolean; health: number; x: number; y: number } {
     const { player, sim } = house('window');
+    // and a way down behind him, which is where he goes without it
+    sim.build({ ladders: [{ x: 10, from: 0, to: UPSTAIRS }] });
     stand(sim, -1, 0);
     const foe = sim.sendIn({ x: FRONT + 2.5, y: UPSTAIRS + NECK_HEIGHT, ...(armed && { armed }) });
     Object.assign(sim.crew.at(-1)!.mind!, { jumper });

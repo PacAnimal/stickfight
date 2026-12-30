@@ -5,6 +5,7 @@ import { Level } from '../../src/sim/level.ts';
 import type { Point } from '../../src/sim/ragdoll.ts';
 import { hardnessOf, levelOf } from '../../src/sim/temper.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
+import { STEP } from '../../src/sim/simulation.ts';
 
 const SEEDS = Array.from({ length: 16 }, (_, i) => i + 1);
 interface Found { kind: ItemKind; difficulty: number; hardness: number; how: 'carried' | 'lying' | 'cabinet' | 'wall' }
@@ -168,4 +169,20 @@ describe('a semi-automatic rifle', () => {
     expect(shots('rifle')).toBe(1);
     expect(shots('assault')).toBeGreaterThan(5);
   });
+});
+
+it('an enemy who has turned back from a weapon does not keep going back and forth for it', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim['lay']('bat', 4);
+  const foe = sim.sendIn({ x: 3 }), mind = sim.crew[0]!.mind!;
+  player.wait(0.3);
+  const ways: number[] = [];
+  for (let i = 0; i < 8 / STEP; i++) {
+    // him coming close and backing off again
+    sim.stickman.ragdoll['shift'](foe.ragdoll.centre().x - (i * STEP % 2.4 < 1.2 ? 1 : 3) - sim.stickman.ragdoll.centre().x, 0);
+    const input = mind['fetch'](foe, sim.stickman, sim, STEP);
+    ways.push(input ? Number(input.right) - Number(input.left) : 0);
+  }
+  const starts = ways.filter((way, i) => way !== 0 && ways[i - 1] === 0).length;
+  expect(starts).toBeLessThan(3);
 });

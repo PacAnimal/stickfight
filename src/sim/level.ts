@@ -350,6 +350,12 @@ export class Level {
     return x < to ? { from: bunker.from, to } : null;
   }
 
+  // the inside of the wall round the base, which nobody looks back past once he has come up behind it
+  behind({ x, y }: Point): number | null {
+    const { bunker, base } = this;
+    return bunker && base !== null && x > base && y > bunker.y - 1 ? base : null;
+  }
+
   inBunker({ x, y }: Point): boolean {
     return this.bunker !== null && x > this.bunker.from && x < this.bunker.to && y < this.bunker.y - 1;
   }

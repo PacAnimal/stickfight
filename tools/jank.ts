@@ -134,7 +134,7 @@ export class JankWatch {
   // walking, and getting nowhere
   private treads(sim: Simulation, figure: Stickman, who: string): void {
     const { x } = figure.ragdoll.centre(), was = this.walked.get(figure);
-    if (figure.action !== 'walk' || !was || Math.abs(x - was.x) > TREADING.metres) return void this.walked.set(figure, { x, since: sim.time });
+    if (figure.action !== 'walk' || !was || Math.abs(x - was.x) > TREADING.metres * figure.pace) return void this.walked.set(figure, { x, since: sim.time });
     if (sim.time - was.since > TREADING.seconds) {
       this.report(sim, who, `walks in place at ${x.toFixed(1)}, ${figure.ragdoll.floor().height.toFixed(1)}`);
       this.walked.set(figure, { x, since: sim.time });

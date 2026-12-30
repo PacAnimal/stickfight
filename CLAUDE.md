@@ -72,6 +72,7 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - A tap fires one round, quick taps follow a drill, and holding fires a gun with `auto`, which only the `assault` rifle is. The last round makes a gun `spent`: he drops it, or throws it if he was in a hurry, and it fades away. Enemies have as many rounds as he does, and only ever drop theirs
 - `GameScene.ammoCounter` is on trial and may go
 - The camera has slack (`SLACK`), so breathing and swaying never move it
+- Up from the bunker the camera goes no further left than the inside of the wall round the base (`Level.behind`), so nothing of the way there shows
 - Limbs caught inside something after a turn feel only the floor until they are clear (`Ragdoll.untangle`)
 - Drawings are best effort: a limb that has landed stays on what it hit (`reachFor`), and a throw with a wall behind him pins him there
 - Variety comes from `Stickman.pick` and `roll`, seeded by `SimulationOptions.seed`. Real randomness belongs in the render layer, which picks the seed

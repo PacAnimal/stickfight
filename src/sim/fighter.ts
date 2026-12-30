@@ -101,6 +101,8 @@ const WATCHING_DISTANCE = 9, WATCHES_FURTHER = 2;
 const SNIPED = { least: 1, most: 3.99 };
 // from a window he keeps at it longer
 const SNIPED_INDOORS = { least: 3, most: 6.99 };
+// how long he keeps making for a window he has lost sight through
+const MAKING_FOR = 1;
 // he has to be this near a window to break it with his gun
 const WINDOW_REACH = 0.75;
 const AT_SILL = 0.42;
@@ -162,6 +164,8 @@ export class Fighter {
   private sniped = 0;
   private patience = 0;
   private posted = false;
+  private making: { x: number; glazed: boolean; time: number } | null = null;
+  private readonly turnedFrom = new WeakSet<Item>();
   // whether he is one of them, once it comes up
   private jumper: boolean | null = null;
   // on his way in through a window
@@ -284,7 +288,11 @@ export class Fighter {
     const scoped = self.holding?.kind === 'sniper' && !self.holding.spent;
     if (!self.rung) this.slides = null;
     if (this.clearing) this.clearing.wait -= dt;
-    const window = elsewhere && isGun(self.holding?.kind) && !self.holding!.spent ? terrain.lookout(self, foe) : null;
+    // a window he has made for stays his for a moment, however he and the man outside bob about
+    const seen = elsewhere && isGun(self.holding?.kind) && !self.holding!.spent ? terrain.lookout(self, foe) : null;
+    if (seen) this.making = { ...seen, time: 0 };
+    else if (!elsewhere || !isGun(self.holding?.kind) || self.holding!.spent || terrain.sees(self, foe) || (this.making && (this.making.time += dt) > MAKING_FOR)) this.making = null;
+    const window = seen ?? this.making;
     this.alert ||= self.health < self.fullHealth || (!shut && Math.abs(gap) < (window ? notices + WATCHES_FURTHER : scoped ? Math.max(notices, SCOPED.distance) : indoors ? notices : NOTICE_DISTANCE) && (!indoors || window !== null || terrain.sees(self, foe)));
     if (self.action === 'down') return this.getUp(self, dt);
     if (foe.action !== 'down') this.stomped = false;
@@ -416,6 +424,9 @@ export class Fighter {
     const free = !(holding && self.attack) && !self.armless && !self.clinging && self.action !== 'air' && (self.stooping || Math.abs(gap) > UNSAFE_DISTANCE);
     const item = !free ? undefined : this.fetching && wanted(this.fetching.item) ? this.fetching.item : loot.filter(wanted).sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)))[0];
     if (!item) {
+      // the second time he turns back from it he gives it up, rather than keep going back and forth
+      const left = this.fetching && this.fetching.time > this.fetching.tempted ? this.fetching.item : null;
+      if (left) (this.turnedFrom.has(left) ? this.beyond : this.turnedFrom).add(left);
       this.fetching = null;
       return null;
     }

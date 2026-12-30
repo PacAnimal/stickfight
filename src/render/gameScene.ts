@@ -357,7 +357,9 @@ export class GameScene extends Phaser.Scene {
     camera.setZoom(camera.height / (this.view.height * PIXELS_PER_METRE));
     const halfView = camera.width / camera.zoom / 2;
     const limit = Math.max(0, (this.sim.halfWidth + 0.3) * PIXELS_PER_METRE - halfView);
-    const least = this.sim.level ? (LEVEL_START - JOURNEY.wall) * PIXELS_PER_METRE + halfView : -limit;
+    // up from the bunker it goes no further left than the wall round the base
+    const wall = this.sim.level?.behind(this.sim.stickman.ragdoll.centre()) ?? LEVEL_START - JOURNEY.wall;
+    const least = this.sim.level ? wall * PIXELS_PER_METRE + halfView : -limit;
     camera.centerOn(Phaser.Math.Clamp(this.view.x * PIXELS_PER_METRE, least, limit), -(this.view.y + this.view.height / 2 - this.floorMargin()) * PIXELS_PER_METRE);
   }
 

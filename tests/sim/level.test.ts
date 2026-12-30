@@ -248,3 +248,17 @@ it('never puts anything down before the floor it stands on', () => {
     }
   }
 });
+
+describe('up in the elevator from the bunker', () => {
+  it.each([1, 2, 3])('he looks back no further than the wall round the base, seed %i', seed => {
+    const level = new Level(seed);
+    for (let i = 0; i < 400 && level.base === null; i++) level.grow(level['x'] + 50);
+    const lift = level.lifts.find(({ main, high }) => main && Math.abs(high - level.bunker!.y) < 0.1)!, up = level.bunker!.y;
+    expect(level.behind({ x: lift.x, y: up })).toBe(level.base);
+    // not down in the corridor, nor on his way to the bunker
+    expect(level.behind({ x: lift.x, y: level.bunker!.bottom })).toBeNull();
+    expect(level.behind({ x: level.bunker!.from + 1, y: up })).toBeNull();
+    // and nothing of the bunker shows on this side of it
+    expect(level.interiors.filter(({ from, to, y }) => Math.abs(y - up) < 0.1 && from < level.base! && to > level.base!)).toEqual([]);
+  });
+});

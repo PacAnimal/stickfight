@@ -192,3 +192,19 @@ it('somebody propped up on something does not glide off across the floor, and ge
   expect(figure.action).toBe('idle');
   expect(furthest).toBeLessThan(1.5);
 });
+
+it('somebody propped up and slipping along at a crawl comes to a stop and gets up', () => {
+  const { sim } = new Playtester({ props: false, enemy: { x: 3, fights: false } }), { figure } = sim.crew[0]!, { ragdoll } = figure, { torso } = ragdoll.bodies;
+  figure['fall']();
+  let gliding = 0;
+  for (let i = 0; i < 8 / STEP && (figure.action as string) !== 'idle'; i++) {
+    const { y } = torso.getPosition();
+    if (y < 0.9) torso.applyForceToCenter({ x: 0, y: 0.95 * ragdoll.mass * 9.81 * (y < 0.75 ? 1.2 : 1) }, true);
+    // still slipping along from the fall, until he has a hold on the floor again
+    if (figure.action === 'down' && ragdoll['slippery'] && i > 0.1 / STEP) for (const body of ragdoll['parts']) body.setLinearVelocity({ x: 0.65, y: body.getLinearVelocity().y });
+    sim.step(NO_INPUT);
+    if (figure.action === 'down' && ragdoll.velocity().x > 0.4) gliding += STEP;
+  }
+  expect(figure.action).toBe('idle');
+  expect(gliding).toBeLessThan(4);
+});

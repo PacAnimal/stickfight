@@ -449,3 +449,20 @@ test('space calls an elevator, steps in, and comes out on another floor', async 
   expect(await game.heard()).toEqual(expect.arrayContaining(['elevatorPress', 'elevatorDing', 'elevatorOpen', 'elevatorClose', 'elevatorMusic']));
   expect(errors).toEqual([]);
 });
+
+test('up from the bunker, nothing of the way there shows behind the wall round the base', async ({ game }) => {
+  await game.open('?manual&seed=2&stage=bunker');
+  const { left, wall } = await game.page.evaluate(async () => {
+    const { sim, advance, toScreen } = window.__game!, level = sim.level!;
+    // built all the way along, as it would be once he had come that way
+    for (let i = 0; i < 400 && level.base === null; i++) sim['explore'](level['x']);
+    sim.crew.length = 0;
+    const { ragdoll } = sim.stickman, to = level.base! + 1.5;
+    ragdoll['shift'](to - ragdoll.centre().x, level.bunker!.y + 1 - ragdoll.centre().y);
+    await advance(2);
+    return { left: toScreen({ x: level.base! - 1.2, y: level.bunker!.y }).x, wall: toScreen({ x: level.base!, y: level.bunker!.y }).x };
+  });
+  // the outside of the wall is off to the left, its inside at the edge or on it
+  expect(left).toBeLessThan(0);
+  expect(wall).toBeGreaterThanOrEqual(-1);
+});

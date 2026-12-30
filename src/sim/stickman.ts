@@ -573,6 +573,7 @@ const RESTING_RISE = 0.3;
 const DRAPED_SECONDS = 0.6;
 // somebody alive only slides over onto his side for so long, or he would glide across the room, and then gets up whatever he is lying on
 const SETTLING_DOWN = 0.2;
+const GLIDING = { rising: 0.15, fastest: 1, seconds: 0.5 };
 const TIPPING_SECONDS = 1.2;
 const LIES_AT_MOST = 3;
 // on the floor, how quickly he stops sliding, and from what speed
@@ -873,6 +874,7 @@ export class Stickman {
   private kneels = false;
   private stillTime = 0;
   private downTime = 0;
+  private glidTime = 0;
   private pin = { direction: 1, height: 0 };
   private stridePhase = 0;
   // stands with whichever foot was in front
@@ -1881,7 +1883,7 @@ export class Stickman {
       const still = Math.hypot(x, y) <= SETTLED_SPEED;
       if (flat && !this.dead && !this.flung && Math.abs(x) < SCRAPING.below) this.ragdoll.addVelocity(-x * Math.min(1, SCRAPING.drag * dt), 0);
       // nobody lies on his head and his feet
-      if (this.stillTime > SETTLING_DOWN || this.downTime > 0) this.downTime += dt;
+      if (this.stillTime > SETTLING_DOWN || this.downTime > 0 || this.gliding(dt)) this.downTime += dt;
       if (still && (this.dead || (!flat && this.downTime < TIPPING_SECONDS))) this.ragdoll.slump();
       else if (!this.dead && this.downTime >= TIPPING_SECONDS) this.ragdoll.steady();
       this.stillTime = still ? this.stillTime + dt : 0;
@@ -1970,6 +1972,13 @@ export class Stickman {
 
   private standingOver(around: Surroundings): Stickman[] {
     return around.figures().filter(figure => figure.guard !== this.guard && !figure.dead && figure.action !== 'down' && figure.action !== 'held');
+  }
+
+  // propped up and slipping along at a crawl never comes to rest by itself
+  private gliding(dt: number): boolean {
+    const { x, y } = this.ragdoll.velocity();
+    this.glidTime = Math.abs(y) < GLIDING.rising && Math.hypot(x, y) < GLIDING.fastest ? this.glidTime + dt : 0;
+    return this.glidTime > GLIDING.seconds;
   }
 
   // both feet, into whoever is there as he comes up
@@ -4897,7 +4906,8 @@ export class Stickman {
     return room ? Math.max(-BACKING_OFF, Math.min(lunge, (this.nearest - room) * FOOTWORK_GAIN)) : lunge;
   }
 
-  private get pace(): number {
+  // how fast he gets about, with a leg that does not work
+  get pace(): number {
     return !this.lame ? 1 : this.lame.drags ? DRAG_PACE : LIMP_PACE;
   }
 
