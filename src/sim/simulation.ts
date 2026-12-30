@@ -289,7 +289,7 @@ export class Simulation implements Surroundings {
     // people are held apart by their bodies. arms and legs that got tangled would tear, or lift one of them
     this.world.on('pre-solve', contact => {
       const [a, b] = [contact.getFixtureA(), contact.getFixtureB()];
-      if ((a.getUserData() === LIMB && b.getUserData() === LIMB) || this.entangled(contact) || this.lifts(contact) || this.rollsOver(contact)) contact.setEnabled(false);
+      if ((a.getUserData() === LIMB && b.getUserData() === LIMB) || this.entangled(contact) || this.lifts(contact) || this.rollsOver(contact) || this.throughGlass(contact)) contact.setEnabled(false);
     });
   }
 
@@ -303,6 +303,13 @@ export class Simulation implements Surroundings {
   }
 
   // wheels take the slope, not the steps
+  // a grenade goes through where the glass of a door was
+  private throughGlass(contact: Contact): boolean {
+    const [a, b] = [contact.getFixtureA().getBody(), contact.getFixtureB().getBody()];
+    const door = this.doors.find(({ body }) => body === a || body === b), grenade = door && this.grenades.find(({ body }) => body === a || body === b);
+    return grenade !== undefined && door!.shattered && door!.inGlass(grenade.body.getPosition().y - door!.y);
+  }
+
   private rollsOver(contact: Contact): boolean {
     const [a, b] = [contact.getFixtureA(), contact.getFixtureB()], steps = a.getUserData() === STEPS ? b : b.getUserData() === STEPS ? a : null;
     return steps !== null && this.carts.some(({ body }) => body === steps.getBody());
@@ -1381,6 +1388,8 @@ export class Simulation implements Surroundings {
         const { x, y } = prop.body.getPosition();
         if ((x - at.x) * speed > 0 && Math.abs(x - at.x) < PANE.reach && Math.abs(y - at.y) < prop.size / 2) this.damage(prop.body, prop.strength, Math.sign(speed));
       }
+      // and through the glass of a door
+      if (Math.abs(speed) > PANE.speed) for (const door of this.doors) if (!door.open && (door.x - at.x) * speed > 0 && Math.abs(door.x - at.x) < PANE.reach) this.breakGlass(door, Math.sign(speed), at.y - door.y);
     }
     for (const grenade of this.grenades.filter(one => one.step(STEP))) {
       const at = point(grenade.body.getPosition());

@@ -81,6 +81,20 @@ describe('a grenade', () => {
     if (away > 4) expect(him.health).toBe(100);
   });
 
+  it('goes through the glass of a shut door, into the room behind it', () => {
+    const { player, him } = carrying(1);
+    post(player, 4);
+    player.sim.build({ things: [{ kind: 'door', x: 1.5, y: 0, loose: false }] });
+    const door = player.sim.doors.find(({ x }) => x === 1.5)!;
+    expect(door.glazed).toBe(true);
+    player.play('grenade 0.5, wait 0.7');
+    expect(door.shattered).toBe(true);
+    expect(door.open).toBe(false);
+    player.wait(1);
+    expect(player.sim.grenades[0]!.body.getPosition().x).toBeGreaterThan(door.x + 1);
+    expect(him.ragdoll.centre().x).toBeLessThan(door.x);
+  });
+
   it('does nothing to somebody behind a wall', () => {
     const { player } = carrying(0), foe = post(player, 4), { x } = foe.ragdoll.centre();
     player.sim.build({ walls: [{ x: x - 0.7, y: 0, top: 6 }] });

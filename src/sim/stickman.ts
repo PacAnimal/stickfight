@@ -588,10 +588,12 @@ const JAMMED_SECONDS = 0.4;
 const HANDLING_SECONDS = 0.18;
 // how far his hand gets, and how long he goes after something before he gives up
 const STOOPING_REACH = 0.8;
-const REACHING_SECONDS = 1.6, REACHING = { blocked: 0.5, crawl: 0.3 };
+const REACHING_SECONDS = 1.6, REACHING = { blocked: 0.5, closer: 0.05 };
 const POCKETING_SECONDS = 0.3;
 // Throwing a grenade. waits is how long a press is remembered, cocks how soon he can throw, lets when it leaves his hand. blind and rolled
 // are how far with nobody there, clears how far under the ceiling, and it takes least seconds and each more for every metre
+// how far off the middle of the glass a grenade may go through it, and how fast it goes at it
+const GLASS_MARGIN = 0.15, GLASS_SPEED = 7;
 const LOB = { waits: 0.6, cocks: 0.2, lets: 0.09, ends: 0.34, spin: 9, farthest: 12, blind: 6.5, rolled: 5, clears: 0.25, least: 0.3, each: 0.075 };
 // To another floor: how near the ladder, how high over the floor it goes, how far to the side of the ladder, and when it is past the floor
 const TOSSING = { reach: 1.2, peaks: 0.7, aside: 0.25, down: 2, fastest: 5, over: 0.12, under: 0.36 };
@@ -749,7 +751,7 @@ export class Stickman {
   private crowdedBy = Infinity;
   holding: Item | null = null;
   // high is something he does not bend down for
-  private reaching: { item: Item; time: number; there: number; high?: true } | null = null;
+  private reaching: { item: Item; time: number; there: number; high?: true; nearest?: number; since?: number } | null = null;
   // kicked up off the floor, on its way to his hand
   private flipped: { item: Item; time: number } | null = null;
   // seconds since down was held, and left to do something about space
@@ -3404,7 +3406,20 @@ export class Stickman {
     let seconds = Math.min(LOB.least + off * LOB.each, Math.max(LOB.least, left)) * (this.crouching ? 0.6 : 1);
     while (seconds > 0.15 && squared(Math.max(0, rises(seconds))) / (2 * GRAVITY) > room) seconds *= 0.9;
     const x = foe ? at.x + foe.ragdoll.velocity().x * seconds : at.x;
-    return { x: (x - from.x) / seconds, y: rises(seconds) };
+    return this.throughGlass(from, { x: (x - from.x) / seconds, y: rises(seconds) }, around);
+  }
+
+  // a shut door in the way with glass in it, and it goes through the middle of that
+  private throughGlass(from: Point, velocity: Point, around: Surroundings): Point {
+    const { facing } = this.ragdoll, middle = Door.height * (Door.glass.low + Door.glass.high) / 2;
+    const door = around.doors.filter(one => !one.open && one.glazed && facing * (one.x - from.x) > 0.2 && facing * (one.x - from.x) < LOB.farthest && Math.abs(one.y - this.ragdoll.floor().height) < 0.3)
+      .sort((a, b) => facing * (a.x - b.x))[0];
+    if (!door || facing * velocity.x <= 0) return velocity;
+    const seconds = (door.x - from.x) / velocity.x, height = from.y + velocity.y * seconds - GRAVITY * seconds * seconds / 2 - door.y;
+    if (door.inGlass(height) && Math.abs(height - middle) < GLASS_MARGIN) return velocity;
+    // flatter and faster, so that it gets there on its way down
+    const flies = Math.abs(door.x - from.x) / GLASS_SPEED;
+    return { x: (door.x - from.x) / flies, y: (door.y + middle - from.y) / flies + GRAVITY * flies / 2 };
   }
 
   // a grenade in the one hand, and whatever he had in the other
@@ -3821,8 +3836,10 @@ export class Stickman {
     if (this.towardsItem() !== 0 || this.crouching === (this.reaching.high === true)) this.reaching.there = 0;
     else this.reaching.there += dt;
     const { item, time, there } = this.reaching;
-    // somebody in the way, or he would be there by now
-    const blocked = time > REACHING.blocked && this.towardsItem() !== 0 && Math.abs(this.ragdoll.velocity().x) < REACHING.crawl;
+    // no nearer for a while: somebody is in the way
+    const off = Math.abs(item.position().x - this.ragdoll.centre().x), reaching = this.reaching;
+    if (off < (reaching.nearest ?? Infinity) - REACHING.closer) Object.assign(reaching, { nearest: off, since: time });
+    const blocked = this.towardsItem() !== 0 && time - (reaching.since ?? 0) > REACHING.blocked;
     if (time > REACHING_SECONDS || blocked || item.held || !around.items.includes(item) || this.action === 'air' || this.action === 'gather' || this.action === 'slide') {
       this.reaching = null;
       this.startBlend(0.2);

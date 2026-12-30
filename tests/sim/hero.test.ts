@@ -96,6 +96,42 @@ describe('somebody who only knows the keys', () => {
     expect([...done]).toEqual(expect.arrayContaining(['air', 'slide', 'plunge']));
   });
 
+  it('cooks a grenade and throws it through the glass of a door at whoever is behind it', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    const floor = stickman.ragdoll.floor().height, at = Math.round((stickman.ragdoll.centre().x + 3) * 10) / 10;
+    // every third one has glass
+    const x = at + (3 - Math.round(at * 10) % 3) % 3 / 10;
+    sim.build({ things: [{ kind: 'door', x, y: floor, loose: false }] });
+    const foe = sim.sendIn({ x: x + 2.5, fights: false });
+    stickman.grenades = 1;
+    const door = sim.doors.find(one => one.x === x)!;
+    let cooked = 0, shutAsItWent = false;
+    for (let i = 0; i < 3.5 / STEP; i++) {
+      sim.step(hero.press(sim));
+      cooked = Math.max(cooked, stickman.cooking ?? 0);
+      shutAsItWent ||= door.shattered && !door.open;
+    }
+    expect(cooked).toBeGreaterThan(1.5);
+    expect(shutAsItWent).toBe(true);
+    expect(foe.health).toBeLessThan(50);
+  });
+
+  it('dives through a window that is on his way', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    const floor = stickman.ragdoll.floor().height, x = stickman.ragdoll.centre().x + 3;
+    sim.windows.push({ x, low: floor + 0.8, high: floor + 2 });
+    let dived = false;
+    for (let i = 0; i < 3 / STEP; i++) {
+      sim.step(hero.press(sim));
+      dived ||= (stickman as unknown as { opening: object | null }).opening !== null;
+    }
+    expect(dived).toBe(true);
+  });
+
   it('plays the same level the same way every time', () => {
     const end = (): unknown => played(3, 15, 0).sim.stickman.ragdoll.centre();
     expect(end()).toEqual(end());

@@ -17,6 +17,8 @@ const WARNED = 12;
 // how near a grenade makes him run
 const FLEES = 3;
 const BLOWS = ['lightPunch', 'lightPunch', 'heavyPunch', 'lightKick', 'heavyKick', 'heavyPunch'] as const;
+// now and then instead, with nobody else that near: a throw, from the crouch, and over him from the air. one in so many blows
+const TRICKS = { alone: 3, every: 4, crouched: ['lightKick', 'heavyKick', 'lightPunch', 'heavyPunch'] as const };
 // steps between presses. a person is not faster than this either
 const PRESSING = 22;
 const NOWHERE = 90;
@@ -33,6 +35,10 @@ const OBSTACLE = { high: 0.45, ahead: 0.5, early: 0.15, sheer: 0.3, sight: 2.6 }
 const PLUNGES = ['down', 'heavyPunch', 'heavyKick', 'lightPunch'] as const;
 // steps before he has read that he can come back
 const READS = 60;
+// how far from a door with glass he throws a grenade through it, how far beyond it they have to be, and steps he cooks it before he lets go
+const THROUGH_DOOR = { least: 1.6, most: 4.5, beyond: 6, cooks: 240 };
+// how far ahead a window has to be on his own floor for him to dive at it
+const DIVES = { least: 1.2, most: 1.6 };
 
 // Plays the player as somebody would who knows the keys but not much more: goes where the level leads, hits what is in the way, and patches himself up.
 export class Hero {
@@ -59,6 +65,8 @@ export class Hero {
   private stuck = 0;
   private furthest = -Infinity;
   private lingers = 0;
+  private cooked = 0;
+  private readonly cleared = new Set<object>();
   private readonly lasers = new Map<Stickman, { sights: object | null; steady: number }>();
   private readonly errands = new Map<object, number>();
 
@@ -85,6 +93,7 @@ export class Hero {
     if (live && !stickman.rung && stickman.action !== 'down') return this.because('runs from a grenade', { ...NO_INPUT, [live.body.getPosition().x > x ? 'left' : 'right']: true, run: !stickman.running && tap });
     if (stickman.health < HURT && stickman.painkillers > 0 && stickman.relief === 0 && tap) return this.because('takes a painkiller', { ...NO_INPUT, painkiller: true });
     if (stickman.rung) return this.because('climbs', { ...NO_INPUT, [this.rises ? 'up' : 'down']: true });
+    if (this.cooked > 0) return this.because('cooks a grenade', this.lob(sim, x, stickman.ragdoll.floor().height) ?? NO_INPUT);
     this.rises = false;
     // down through a hole, or off an edge above the way on, up over anything else
     const drops = this.way && (this.way.kind === 'hole' || this.way.y < y - 1);
@@ -104,7 +113,9 @@ export class Hero {
       const side = at > x ? 1 : -1;
       return { ...towards(at), up: this.climbs(sim, side, x, floor), heavyKick: tap && this.shut(sim, side, x, floor) };
     };
-    if (foe && gap < (isGun(stickman.holding?.kind) ? RANGE : NEAR)) return this.because('fights', this.fight(stickman, foe, gap, onwards));
+    const lob = this.lob(sim, x, floor);
+    if (lob) return this.because('clears the room behind the door', lob);
+    if (foe && gap < (isGun(stickman.holding?.kind) ? RANGE : NEAR)) return this.because('fights', this.fight(stickman, foe, gap, onwards, standing.filter(one => this.off(one, x) < TRICKS.alone).length === 1));
     const fallen = foes.find(({ action }) => action === 'down');
     if (fallen && this.off(fallen, x) < 2) return this.because('stomps', this.off(fallen, x) > 0.5 ? towards(fallen.ragdoll.centre().x) : { ...NO_INPUT, heavyKick: tap });
     if (stickman.mending) return NO_INPUT;
@@ -121,6 +132,24 @@ export class Hero {
     if (weapon) return this.because('goes for a weapon', Math.abs(weapon.position().x - x) > 0.35 ? this.go(sim, weapon.position().x, x, floor, tap) : { ...NO_INPUT, down: true, interact: tap });
     this.why = 'waits';
     return sim.level ? this.onwards(sim, x, floor, tap) : NO_INPUT;
+  }
+
+  // the pin out, two seconds for whoever is in there, and through the glass
+  private lob({ stickman, doors, crew }: Simulation, x: number, floor: number): Input | null {
+    const side = stickman.ragdoll.facing;
+    if (this.cooked > 0) {
+      if (++this.cooked < THROUGH_DOOR.cooks && stickman.cooking !== null) return { ...NO_INPUT, grenade: true };
+      this.cooked = 0;
+      return NO_INPUT;
+    }
+    if (stickman.grenades === 0 || !stickman.grounded || stickman.attack || stickman.holding?.spent) return null;
+    const door = doors.find(one => !one.open && one.glazed && !one.shattered && !this.cleared.has(one) && Math.abs(one.y - floor) < 0.3
+      && side * (one.x - x) > THROUGH_DOOR.least && side * (one.x - x) < THROUGH_DOOR.most);
+    const inside = door && crew.some(({ figure }) => !figure.dead && Math.abs(figure.ragdoll.floor().height - floor) < 1 && side * (figure.ragdoll.centre().x - door.x) > 0 && side * (figure.ragdoll.centre().x - door.x) < THROUGH_DOOR.beyond);
+    if (!door || !inside) return null;
+    this.cleared.add(door);
+    this.cooked = 1;
+    return { ...NO_INPUT, grenade: true };
   }
 
   private because(why: string, input: Input): Input {
@@ -148,7 +177,7 @@ export class Hero {
   }
 
   // the moment he is in reach, at a run through the air or along the floor at whoever has no gun, and at a walk the last bit
-  private fight({ ragdoll, holding, attack, running, action }: Stickman, foe: Stickman, gap: number, towards: (at: number) => Input): Input {
+  private fight({ ragdoll, holding, attack, running, action }: Stickman, foe: Stickman, gap: number, towards: (at: number) => Input, alone: boolean): Input {
     const at = foe.ragdoll.centre().x, faces = Math.sign(at - ragdoll.centre().x) === ragdoll.facing, armed = isGun(holding?.kind) && !holding!.spent;
     const ready = this.steps - this.struck >= PRESSING, press = (key: Control): Partial<Input> => {
       this.struck = this.steps;
@@ -156,11 +185,17 @@ export class Hero {
     };
     if (!faces) return attack ? NO_INPUT : towards(at);
     if (armed) return ready ? { ...NO_INPUT, ...press('lightPunch') } : NO_INPUT;
-    if (action === 'air') return gap < DASHING.near + 0.4 && ready ? { ...towards(at), up: false, heavyKick: false, ...press(holding ? 'lightPunch' : 'heavyKick') } : { ...towards(at), up: false, heavyKick: false };
+    // over him now and then, and the rest of the time a kick
+    if (action === 'air') return gap < DASHING.near + 0.4 && ready ? { ...towards(at), up: false, heavyKick: false, ...press(holding ? 'lightPunch' : alone && this.blows++ % TRICKS.every === 0 ? 'interact' : 'heavyKick') } : { ...towards(at), up: false, heavyKick: false };
     const fast = running && Math.abs(ragdoll.velocity().x) > DASHING.speed;
     if (fast && !attack && !isGun(foe.holding?.kind) && gap > DASHING.near && gap < DASHING.far) return { ...towards(at), heavyKick: false, ...press(this.dashes++ % 2 === 0 ? 'down' : 'up') };
     if (gap > REACH) return { ...towards(at), run: ready && !running && gap > DASHING.far + 1 && Boolean(press('run').run) };
-    return ready ? { ...NO_INPUT, ...press(BLOWS[this.blows++ % BLOWS.length]!) } : NO_INPUT;
+    if (!ready) return NO_INPUT;
+    const blow = this.blows++, trick = alone && blow % TRICKS.every === TRICKS.every - 1 && !holding, round = Math.floor(blow / TRICKS.every);
+    // a throw, or one from the crouch
+    if (trick && round % 2 === 0) return { ...NO_INPUT, ...press('interact') };
+    if (trick) return { ...NO_INPUT, down: true, ...press(TRICKS.crouched[Math.floor(round / 2) % TRICKS.crouched.length]!) };
+    return { ...NO_INPUT, ...press(BLOWS[blow % BLOWS.length]!) };
   }
 
   // off something high onto them, knee or fist first
@@ -232,9 +267,11 @@ export class Hero {
     return this.rises ? { ...NO_INPUT, interact: tap } : this.go(sim, ladder.x, x, floor, tap);
   }
 
-  // through doors, and over whatever is in the way
+  // through doors, out of windows that are on the way, and over whatever is in the way
   private go(sim: Simulation, to: number, x: number, floor: number, tap: boolean): Input {
     const side = to > x ? 1 : -1, door = this.shut(sim, side, x, floor);
+    const window = sim.windows.find(one => !one.whole && one.low - floor > 0.4 && one.low - floor < 1.2 && side * (one.x - x) > DIVES.least && side * (one.x - x) < DIVES.most && side * (to - one.x) > 0);
+    if (window && sim.stickman.grounded && sim.stickman.ragdoll.facing === side && !sim.stickman.attack) return this.because(`dives through the window at ${window.x.toFixed(1)}`, { ...NO_INPUT, [side > 0 ? 'right' : 'left']: true, up: !this.upHeld });
     this.stuck = Math.abs(x - this.last) > 0.3 ? 0 : this.stuck + 1;
     if (this.stuck === 0) this.last = x;
     if (this.stuck > NOWHERE) this.why += `, getting nowhere for ${this.stuck} steps`;
