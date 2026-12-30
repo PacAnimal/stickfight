@@ -231,7 +231,7 @@ export class Fighter {
   }
 
   think(self: Stickman, foe: Stickman, terrain: Terrain, dt: number, turn = true): Input {
-    const input = this.unblock(self, this.through(self, foe, this.decide(self, foe, terrain, dt, turn), terrain), terrain, dt);
+    const input = this.unblock(self, foe, this.through(self, foe, this.decide(self, foe, terrain, dt, turn), terrain), terrain, dt);
     this.jumped = input.up;
     this.pressed = input.interact;
     self.hunting = Boolean(this.descent) || this.enters;
@@ -239,9 +239,12 @@ export class Fighter {
     return input;
   }
 
-  private unblock(self: Stickman, input: Input, { ledges }: Terrain, dt: number): Input {
-    const walks = ledges.length > 0 && self.action === 'walk' && input.left !== input.right && !input.up, { x } = self.ragdoll.centre();
+  private unblock(self: Stickman, foe: Stickman, input: Input, terrain: Terrain, dt: number): Input {
+    const walks = terrain.ledges.length > 0 && self.action === 'walk' && input.left !== input.right && !input.up, { x } = self.ragdoll.centre(), way = input.right ? 1 : -1;
     if (this.balked > 0) return (this.balked -= dt) > 0 && walks ? { ...input, left: false, right: false } : input;
+    // after him across the floor and into something too high to jump, so he waits for him to come round
+    const after = Math.abs(self.feet().y - foe.feet().y) < OTHER_FLOOR && (foe.ragdoll.centre().x - x) * way > 0;
+    if (walks && after && this.stuck(self, way, terrain)) return { ...input, left: false, right: false };
     if (!walks || Math.abs(x - this.heldUp.x) > HELD_UP.metres) this.heldUp = { x, seconds: 0 };
     else this.heldUp.seconds += dt;
     if (this.heldUp.seconds < HELD_UP.seconds) return input;
@@ -253,7 +256,6 @@ export class Fighter {
     }
     return this.shoves++ % 2 === 0 ? { ...input, heavyKick: true } : { ...input, up: true };
   }
-
 
   // the shut doors between them, nearest first
   private shutDoors(self: Stickman, foe: Stickman, { doors }: Terrain): Door[] {

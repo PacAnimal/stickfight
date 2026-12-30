@@ -86,8 +86,9 @@ export class Hero {
     if (stickman.health < HURT && stickman.painkillers > 0 && stickman.relief === 0 && tap) return this.because('takes a painkiller', { ...NO_INPUT, painkiller: true });
     if (stickman.rung) return this.because('climbs', { ...NO_INPUT, [this.rises ? 'up' : 'down']: true });
     this.rises = false;
-    // down through a hole, up over anything else
-    if (stickman.action === 'hang') return this.because('hangs', { ...NO_INPUT, [this.way?.kind === 'hole' ? 'down' : 'up']: tap });
+    // down through a hole, or off an edge above the way on, up over anything else
+    const drops = this.way && (this.way.kind === 'hole' || this.way.y < y - 1);
+    if (stickman.action === 'hang') return this.because('hangs', { ...NO_INPUT, [drops ? 'down' : 'up']: tap });
     const plunge = this.plunge(sim, x, y);
     if (plunge) return this.because('comes down on them', plunge);
     const foes = sim.crew.filter(({ figure, asleep }) => !asleep && !figure.dead && Math.abs(figure.ragdoll.centre().y - y) < 1.4).map(({ figure }) => figure).sort((a, b) => this.off(a, x) - this.off(b, x));
@@ -180,13 +181,11 @@ export class Hero {
   // to the next way down, or to the right as long as there is none
   private onwards(sim: Simulation, x: number, floor: number, tap: boolean): Input {
     const level = sim.level!, inside = level.downhill(x, floor);
-    // on another floor by now, and not because he is on his way down the stairs, or in the air above it
-    if (this.way && sim.stickman.grounded && (floor - this.way.y > 1.2 || (this.way.y - floor > 1.2 && this.way.kind !== 'stairs'))) this.way = null;
-    // on something that stands on a floor, he gets down off it to the way on from there
-    // what he stands on is no floor of the level
+    // on something that stands on a floor of the level, he gets down off it to the way on from there
     const under = inside && !sim.level!.platforms.some(({ from, to, y }) => x >= from && x <= to && Math.abs(y - floor) < 0.05) ? sim.floorAt(x, floor - 0.1) : floor;
-    const onTop = floor - under > 0.3 && floor - under < 3;
-    const ground = onTop ? under : floor;
+    const ground = floor - under > 0.3 && floor - under < 3 ? under : floor;
+    // on another floor by now, and not because he is on his way down the stairs, or in the air above it
+    if (this.way && sim.stickman.grounded && (ground - this.way.y > 1.2 || (this.way.y - ground > 1.2 && this.way.kind !== 'stairs'))) this.way = null;
     if (!this.way && inside) this.way = level.ways.filter(({ x: at, y }) => at > inside.from && at < inside.to && Math.abs(y - ground) < 0.3).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null;
     const elevator = inside && !this.way && sim.elevators.find(({ lift }) => lift.main && Math.abs(lift.low - floor) < 0.3);
     if (elevator) return this.because('takes the elevator', this.rides(sim, elevator, x, floor, tap));

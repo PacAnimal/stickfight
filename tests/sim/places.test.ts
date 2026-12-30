@@ -3,6 +3,7 @@ import { Playtester, type Frame } from '../../src/sim/playtester.ts';
 import { Signpost } from '../../src/sim/signpost.ts';
 import { Simulation } from '../../src/sim/simulation.ts';
 import { NO_INPUT } from '../../src/sim/stickman.ts';
+import { JankWatch } from '../../tools/jank.ts';
 import { alone, eventsOf } from './helpers.ts';
 
 const STAIRS = { from: 1, to: 5.5, low: 0, high: 2.7, up: 1 as const, steps: 15 };
@@ -32,6 +33,23 @@ describe('stairs', () => {
     const { figure } = (sim.sendIn({ x: -1 }), sim.crew[0]!);
     player.play('wait 7');
     expect(figure.ragdoll.floor().height).toBeGreaterThan(1.5);
+  });
+
+  // nor walks into the side of stopped ones that come down in front of him, but goes round
+  it('make an enemy who cannot get up them stop walking into them', () => {
+    const player = alone(), { sim } = player, wall = { from: 1, to: 7, low: 0, high: 4.2, up: -1 as const, steps: 20, inside: true as const };
+    // a ledge, far off, is what makes it indoors
+    sim.build({ stairs: [wall], platforms: [{ from: -6, to: 1, y: 4.2, thickness: 0.24 }], ledges: [{ x: -6, y: 4.2, side: 1, wall: false }] });
+    player.play('wait 0.1');
+    sim.stickman.ragdoll['shift'](8.5 - sim.stickman.ragdoll.centre().x, 0);
+    const { figure } = (sim.sendIn({ x: -3 }), sim.crew[0]!);
+    const watch = new JankWatch();
+    for (let i = 0; i < 8 * 120; i++) {
+      sim.step(NO_INPUT);
+      watch.look(sim);
+    }
+    expect(watch.found.filter(({ what }) => what.includes('walks in place'))).toEqual([]);
+    expect(figure.dead).toBe(false);
   });
 });
 
