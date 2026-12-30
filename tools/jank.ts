@@ -191,15 +191,15 @@ export class JankWatch {
     // some only come apart a moment after the cut
     if (duel) this.parted ||= this.meets(hero.holding, duel.foe.ragdoll.waist());
     const reach = (figure: Stickman, at: Point): number => Math.min(...(['nearForearm', 'farForearm', 'nearFoot', 'farFoot', 'nearShin', 'farShin', 'head'] as const).flatMap(bone => [figure.ragdoll.end(bone, 'start'), figure.ragdoll.end(bone, 'end')]).map(limb => distance(limb, at)));
-    // somebody else may be kicking a crate at the same time
-    const others = sim.crew.map(({ figure }) => figure).filter(figure => figure.attack?.phase === 'strike');
+    // somebody else may be kicking a crate at the same time, or kicking his way up off the floor
+    const others = sim.crew.map(({ figure }) => figure).filter(figure => figure.attack?.phase === 'strike' || figure.action === 'rise');
     for (const event of events) {
       const club = event.kind === 'hit' && (event.weapon === 'bat' || event.weapon === 'extinguisher') ? hero.holding : null;
       // the sound a finishing move ends with is on him, whatever it was done with
       const closing = event.kind === 'hit' && event.combo === duel?.plan.name;
       if (event.kind === 'hit' && duel && !closing && (event.weapon === null || club) && hero.action !== 'hurt') {
         const near = club ? this.off(club, event) : reach(hero, event);
-        if (near > REACH && !others.some(other => other.attack!.kind === event.attack && reach(other, event) < REACH)) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
+        if (near > REACH && !others.some(other => (other.attack?.kind ?? 'heavyKick') === event.attack && reach(other, event) < REACH)) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
       }
       if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel && !duel.plan.gory) {
         const met = event.bone === 'torso' ? this.parted || this.meets(hero.holding, event) : this.meets(hero.holding, this.before.get(duel.foe)?.neck);

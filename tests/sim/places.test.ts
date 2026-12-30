@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Playtester, type Frame } from '../../src/sim/playtester.ts';
 import { Signpost } from '../../src/sim/signpost.ts';
-import { Simulation } from '../../src/sim/simulation.ts';
+import { Simulation, STEP } from '../../src/sim/simulation.ts';
 import { NO_INPUT } from '../../src/sim/stickman.ts';
 import { JankWatch } from '../../tools/jank.ts';
 import { alone, eventsOf } from './helpers.ts';
@@ -50,6 +50,20 @@ describe('stairs', () => {
     }
     expect(watch.found.filter(({ what }) => what.includes('walks in place'))).toEqual([]);
     expect(figure.dead).toBe(false);
+  });
+
+  it('make an enemy who only sways back and forth against a wall do something about it', () => {
+    const player = alone(), { sim } = player;
+    sim.build({ grounds: [{ from: 1, to: 4, y: 1 }], ledges: [{ x: -6, y: 1, side: 1, wall: false }] });
+    const foe = sim.sendIn({ x: 0.2 }), mind = sim.crew[0]!.mind!, keys = { ...NO_INPUT, right: true };
+    sim.stickman.ragdoll['shift'](6 - sim.stickman.ragdoll.centre().x, 1);
+    foe['enter']('walk', 0);
+    // a little forward and a little back, as a step does against it
+    const tried = Array.from({ length: 0.8 / STEP }, (_, i) => {
+      foe.ragdoll['shift'](Math.sin(i * STEP * 8) * 0.0125, 0);
+      return mind['unblock'](foe, sim.stickman, keys, sim, STEP);
+    });
+    expect(tried.some(input => input.up || input.heavyKick || !input.right)).toBe(true);
   });
 });
 

@@ -245,8 +245,10 @@ export class Fighter {
     // after him across the floor and into something too high to jump, so he waits for him to come round
     const after = Math.abs(self.feet().y - foe.feet().y) < OTHER_FLOOR && (foe.ragdoll.centre().x - x) * way > 0;
     if (walks && after && this.stuck(self, way, terrain)) return { ...input, left: false, right: false };
-    if (!walks || Math.abs(x - this.heldUp.x) > HELD_UP.metres) this.heldUp = { x, seconds: 0 };
-    else this.heldUp.seconds += dt;
+    // only getting further on counts, however he sways back and forth against a wall. somebody in front is no wall
+    const { height } = self.ragdoll.floor(), walled = !terrain.open({ x, y: height + 0.4 }, { x: x + way * AGAINST_THE_WALL, y: height + 0.4 });
+    if (!walks || (walled ? (x - this.heldUp.x) * way : Math.abs(x - this.heldUp.x)) > HELD_UP.metres) this.heldUp = { x, seconds: 0 };
+    else this.heldUp = { x: walled ? (way > 0 ? Math.max(x, this.heldUp.x) : Math.min(x, this.heldUp.x)) : this.heldUp.x, seconds: this.heldUp.seconds + dt };
     if (this.heldUp.seconds < HELD_UP.seconds) return input;
     this.heldUp = { x, seconds: 0 };
     // some jump at it from too close, fall back and need a moment
@@ -380,7 +382,7 @@ export class Fighter {
   private raid(self: Stickman, foe: Stickman, terrain: Terrain, dt: number): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), theirs = foe.ragdoll.centre().x, floor = self.ragdoll.floor().height;
     if (self.holding || self.armless || self.grenades > 0 || this.raiding > RAIDING.gives || self.action === 'air' || Math.abs(theirs - x) < RAIDING.fights) return null;
-    const cabinet = terrain.decor.filter(one => (((one.holds?.shelved || one.grenades > 0) && this.raider !== false) || (one.kind === 'extinguisher' && !one.broken && this.grabs)) && Math.abs(one.floor - floor) < 0.5 && Math.abs(one.x - x) < RAIDING.within && (this.raiding > 0 || Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead) && terrain.open({ x, y }, one.middle)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    const cabinet = terrain.decor.filter(one => (((one.holds?.shelved || one.grenades > 0) && this.raider !== false) || (one.kind === 'extinguisher' && !one.broken && this.grabs)) && Math.abs(one.floor - floor) < OTHER_FLOOR && Math.abs(one.x - x) < RAIDING.within && (this.raiding > 0 || Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead) && terrain.open({ x, y }, one.middle)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
     if (cabinet?.kind === 'extinguisher') {
       this.raiding += dt;
       return Math.abs(cabinet.x - x) > RAIDING.reach ? { ...NO_INPUT, [cabinet.x > x ? 'right' : 'left']: true } : { ...NO_INPUT, interact: !this.pressed };

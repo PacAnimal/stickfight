@@ -118,6 +118,17 @@ describe('an enemy with nothing in his hands', () => {
     expect(took.length).toBeGreaterThan(4);
     expect(took.length).toBeLessThan(SEEDS.length);
   });
+
+  it('fetches one from down a step, away from him', () => {
+    const took = SEEDS.filter(seed => {
+      const player = new Playtester({ props: false, seed, buildings: 0, stage: 'base' }), { sim } = player;
+      sim.build({ grounds: [{ from: 4.5, to: 7, y: 0.52 }], fittings: [{ kind: 'extinguisher', x: 9, y: 0 }] });
+      const foe = sim.sendIn({ x: 6.2, y: 0.52 });
+      for (let t = 0; t < 40 && foe.holding?.kind !== 'extinguisher'; t++) player.wait(0.1);
+      return foe.holding?.kind === 'extinguisher';
+    });
+    expect(took.length).toBeGreaterThan(4);
+  });
 });
 
 describe('a round from a sniper rifle', () => {

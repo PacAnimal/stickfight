@@ -1,5 +1,5 @@
 import { Keepsake } from './keepsake.ts';
-import { AABB, Box, Edge, Polygon, Vec2, World, type Body, type Contact, type Vec2Value } from 'planck';
+import { AABB, Box, Edge, Polygon, Vec2, World, type Body, type Contact, type Fixture, type Vec2Value } from 'planck';
 import { FLOOR_KICK, ATTACKS, type Blow, type Spot } from './attacks.ts';
 import type { Ledge } from './climbs.ts';
 import { chainedBlow, finishingBlow } from './combos.ts';
@@ -319,6 +319,9 @@ export class Simulation implements Surroundings {
   private lifts(contact: Contact): boolean {
     const [a, b] = [contact.getFixtureA(), contact.getFixtureB()];
     if (a.getFilterCategoryBits() !== FIGURE_CATEGORY || b.getFilterCategoryBits() !== FIGURE_CATEGORY) return false;
+    // one of them sliding along the floor goes under the other
+    const on = (fixture: Fixture): Stickman | undefined => this.figures().find(({ ragdoll }) => ragdoll.has(fixture.getBody()));
+    if ([a, b].some(fixture => on(fixture)?.action === 'slide') && [a, b].every(fixture => on(fixture)?.afoot || on(fixture)?.action === 'slide')) return true;
     if (![a, b].every(fixture => this.figures().some(({ ragdoll, afoot }) => afoot && ragdoll.has(fixture.getBody())))) return false;
     // whoever walks squeezes past the other enemies, or he takes them along
     if (this.crew.some(({ figure: { action, ragdoll } }) => action === 'walk' && [a, b].some(fixture => ragdoll.has(fixture.getBody()))) && ![a, b].some(fixture => this.stickman.ragdoll.has(fixture.getBody()))) return true;
@@ -1106,7 +1109,7 @@ export class Simulation implements Surroundings {
       const piece = !cuts ? null : move.mows ? (victim === this.stickman ? null : victim.legUnder(at)) : dealt.damage >= victim.health ? 'head' : victim === this.stickman ? null : victim.limbUnder(body => overlaps(limb, body), at);
       const homer = move.homers === true && dealt.damage >= victim.health && !victim.dead && victim !== this.stickman && this.luck(this.steps) < HOME_RUN_CHANCE;
       const duel = touch || this.obstructed(attacker, victim) ? null : attacker.duelWith(victim, strike, dealt.damage >= victim.health, this.headroom(victim));
-      if (duel) attacker.engage(duel, victim, dealt, limb.getPosition().y, this, strike);
+      if (duel) attacker.engage(duel, victim, dealt, limb.getPosition().y, this);
       else {
         victim.hurt(dealt, facing, this, at.y);
         // the first of two only opens him up

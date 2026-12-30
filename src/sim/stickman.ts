@@ -1041,7 +1041,8 @@ export class Stickman {
     if (move.thrusts) return this.pick(lethal ? SWORD_KILLS : SKEWERS, plan => headroomFor(plan) < headroom);
     const faced = foe.ragdoll.facing !== this.ragdoll.facing;
     if (weapon === 'sword' && lethal && faced && !move.round && foe.ragdoll.lost.length === 0 && this.roll() < CLEAVING_CHANCE) return this.pick(SWORD_CLEAVES);
-    if (!lethal || !faced || limbOf(kind) === 'leg' || move.round || (weapon && !isGun(weapon) && !isClub(weapon)) || this.holding?.spent) return null;
+    // nor with a kick going alongside it
+    if (!lethal || !faced || limbOf(kind) === 'leg' || this.attack?.strikes.some(one => limbOf(one.kind) === 'leg') || move.round || (weapon && !isGun(weapon) && !isClub(weapon)) || this.holding?.spent) return null;
     // hands only reach somebody on the same step
     if (!isGun(this.holding?.kind) && Math.abs(this.feet().y - foe.feet().y) > SLOPE.least) return null;
     // much closer than it begins, and he is hauled back through it
@@ -1050,15 +1051,13 @@ export class Stickman {
   }
 
   // the two of them are busy with each other from here on. y is how high the blade is
-  engage(plan: Duel, foe: Stickman, dealt: Blow, y: number, around: Surroundings, strike?: Strike): void {
+  engage(plan: Duel, foe: Stickman, dealt: Blow, y: number, around: Surroundings): void {
     const victim = woundedAt(foe, y), hand = this.ragdoll.end('nearForearm', 'end'), stabs = plan.skewers || SWORD_KILLS.includes(plan);
     const second = stabs && !plan.shallow && !this.guard ? this.behind(foe, around) : null;
     this.turning = this.chain = null;
     if (this.action !== 'idle') this.enter('idle', 0.08);
     this.attack!.phase = 'strike';
     this.attack!.foe = foe;
-    // a kick pressed with it would keep him on one leg
-    if (strike) this.setStrikes(this.attack!, [strike]);
     this.attack!.duel = { plan, ...victim, dealt, beat: 0, time: 0, from: Math.abs(foe.bodyAt(y).x - hand.x), second: second && woundedAt(second, y) };
     foe.captured(this, stabs ? dealt.damage * (plan.shallow ? SHALLOW : 1) : Math.max(0, Math.min(plan.damage ?? Infinity, foe.health - 1)), around);
     if (second) {

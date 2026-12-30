@@ -119,3 +119,11 @@ describe('a hole in the floor', () => {
     expect(across({ right: true, run: true }, true)).toBeGreaterThan(UPSTAIRS);
   });
 });
+
+it('lets one of them slide under a mate in the way, and not up onto him', () => {
+  const player = alone(), { sim } = player, [first, second] = [sim.sendIn({ x: 2, fights: false }), sim.sendIn({ x: 2.3, fights: false })];
+  player.wait(0.3);
+  const touching = { getFixtureA: () => first!.ragdoll.bodies.torso.getFixtureList(), getFixtureB: () => second!.ragdoll.bodies.nearThigh.getFixtureList(), setFriction: () => {}, getWorldManifold: () => ({ normal: { x: 0, y: 1 } }) };
+  first!['enter']('slide', 0);
+  expect(sim['lifts'](touching as unknown as Parameters<Simulation['lifts']>[0])).toBe(true);
+});
