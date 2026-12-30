@@ -208,3 +208,26 @@ it('somebody propped up and slipping along at a crawl comes to a stop and gets u
   expect(figure.action).toBe('idle');
   expect(gliding).toBeLessThan(4);
 });
+
+it.each([[0.6, 1, 0.1, 2], [0.6, -1, 0.6, -2], [0.3, -1, 0.3, 0]])('a dead man by a step %f high does not slide off from where he fell (side %i, %f away, pushed %f)', (step, side, off, push) => {
+  const { sim } = new Playtester({ props: false });
+  sim.build({ grounds: side > 0 ? [{ from: 3 + off, to: 9, y: step }] : [{ from: -2, to: 3 - off, y: step }] });
+  sim.stickman.ragdoll['shift'](-6 - sim.stickman.ragdoll.centre().x, 0);
+  const foe = sim.sendIn({ x: 3, fights: false });
+  for (let i = 0; i < 0.4 / STEP; i++) sim.step(NO_INPUT);
+  foe['fall']();
+  foe.health = 0;
+  foe.ragdoll.addVelocity(push, 0);
+  let settled: number | null = null, furthest = 0;
+  for (let i = 0; i < 5 / STEP; i++) {
+    sim.step(NO_INPUT);
+    // the dead stay where they are for this
+    for (const member of sim.crew) member.deadSeconds = 0;
+    const { x, y } = foe.ragdoll.velocity();
+    if (settled === null && i > 0.5 / STEP && Math.hypot(x, y) < 0.15) settled = foe.ragdoll.centre().x;
+    if (settled !== null) furthest = Math.max(furthest, Math.abs(foe.ragdoll.centre().x - settled));
+  }
+  expect(settled).not.toBeNull();
+  // tipping over from where he leans on it, and no more
+  expect(furthest).toBeLessThan(0.5);
+});

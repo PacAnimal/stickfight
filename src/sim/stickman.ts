@@ -1881,7 +1881,8 @@ export class Stickman {
       const { x, y } = this.ragdoll.velocity();
       const flat = this.ragdoll.centre().y - this.ragdoll.floor().height < LYING_HEIGHT;
       const still = Math.hypot(x, y) <= SETTLED_SPEED;
-      if (flat && !this.dead && !this.flung && Math.abs(x) < SCRAPING.below) this.ragdoll.addVelocity(-x * Math.min(1, SCRAPING.drag * dt), 0);
+      // the floor stops whoever lies flat on it, the dead too, slippery as they are
+      if (flat && !this.flung && Math.abs(x) < SCRAPING.below) this.ragdoll.addVelocity(-x * Math.min(1, SCRAPING.drag * dt), 0);
       // nobody lies on his head and his feet
       if (this.stillTime > SETTLING_DOWN || this.downTime > 0 || this.gliding(dt)) this.downTime += dt;
       if (still && (this.dead || (!flat && this.downTime < TIPPING_SECONDS))) this.ragdoll.slump();

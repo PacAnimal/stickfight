@@ -48,6 +48,8 @@ const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y
 // not moving, with nothing to hold on to. and neither lying still nor thrown
 const HUNG_UP = { speed: 0.35, seconds: 0.7 };
 const GLIDING = { slowest: 0.2, fastest: 0.9, seconds: 1.5 };
+// the dead too, once they lie on the floor, metres
+const LYING = 0.35;
 // stuck in one pose, alive and not lying down: no joint moves more than this, degrees
 const FROZEN = { degrees: 1.5, seconds: 0.5 };
 const STILL = ['idle', 'duck', 'land', 'rise', 'hurt', 'down', 'pinned', 'air', 'slide', 'ladder', 'hang'];
@@ -112,7 +114,7 @@ export class JankWatch {
     if (this.lasts(sim, `${who} ${figure.number} buried`, !GOING_THROUGH.includes(figure.action) && ragdoll.deep().length >= BURIED.limbs) > BURIED.seconds) this.report(sim, who, `is stuck in the ground, ${figure.action}`);
     const { x: across, y: rising } = ragdoll.velocity(), drifts = Math.hypot(across, rising);
     if (this.lasts(sim, `${who} ${figure.number} hung`, figure.action === 'air' && !figure.attack && drifts < HUNG_UP.speed) > HUNG_UP.seconds) this.report(sim, who, 'hangs in the air by nothing');
-    if (this.lasts(sim, `${who} ${figure.number} glides`, figure.action === 'down' && !figure.dead && Math.abs(across) > GLIDING.slowest && drifts < GLIDING.fastest) > GLIDING.seconds) this.report(sim, who, 'glides along the floor');
+    if (this.lasts(sim, `${who} ${figure.number} glides`, figure.action === 'down' && (!figure.dead || figure.ragdoll.centre().y - figure.ragdoll.floor().height < LYING) && Math.abs(across) > GLIDING.slowest && drifts < GLIDING.fastest) > GLIDING.seconds) this.report(sim, who, 'glides along the floor');
     if (jumps(sim, figure)) this.jumped.set(figure, sim.time);
     if (figure.action === 'air' && !(sim.time - (this.jumped.get(figure) ?? -Infinity) < SPRUNG.seconds) && !['air', 'hang', 'climb', 'ladder'].includes(before?.action ?? 'air') && ragdoll.velocity().y > SPRUNG.speed && Math.abs(ragdoll.velocity().x) < SPRUNG.running) this.report(sim, who, 'springs off the floor without jumping');
     const { attack } = figure, is = ragdoll.pose(), off = Math.abs(is.nearForearm - is.torso - target.nearForearm + target.torso);
