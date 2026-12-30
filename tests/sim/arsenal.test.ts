@@ -120,6 +120,26 @@ describe('an enemy with nothing in his hands', () => {
     expect(took.length).toBeLessThan(SEEDS.length);
   });
 
+  it('goes on over a crate for one, past a cabinet he leaves alone, while the man is upstairs', () => {
+    const runs = [0.9, 1].flatMap(size => [6.5, 7.5].map(x => {
+      const player = new Playtester({ props: false, seed: 1, buildings: 0, stage: 'base' }), { sim } = player;
+      sim.build({ fittings: [{ kind: 'extinguisher', x: 5.5, y: 0 }, { kind: 'grenadeCabinet', x: 9.4, y: 0, grenades: 1 }], platforms: [{ from: 16, to: 30, y: 3, thickness: 0.3 }] });
+      sim['addCargo'](x, 0, size);
+      sim.stickman.ragdoll['shift'](20 - sim.stickman.ragdoll.centre().x, 3);
+      const foe = sim.sendIn({ x: 10.2 });
+      Object.assign(sim.crew[0]!.mind!, { grabs: true, raider: false, raiding: 0.1 });
+      let turns = 0, facing = foe.ragdoll.facing;
+      for (let t = 0; t < 10 * 120 && foe.holding?.kind !== 'extinguisher'; t++) {
+        player.wait(1 / 120);
+        if (foe.ragdoll.facing !== facing) turns++;
+        facing = foe.ragdoll.facing;
+      }
+      return { took: foe.holding?.kind === 'extinguisher', turns };
+    }));
+    expect(runs.every(({ took }) => took)).toBe(true);
+    expect(Math.max(...runs.map(({ turns }) => turns))).toBeLessThan(4);
+  });
+
   it('fetches one from down a step, away from him', () => {
     const took = SEEDS.filter(seed => {
       const player = new Playtester({ props: false, seed, buildings: 0, stage: 'base' }), { sim } = player;

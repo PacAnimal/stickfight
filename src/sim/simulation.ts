@@ -1104,8 +1104,9 @@ export class Simulation implements Surroundings {
     if (victim && victim !== this.stickman && attacker !== this.stickman) return;
     if (victim?.untouchable || strike.struck.has(victim ?? target)) return;
     const facing = victim && (move.round || touch) ? Math.sign(victim.ragdoll.centre().x - attacker.ragdoll.centre().x) || 1 : attacker.ragdoll.facing;
-    // a foot on its way up brushes his shins
-    if (victim && (attacker.attack!.phase === 'windUp' || attacker.early(move))) return;
+    // a foot on its way up brushes his shins, or a door, which would fly open before the kick gets there
+    const door = this.doors.find(({ body }) => body === target);
+    if ((victim || door) && (attacker.attack!.phase === 'windUp' || (victim && attacker.early(move)))) return;
     if (victim && weapon === 'sword' && !touch && !victim.dead && victim.fends(attacker)) {
       const blade = victim.holding!.position();
       return this.clash(attacker, victim, { x: (at.x + blade.x) / 2, y: (at.y + blade.y) / 2 });
@@ -1139,7 +1140,6 @@ export class Simulation implements Surroundings {
       this.damage(target, weapon ? damage : Math.min(damage, ATTACKS[attack].blow.damage), facing);
     }
     this.emit({ kind: 'hit', attack, weapon, material, thrown: thrown || blow.topples === true, ...(chain?.last && thrown && { combo: chain.combo.name }), ...(victim && (touch?.spot ?? move.spot ?? move.scoops) && { spot: touch?.spot ?? move.spot ?? 'groin' }), ...(blow.clonks && { clonks: true as const }), ...at, strength: Math.max(0, speed) });
-    const door = this.doors.find(d => d.body === target);
     if (!door) return;
     const way = attacker.ragdoll.centre().x < door.x ? 1 : -1, kick = { y: at.y, strength: Math.max(0, speed) };
     if (ATTACKS[attack].limb === 'leg') this.kickIn(door, attacker, way, kick);

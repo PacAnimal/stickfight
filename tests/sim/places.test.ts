@@ -97,6 +97,20 @@ describe('a door', () => {
     expect(it!.way).toBe(way);
   });
 
+  it.each([['heavyKick', 0.25], ['heavyKick', 0.3], ['lightKick', 0.25], ['lightKick', 0.3]] as const)('right in front of him opens only once the %s is on its way, %f m off', (key, off) => {
+    const player = alone(), { sim } = player;
+    sim.build({ things: [{ kind: 'door', x: sim.stickman.ragdoll.centre().x + off, y: 0, loose: false }] });
+    player.wait(0.3);
+    let phase: string | undefined;
+    for (let i = 0; i < 90 && !sim.doors[0]!.open; i++) {
+      if (i < 6) player.hold(key, 1 / 120);
+      else player.wait(1 / 120);
+      phase = sim.stickman.attack?.phase;
+    }
+    expect(sim.doors[0]!.open).toBe(true);
+    expect(phase).toBe('strike');
+  });
+
   it('comes off its hinges and lands flat, if they are loose', () => {
     const player = door(true), frames = player.play(KICKED_IN), [it] = player.sim.doors;
     expect(eventsOf(frames, 'doorFall')).toHaveLength(1);

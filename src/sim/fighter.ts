@@ -77,6 +77,8 @@ const SWAGGERING = { nearest: 3, farthest: 6 };
 const UNSAFE_DISTANCE = 1.3;
 // somebody this much higher or lower is on another floor
 const OTHER_FLOOR = 0.7;
+// how far up or down he goes on his way to something, over a crate or a step
+const ON_THE_WAY = 1.6;
 const LOOKING_ROUND = 9;
 const AGAINST_THE_WALL = 0.9;
 // walking this long without getting anywhere, something is in the way: over it, or a boot in it
@@ -187,6 +189,8 @@ export class Fighter {
   private nervous = false;
   private ducks = 0;
   private raiding = 0;
+  // what he set out for, which he sees through once he has
+  private raidingFor: Decor | null = null;
   private scared = 0;
   private cooks = 0;
 
@@ -390,7 +394,8 @@ export class Fighter {
   private raid(self: Stickman, foe: Stickman, terrain: Terrain, dt: number): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), theirs = foe.ragdoll.centre().x, floor = self.ragdoll.floor().height;
     if (self.holding || self.armless || self.grenades > 0 || this.raiding > RAIDING.gives || self.action === 'air' || Math.abs(theirs - x) < RAIDING.fights) return null;
-    const cabinet = terrain.decor.filter(one => (((one.holds?.shelved || one.grenades > 0) && this.raider !== false) || (one.kind === 'extinguisher' && !one.broken && this.grabs)) && Math.abs(one.floor - floor) < OTHER_FLOOR && Math.abs(one.x - x) < RAIDING.within && (this.raiding > 0 || Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead) && terrain.open({ x, y }, one.middle)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    const cabinet = terrain.decor.filter(one => (((one.holds?.shelved || one.grenades > 0) && this.raider !== false) || (one.kind === 'extinguisher' && !one.broken && this.grabs)) && Math.abs(one.floor - floor) < (this.raidingFor === one ? ON_THE_WAY : OTHER_FLOOR) && Math.abs(one.x - x) < RAIDING.within && (this.raidingFor === one || (Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead || (this.raiding > 0 && !this.raidingFor)) && terrain.open({ x, y }, one.middle))).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    if (cabinet) this.raidingFor = cabinet;
     if (cabinet?.kind === 'extinguisher') {
       this.raiding += dt;
       return Math.abs(cabinet.x - x) > RAIDING.reach ? { ...NO_INPUT, [cabinet.x > x ? 'right' : 'left']: true } : { ...NO_INPUT, interact: !this.pressed };
