@@ -209,6 +209,26 @@ it('somebody propped up and slipping along at a crawl comes to a stop and gets u
   expect(gliding).toBeLessThan(4);
 });
 
+it('somebody down but propped up on his slippery legs does not glide along on them', () => {
+  const { sim } = new Playtester({ props: false, enemy: { x: 3, fights: false } }), { figure } = sim.crew[0]!, { ragdoll } = figure;
+  figure['fall']();
+  for (let i = 0; i < 1.2 / STEP; i++) sim.step(NO_INPUT);
+  ragdoll['shift'](0, 0.3);
+  for (const body of ragdoll['parts']) body.setLinearVelocity({ x: 0.6, y: 0 });
+  let slid = 0;
+  for (let i = 0; i < 1 / STEP && figure.action === 'down'; i++) {
+    // his upper body held up at the height it was, so that only his legs are on the floor
+    const middle = ragdoll.centre().y;
+    for (const body of [ragdoll.bodies.torso, ragdoll.bodies.head, ragdoll['belly']]) body.applyForceToCenter({ x: 0, y: body.getMass() * (9.81 * 2 + 300 * (0.46 - middle) - 40 * ragdoll.velocity().y) }, true);
+    ragdoll['slippery'] = true;
+    const before = ragdoll.centre().x;
+    sim.step(NO_INPUT);
+    slid += Math.abs(ragdoll.centre().x - before);
+  }
+  // at 0.6 m/s he would be 0.4 m on
+  expect(slid).toBeLessThan(0.3);
+});
+
 it.each([[0.6, 1, 0.1, 2], [0.6, -1, 0.6, -2], [0.3, -1, 0.3, 0]])('a dead man by a step %f high does not slide off from where he fell (side %i, %f away, pushed %f)', (step, side, off, push) => {
   const { sim } = new Playtester({ props: false });
   sim.build({ grounds: side > 0 ? [{ from: 3 + off, to: 9, y: step }] : [{ from: -2, to: 3 - off, y: step }] });
