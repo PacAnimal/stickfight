@@ -314,7 +314,8 @@ export class Simulation implements Surroundings {
   private pries(contact: Contact): boolean {
     const [a, b] = [contact.getFixtureA().getBody(), contact.getFixtureB().getBody()];
     const crate = this.props.find((prop): prop is Extract<Prop, { kind: 'crate' }> => prop.kind === 'crate' && (prop.body === a || prop.body === b));
-    if (!crate) return false;
+    // what stands still stays as solid as the floor
+    if (!crate || !crate.body.isDynamic()) return false;
     const other = crate.body === a ? b : a, rising = this.figures().find(({ action, ragdoll }) => action === 'rise' && ragdoll.has(other));
     if (!rising) return false;
     // somebody stands on it if one of his feet touches its top

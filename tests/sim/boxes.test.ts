@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Playtester, type Frame } from '../../src/sim/playtester.ts';
+import type { Simulation } from '../../src/sim/simulation.ts';
 import { expectIntact, expectStanding } from './helpers.ts';
 
 const SIZE = 0.5;
@@ -71,4 +72,20 @@ it.each([[0.4, -1], [0.4, -5], [0.5, -5]])('somebody knocked down by a box he st
   }
   expect(highest).toBeLessThan(1);
   expect(sim.stickman.ragdoll.floor().height).toBeGreaterThan(SIZE * 0.9);
+});
+
+it('a big crate stays solid to somebody getting up against it, whoever stands on it', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim['addCargo'](1, 0, 1);
+  sim['addCrate'](3, SIZE / 2, SIZE);
+  const foe = sim.sendIn({ x: 0, fights: false });
+  player.wait(0.3);
+  const [cargo, crate] = sim.props.map(({ body }) => body);
+  foe['enter']('rise', 0);
+  const touching = (body: typeof cargo) => ({ getFixtureA: () => foe.ragdoll.bodies.head.getFixtureList(), getFixtureB: () => body!.getFixtureList() }) as unknown as Parameters<Simulation['pries']>[0];
+  for (const body of [cargo, crate]) {
+    const { x, y } = body!.getPosition();
+    for (const foot of ['nearFoot', 'farFoot'] as const) sim.stickman.ragdoll.bodies[foot].setPosition({ x, y: y + (body === cargo ? 0.5 : SIZE / 2) + 0.02 });
+    expect(sim['pries'](touching(body)), body === cargo ? 'cargo' : 'crate').toBe(body === crate);
+  }
 });
