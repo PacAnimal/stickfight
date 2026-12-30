@@ -81,8 +81,9 @@ describe('somebody who only knows the keys', () => {
   });
 
   // the way somebody plays who has the keys under his fingers
+  // the first minutes of this one go past drops high enough to come down from
   it('runs, flies and slides at them, and comes down on them from above', () => {
-    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman, seen = new Set<object>(), done = new Set<string>();
+    const sim = new Simulation({ level: true, seed: 2 }), hero = new Hero(), stickman = sim.stickman, seen = new Set<object>(), done = new Set<string>();
     let ran = 0, steps = 0;
     for (; steps < 300 / STEP; steps++) {
       sim.step(hero.press(sim));

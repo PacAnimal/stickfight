@@ -55,3 +55,20 @@ describe.each([['right', 1], ['left', -1]] as const)('small boxes, going %s', (k
     expect(ways.has(1)).toBe(true);
   });
 });
+
+it.each([[0.4, -1], [0.4, -5], [0.5, -5]])('somebody knocked down by a box he stands on, %f m off, gets up without throwing it and him into the air', (off, push) => {
+  const player = boxes([1, 0]), { sim } = player;
+  sim.stickman.ragdoll['shift'](1 - sim.stickman.ragdoll.centre().x, SIZE);
+  player.wait(0.8);
+  const foe = sim.sendIn({ x: 1 + off, y: 0, fights: false });
+  player.wait(0.3);
+  foe['fall']();
+  foe.ragdoll.addVelocity(push, 0);
+  let highest = 0;
+  for (let i = 0; i < 4 * 120; i++) {
+    player.wait(1 / 120);
+    highest = Math.max(highest, sim.stickman.ragdoll.velocity().y);
+  }
+  expect(highest).toBeLessThan(1);
+  expect(sim.stickman.ragdoll.floor().height).toBeGreaterThan(SIZE * 0.9);
+});

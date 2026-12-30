@@ -9,7 +9,7 @@ import { mostAwake, ORDINARY, temperAt, type Temper } from './temper.ts';
 import { BALL, basketball, meetRing, RING, shotAt } from './basketball.ts';
 import { Grenade } from './grenade.ts';
 import { CANISTER, Canister } from './canister.ts';
-import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, OTHER_FLOOR, GROUND_CATEGORY, insideSomething, LITTER_CATEGORY, overlaps, place, type Point, LIMB } from './ragdoll.ts';
+import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, OTHER_FLOOR, GROUND_CATEGORY, insideSomething, LITTER_CATEGORY, overlaps, place, type Point, LIMB, type Ragdoll } from './ragdoll.ts';
 import { isClub, Door, isGun, Item, ITEMS, type ItemKind, type Runway } from './items.ts';
 import { Cart, CART } from './cart.ts';
 import { Escalator, heightOn, STEPS } from './escalator.ts';
@@ -289,7 +289,7 @@ export class Simulation implements Surroundings {
     // people are held apart by their bodies. arms and legs that got tangled would tear, or lift one of them
     this.world.on('pre-solve', contact => {
       const [a, b] = [contact.getFixtureA(), contact.getFixtureB()];
-      if ((a.getUserData() === LIMB && b.getUserData() === LIMB) || this.entangled(contact) || this.lifts(contact) || this.rollsOver(contact) || this.throughGlass(contact)) contact.setEnabled(false);
+      if ((a.getUserData() === LIMB && b.getUserData() === LIMB) || this.entangled(contact) || this.lifts(contact) || this.pries(contact) || this.rollsOver(contact) || this.throughGlass(contact)) contact.setEnabled(false);
     });
   }
 
@@ -308,6 +308,22 @@ export class Simulation implements Surroundings {
     const [a, b] = [contact.getFixtureA().getBody(), contact.getFixtureB().getBody()];
     const door = this.doors.find(({ body }) => body === a || body === b), grenade = door && this.grenades.find(({ body }) => body === a || body === b);
     return grenade !== undefined && door!.shattered && door!.inGlass(grenade.body.getPosition().y - door!.y);
+  }
+
+  // getting up under a crate somebody stands on, he does not throw it and him into the air
+  private pries(contact: Contact): boolean {
+    const [a, b] = [contact.getFixtureA().getBody(), contact.getFixtureB().getBody()];
+    const crate = this.props.find((prop): prop is Extract<Prop, { kind: 'crate' }> => prop.kind === 'crate' && (prop.body === a || prop.body === b));
+    if (!crate) return false;
+    const other = crate.body === a ? b : a, rising = this.figures().find(({ action, ragdoll }) => action === 'rise' && ragdoll.has(other));
+    if (!rising) return false;
+    // somebody stands on it if one of his feet touches its top
+    const { x, y } = crate.body.getPosition(), half = crate.size / 2;
+    const onTop = (ragdoll: Ragdoll): boolean => (['nearFoot', 'farFoot'] as const).some(foot => {
+      const at = ragdoll.end(foot, 'end');
+      return Math.abs(at.x - x) < half + 0.1 && Math.abs(at.y - (y + half)) < 0.12;
+    });
+    return this.figures().some(figure => figure !== rising && figure.afoot && onTop(figure.ragdoll));
   }
 
   private rollsOver(contact: Contact): boolean {
