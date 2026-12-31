@@ -1,5 +1,5 @@
 import { Box, RevoluteJoint, Vec2, type Body, type World } from 'planck';
-import { ASSAULT_MOVES, BAT_MOVES, EXTINGUISHER_MOVES, GUN_MOVES, RIFLE_MOVES, SNIPER_MOVES, SHOTGUN_MOVES, SWORD_MOVES, type AttackKind, type Move } from './attacks.ts';
+import { ASSAULT_MOVES, BAT_MOVES, EXTINGUISHER_MOVES, GUN_MOVES, RIFLE_MOVES, SNIPER_MOVES, SHOTGUN_MOVES, SWORD_MOVES, type AttackKind, type Blow, type Move } from './attacks.ts';
 import { madeOf } from './events.ts';
 import type { Arm } from './poses.ts';
 import { FIGURE_CATEGORY, FIGURE_GROUP, GRAVITY, GROUND_CATEGORY, LITTER_CATEGORY, TANGLED_GAP, insideSomething, type Point, type Ragdoll, place } from './ragdoll.ts';
@@ -41,7 +41,10 @@ export interface Firearm {
 interface ItemSpec {
   length: number;
   height: number;
-  density: number;
+  // in kilograms
+  weight: number;
+  // how much of its speed it keeps going back the way it came when it hits somebody: 0 is dead, 1 a rubber ball
+  bounce: number;
   // distance from the middle of the item back to where the fist closes
   grip: number;
   // item direction relative to the forearm, degrees
@@ -52,34 +55,45 @@ interface ItemSpec {
   // attacks where the weapon does the work
   moves: Partial<Record<AttackKind, Move[]>>;
   fires?: Firearm;
+  thrown: Thrown;
 }
 
+// What it does to whoever it hits when thrown: how close it has to come to his head, or with heavy to his chest too, how fast it
+// turns on the way and how fast it jumps up off him. Only something heavy batters a door, and is heard as a blow
+export interface Thrown { blow: Blow; reach: number; spin: number; jumps: number; heavy?: true }
+const THROWN_GUN: Thrown = { blow: { damage: 8, launch: [0.8, 0.3], spin: 1.5, knockdown: false }, reach: 0.28, spin: 22, jumps: 2 };
+const THROWN_BLADE: Thrown = { ...THROWN_GUN, blow: { damage: 40, launch: [3, 1.6], spin: 3, knockdown: true } };
+const LOBBED: Thrown = { blow: { damage: 32, launch: [5.5, 2.6], spin: 5, knockdown: true }, reach: 0.42, spin: 9, jumps: 0.3, heavy: true };
+
+// it is as heavy as it says, whatever its size
+const densityOf = (kind: ItemKind): number => ITEMS[kind].weight / (ITEMS[kind].length * ITEMS[kind].height);
+
 export const ITEMS: Record<ItemKind, ItemSpec> = {
-  sword: { length: 1, height: 0.05, density: 20, grip: 0.42, angle: -60, carry: [-15, 80], kicking: [-55, -70], moves: SWORD_MOVES },
+  sword: { length: 1, height: 0.05, weight: 1, bounce: 0.2, grip: 0.42, angle: -60, carry: [-15, 80], kicking: [-55, -70], moves: SWORD_MOVES, thrown: THROWN_BLADE },
   // over his shoulder
-  bat: { length: 0.86, height: 0.07, density: 18, grip: 0.34, angle: -14, carry: [8, 138], kicking: [10, 140], moves: BAT_MOVES },
+  bat: { length: 0.86, height: 0.07, weight: 1.0836, bounce: 0.2, grip: 0.34, angle: -14, carry: [8, 138], kicking: [10, 140], moves: BAT_MOVES, thrown: THROWN_GUN },
   // by its neck
-  extinguisher: { length: 0.66, height: 0.26, density: 15, grip: 0.27, angle: -78, carry: [-10, 22], kicking: [-40, 0], moves: EXTINGUISHER_MOVES },
+  extinguisher: { length: 0.66, height: 0.26, weight: 2.574, bounce: 0.05, grip: 0.27, angle: -78, carry: [-10, 22], kicking: [-40, 0], moves: EXTINGUISHER_MOVES, thrown: LOBBED },
   // how it is carried
   gun: {
-    length: 0.32, height: 0.16, density: 18, grip: 0.1, angle: -90, carry: [16, 48], kicking: [-45, -15], moves: GUN_MOVES,
+    length: 0.32, height: 0.16, weight: 0.9216, bounce: 0.2, grip: 0.1, angle: -90, carry: [16, 48], kicking: [-45, -15], moves: GUN_MOVES, thrown: THROWN_GUN,
     fires: { muzzle: { x: 0.16, y: 0.045 }, pellets: 1, spread: 0, power: 1, load: [12, 21], recoil: { climb: 20, back: 0.05, seconds: 0.2 } },
   },
   // carried across him, barrel down
   shotgun: {
-    length: 0.86, height: 0.1, density: 22, grip: 0.17, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SHOTGUN_MOVES,
+    length: 0.86, height: 0.1, weight: 1.892, bounce: 0.2, grip: 0.17, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SHOTGUN_MOVES, thrown: THROWN_GUN,
     fires: { muzzle: { x: 0.43, y: 0.025 }, pellets: 8, spread: 5, power: 0.4, load: [5, 8], racks: 0.24, recoil: { climb: 24, back: 0.13, seconds: 0.36 }, fore: 0.14 },
   },
   rifle: {
-    length: 0.9, height: 0.12, density: 20, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: RIFLE_MOVES,
+    length: 0.9, height: 0.12, weight: 2.16, bounce: 0.2, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: RIFLE_MOVES, thrown: THROWN_GUN,
     fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 1.1, load: [20, 30], pierces: true, recoil: { climb: 11, back: 0.08, seconds: 0.2 }, fore: 0.14 },
   },
   assault: {
-    length: 0.9, height: 0.12, density: 20, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: ASSAULT_MOVES,
+    length: 0.9, height: 0.12, weight: 2.16, bounce: 0.2, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: ASSAULT_MOVES, thrown: THROWN_GUN,
     fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 0.7, load: [30, 60], auto: 0.085, pierces: true, recoil: { climb: 7, back: 0.06, seconds: 0.16 }, fore: 0.14 },
   },
   sniper: {
-    length: 1.14, height: 0.15, density: 11, grip: 0.13, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SNIPER_MOVES,
+    length: 1.14, height: 0.15, weight: 1.881, bounce: 0.2, grip: 0.13, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SNIPER_MOVES, thrown: THROWN_GUN,
     fires: { muzzle: { x: 0.57, y: 0.034 }, pellets: 1, spread: 0, power: 2, load: [4, 6], pierces: true, harm: { them: Infinity, him: 80 }, passes: { harm: 200, left: 0.5 }, racks: 0.42, bolt: 0.85, scoped: true, recoil: { climb: 24, back: 0.12, seconds: 0.34 }, fore: 0.12 },
   },
 };
@@ -131,11 +145,11 @@ export class Item {
   constructor(world: World, kind: ItemKind, x: number, luck = 0.5, floor = 0) {
     this.world = world;
     this.kind = kind;
-    const { length, height, density, fires } = ITEMS[kind], [fewest, most] = fires?.load ?? [Infinity, Infinity];
+    const { length, height, fires } = ITEMS[kind], [fewest, most] = fires?.load ?? [Infinity, Infinity];
     this.rounds = fires ? fewest + Math.floor(luck * (most - fewest + 1)) : Infinity;
     this.body = world.createBody({ type: 'dynamic', position: new Vec2(x, floor + height / 2 + 0.01), bullet: true, angularDamping: 0.5 });
     madeOf(this.body, 'steel');
-    this.body.createFixture(new Box(length / 2, height / 2), { density, friction: 0.7 });
+    this.body.createFixture(new Box(length / 2, height / 2), { density: densityOf(kind), friction: 0.7 });
     this.lieAround();
   }
 
@@ -278,7 +292,7 @@ export class Item {
   weigh(share: number): void {
     if (share === this.weighs) return;
     this.weighs = share;
-    this.body.getFixtureList()!.setDensity(ITEMS[this.kind].density * share);
+    this.body.getFixtureList()!.setDensity(densityOf(this.kind) * share);
     this.body.resetMassData();
   }
 

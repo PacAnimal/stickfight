@@ -118,9 +118,6 @@ interface Touch { a: Body; b: Body; speed: number; approach: [a: number, b: numb
 
 // how much of a push points up
 const LIFTING_SLOPE = 0.3;
-const THROWN_SWORD: Blow = { damage: 40, launch: [3, 1.6], spin: 3, knockdown: true };
-const LOBBED: Blow = { damage: 32, launch: [5.5, 2.6], spin: 5, knockdown: true };
-const THROWN_GUN: Blow = { damage: 8, launch: [0.8, 0.3], spin: 1.5, knockdown: false };
 // a crate takes one heavy blow, two light ones or a few bullets. somebody thrown at it goes through
 const CRATE_STRENGTH = 12;
 // how far from the point of a raised blade he may come down
@@ -175,7 +172,6 @@ const LOUD: SimEvent['kind'][] = ['shot', 'explosion'], QUIET: SimEvent['kind'][
 const noiseOf = (event: SimEvent): 'loud' | 'quiet' | null => LOUD.includes(event.kind) ? 'loud' : QUIET.includes(event.kind) || (event.kind === 'door' && event.kicked) || (event.kind === 'elevator' && event.does === 'ding') ? 'quiet' : null;
 // so that it does not depend on what else luck decides about him
 const BOMBERS = 5000;
-const THROWN_REACH = 0.28, LOBBED_REACH = 0.42;
 const HOME_RUN_CHANCE = 0.45;
 // slower than this it is only falling
 const THROWN_SPEED = 3;
@@ -479,19 +475,20 @@ export class Simulation implements Surroundings {
     for (const item of this.items) {
       if (!item.thrower) continue;
       const { x, y } = item.position(), velocity = item.body.getLinearVelocity().clone();
+      const { thrown: { blow, reach, jumps, heavy }, bounce } = ITEMS[item.kind];
       const victim = this.figures().find(({ ragdoll, dead, action }) => {
-        const near = (at: Point, reach: number): boolean => Math.hypot(at.x - x, at.y - y) < reach, big = item.kind === 'extinguisher';
+        const near = (at: Point): boolean => Math.hypot(at.x - x, at.y - y) < reach;
         // the crew never hit each other
         if (ragdoll !== this.stickman.ragdoll && item.thrower !== this.stickman.ragdoll) return false;
-        return ragdoll !== item.thrower && !dead && action !== 'down' && (near(ragdoll.bodies.head.getPosition(), big ? LOBBED_REACH : THROWN_REACH) || (big && near(ragdoll.spine(0.35), LOBBED_REACH)));
+        return ragdoll !== item.thrower && !dead && action !== 'down' && (near(ragdoll.bodies.head.getPosition()) || (heavy && near(ragdoll.spine(0.35))));
       });
       if (victim) {
-        victim.hurt(item.kind === 'sword' ? THROWN_SWORD : item.kind === 'extinguisher' ? LOBBED : THROWN_GUN, Math.sign(velocity.x) || 1, this, y);
-        // a gun bounces off, something heavy drops where it hit
-        item.body.setLinearVelocity(item.kind === 'extinguisher' ? new Vec2(-0.05 * velocity.x, 0.3) : new Vec2(-0.2 * velocity.x, 2));
-        this.emit({ kind: 'hit', attack: 'lightPunch', weapon: item.kind, material: 'flesh', thrown: item.kind === 'extinguisher', spot: 'head', x, y, strength: velocity.length() });
+        victim.hurt(blow, Math.sign(velocity.x) || 1, this, y);
+        // back off his head, and something heavy drops where it hit
+        item.body.setLinearVelocity(new Vec2(-bounce * velocity.x, jumps));
+        this.emit({ kind: 'hit', attack: 'lightPunch', weapon: item.kind, material: 'flesh', thrown: heavy === true, spot: 'head', x, y, strength: velocity.length() });
       }
-      const door = item.kind === 'extinguisher' && !victim && this.doors.find(it => !it.open && Math.abs(it.x - x) < LOBBED_REACH && y > it.y && y < it.y + Door.height);
+      const door = heavy && !victim && this.doors.find(it => !it.open && Math.abs(it.x - x) < reach && y > it.y && y < it.y + Door.height);
       if (door) this.batter(door, this.figures().find(({ ragdoll }) => ragdoll === item.thrower) ?? null, velocity.x < 0 ? -1 : 1, { y, strength: velocity.length() }, 2);
       if (victim || door || velocity.length() < THROWN_SPEED) item.thrower = null;
     }
@@ -1337,9 +1334,8 @@ export class Simulation implements Surroundings {
     return item;
   }
 
-  cabinetBy({ ragdoll }: Stickman): Decor | null {
-    const { x, y } = ragdoll.end('torso', 'end'), off = ({ middle }: Decor): number => Math.abs(middle.x - x);
-    return this.decor.filter(one => !one.broken && (one.holds || one.grenades > 0) && off(one) < TAKING_REACH && Math.abs(one.middle.y - y) < 1).sort((a, b) => off(a) - off(b))[0] ?? null;
+  cabinetBy(figure: Stickman): Decor | null {
+    return this.withinReach(figure, this.decor, one => !one.broken && (one.holds !== null || one.grenades > 0))[0] ?? null;
   }
 
   smash(cabinet: Decor, direction: number): void {
@@ -1347,21 +1343,21 @@ export class Simulation implements Surroundings {
   }
 
   stash(figure: Stickman): Decor | null {
-    return this.withinReach(figure, ({ broken, grenades }) => broken && grenades > 0);
+    return this.withinReach(figure, this.decor, ({ broken, grenades }) => broken && grenades > 0)[0] ?? null;
   }
 
   medicine(figure: Stickman): Decor | null {
-    return this.withinReach(figure, ({ pills }) => pills > 0);
+    return this.withinReach(figure, this.decor, ({ pills }) => pills > 0)[0] ?? null;
   }
 
-  private withinReach({ ragdoll }: Stickman, wanted: (one: Decor) => boolean): Decor | null {
-    const { x, y } = ragdoll.end('torso', 'end');
-    return this.decor.find(one => wanted(one) && Math.abs(one.middle.x - x) < TAKING_REACH && Math.abs(one.middle.y - y) < 1) ?? null;
+  // whatever he can take with his hands where he stands, nearest first
+  private withinReach<T extends Decor | { body: Body }>({ ragdoll }: Stickman, things: readonly T[], wanted: (one: T) => boolean = () => true): T[] {
+    const { x, y } = ragdoll.end('torso', 'end'), at = (one: T): Point => 'middle' in one ? one.middle : one.body.getPosition(), off = (one: T): number => Math.abs(at(one).x - x);
+    return things.filter(one => wanted(one) && off(one) < TAKING_REACH && Math.abs(at(one).y - y) < 1).sort((a, b) => off(a) - off(b));
   }
 
-  duds({ ragdoll }: Stickman): Grenade[] {
-    const { x, y } = ragdoll.end('torso', 'end'), off = ({ body }: Grenade): number => Math.abs(body.getPosition().x - x);
-    return this.grenades.filter(one => !one.live && off(one) < TAKING_REACH && Math.abs(one.body.getPosition().y - y) < 1).sort((a, b) => off(a) - off(b));
+  duds(figure: Stickman): Grenade[] {
+    return this.withinReach(figure, this.grenades, one => !one.live);
   }
 
   pocket(grenade: Grenade): void {
@@ -1377,9 +1373,8 @@ export class Simulation implements Surroundings {
     return grenade;
   }
 
-  keepsakes({ ragdoll }: Stickman): Keepsake[] {
-    const { x, y } = ragdoll.end('torso', 'end'), off = ({ body }: Keepsake): number => Math.abs(body.getPosition().x - x);
-    return this.dropped.filter(one => off(one) < TAKING_REACH && Math.abs(one.body.getPosition().y - y) < 1).sort((a, b) => off(a) - off(b));
+  keepsakes(figure: Stickman): Keepsake[] {
+    return this.withinReach(figure, this.dropped);
   }
 
   loses(kind: Keepsake['kind'], at: Point, velocity: Point, burnt?: number): void {
@@ -1407,10 +1402,7 @@ export class Simulation implements Surroundings {
       if (by && (by.helpless || by.dead || by.armless)) by.fumble();
       else if (by) grenade.carry(by.ragdoll.end('nearForearm', 'end'));
       const at = point(body.getPosition()), { x: speed } = body.getLinearVelocity();
-      if (Math.abs(speed) > PANE.speed) for (const prop of this.props) if (prop.kind === 'pane') {
-        const { x, y } = prop.body.getPosition();
-        if ((x - at.x) * speed > 0 && Math.abs(x - at.x) < PANE.reach && Math.abs(y - at.y) < prop.size / 2) this.damage(prop.body, prop.strength, Math.sign(speed));
-      }
+      if (Math.abs(speed) > PANE.speed) this.shatterAhead(at, Math.sign(speed), PANE.reach);
       // and through the glass of a door
       if (Math.abs(speed) > PANE.speed) for (const door of this.doors) if (!door.open && (door.x - at.x) * speed > 0 && Math.abs(door.x - at.x) < PANE.reach) this.breakGlass(door, Math.sign(speed), at.y - door.y);
     }
@@ -1584,10 +1576,7 @@ export class Simulation implements Surroundings {
     for (const figure of this.figures()) {
       const { ragdoll, action, attack, holding } = figure, { x: speed, y: rising } = ragdoll.velocity(), middle = ragdoll.centre();
       if (action === 'down' && Math.hypot(speed, rising) > WRECKING.speed) for (const thing of decor) if (thing.near(middle, 0)) take(thing, WRECKING.body, speed);
-      for (const prop of this.props) if (prop.kind === 'pane') {
-        const { x, y } = prop.body.getPosition(), off = x - middle.x;
-        if (off * speed > 0 && Math.abs(speed) > PANE.speed && Math.abs(off) < PANE.reach && Math.abs(y - middle.y) < prop.size / 2) this.damage(prop.body, prop.strength, Math.sign(speed));
-      }
+      if (Math.abs(speed) > PANE.speed) this.shatterAhead(middle, Math.sign(speed), PANE.reach);
       if (attack && holding) this.knockLamps(figure, attack, holding.body, ITEMS[holding.kind].length / 2);
       if (attack?.phase !== 'strike' || attack.duel) continue;
       for (const [limb, strike] of figure.strikers()) {
@@ -1600,11 +1589,16 @@ export class Simulation implements Surroundings {
         }
         if (!strike.weapon) this.knockLamps(figure, strike, limb, 0);
         // what he holds goes through things rather than into them
-        else for (const prop of this.props) if (prop.kind === 'pane') {
-          const { x, y } = prop.body.getPosition();
-          if (Math.abs(x - at.x) < ITEMS[strike.weapon].length / 2 && Math.abs(y - at.y) < prop.size / 2 && (x - middle.x) * ragdoll.facing > 0) this.damage(prop.body, prop.strength, ragdoll.facing);
-        }
+        else this.shatterAhead(at, ragdoll.facing, ITEMS[strike.weapon].length / 2, middle.x);
       }
+    }
+  }
+
+  // A pane within reach of what goes that way, and ahead of from, breaks. Only the height has to be inside it
+  private shatterAhead(at: Point, way: number, reach: number, from = at.x): void {
+    for (const prop of this.props) if (prop.kind === 'pane') {
+      const { x, y } = prop.body.getPosition();
+      if (Math.abs(x - at.x) < reach && (x - from) * way > 0 && Math.abs(y - at.y) < prop.size / 2) this.damage(prop.body, prop.strength, way);
     }
   }
 

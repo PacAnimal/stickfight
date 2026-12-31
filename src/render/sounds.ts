@@ -13,7 +13,7 @@ export const SOUNDS = [
   'slowDown', 'speedUp', 'hallelujah', 'hallelujahPreacher', 'hallelujahGospel', 'hallelujahTenor', 'hallelujahMonks',
   'hallelujahDiva', 'hallelujahChildren', 'hallelujahBarbershop', 'hallelujahMetal', 'hallelujahDrunk', 'explosion', 'grenadePin', 'fuse', 'grenadeDrop',
   'stepFloor1', 'stepFloor2', 'stepWood', 'leap', 'land', 'skid', 'punchSwing', 'kickSwing', 'spinSwing',
-  'punchHit1', 'punchHit2', 'jabHit', 'kickHit', 'bodyHit', 'headHit', 'clonk', 'finisher', 'haymaker', 'groinHit', 'groinCry', 'bodyFall',
+  'punchHit1', 'punchHit2', 'jabHit', 'kickHit', 'bodyHit', 'headHit', 'clonk', 'finisher', 'haymaker', 'groinCry', 'bodyFall',
   'swordSwing', 'swordSlice', 'swordCut', 'swordPickup', 'swordDraw', 'gunPickup', 'rifleRack', 'shotgunPump', 'weaponDrop', 'pistolWhip', 'batSwing', 'batThud', 'batCrack', 'tankBonk',
   'pistolShot', 'shotgunShot', 'rifleShot', 'casing', 'bulletImpact', 'ricochet', 'bulletFlesh', 'doorOpen', 'doorShut', 'doorKick', 'crate', 'ball', 'glassBreak', 'crateBreak', 'breath',
   'rung', 'doorFall', 'potBreak', 'waterSplash', 'lampOn', 'lampPop', 'printer', 'printerBreak', 'pictureFall', 'extinguisher', 'swordClash',
@@ -215,7 +215,6 @@ function hitCue({ attack, weapon, material, thrown, combo, spot, clonks }: SimEv
   if (clonks) return cue('clonk', 1, 1.5);
   if (isArmed(weapon)) return material === 'flesh' ? woundCue(weapon, attack.startsWith('heavy'), thrown, spot) : STRUCK[weapon][STUFF[material]];
   if (weapon) return cue('pistolWhip', 0.9, 1.5, weapon === 'gun' ? 0 : -3);
-  if (spot === 'groin') return cue('groinHit', 0.95, 1);
   if (thrown) return combo ? layered(cue('haymaker', 1, 0.8), cue('bodySlam', 0.5, 1)) : cue('finisher', 0.85, 1, 1);
   return spot === 'head' ? cue('headHit', 0.9, 1.5) : HITS[attack];
 }

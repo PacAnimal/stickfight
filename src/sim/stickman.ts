@@ -257,8 +257,6 @@ const HURRIED_SECONDS = 0.5;
 const EMPTY_SECONDS = 0.12;
 const THROWN_CHANCE = 0.6;
 const THROW_SPEED = 12;
-const THROW_SPIN = 22;
-const LOBBED_SPIN = 9;
 const THROW_RANGE = 6;
 const SWORD_THROW_DISTANCE = 1.5;
 const AFOOT: Action[] = ['idle', 'walk', 'duck', 'crawl', 'gather', 'land', 'rise', 'hurt'];
@@ -4313,7 +4311,7 @@ export class Stickman {
     const gun = this.holding!, from = gun.position(), ahead = { x: from.x + this.ragdoll.facing * 3, y: from.y };
     const at = this.thrownAt(around)?.ragdoll.bodies.head.getPosition() ?? ahead;
     this.letGo(around);
-    gun.hurl(this.ragdoll, at, THROW_SPEED, gun.kind === 'extinguisher' ? LOBBED_SPIN : THROW_SPIN);
+    gun.hurl(this.ragdoll, at, THROW_SPEED, ITEMS[gun.kind].thrown.spin);
   }
 
   // keeps firing for as long as the trigger is held
