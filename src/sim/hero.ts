@@ -117,7 +117,7 @@ export class Hero {
     if (lob) return this.because('clears the room behind the door', lob);
     if (foe && gap < (isGun(stickman.holding?.kind) ? RANGE : NEAR)) return this.because('fights', this.fight(stickman, foe, gap, onwards, standing.filter(one => this.off(one, x) < TRICKS.alone).length === 1));
     const fallen = foes.find(({ action }) => action === 'down');
-    if (fallen && this.off(fallen, x) < 2) return this.because('stomps', this.off(fallen, x) > 0.5 ? towards(fallen.ragdoll.centre().x) : { ...NO_INPUT, heavyKick: tap });
+    if (fallen && this.off(fallen, x) < 2) return this.because('stomps', this.off(fallen, x) > 0.5 ? onwards(fallen.ragdoll.centre().x) : { ...NO_INPUT, heavyKick: tap });
     if (stickman.mending) return NO_INPUT;
     const kit = stickman.health < HURT && sim.kits.filter(one => this.fancies(one)).filter(({ left, at, floor: under }) => left > 0 && Math.abs(under - floor) < 0.3 && Math.abs(at.x - x) < WORTH_IT).sort((a, b) => Math.abs(a.at.x - x) - Math.abs(b.at.x - x))[0];
     if (kit) this.errands.set(kit, (this.errands.get(kit) ?? 0) + 1);

@@ -89,3 +89,18 @@ it('a big crate stays solid to somebody getting up against it, whoever stands on
     expect(sim['pries'](touching(body)), body === cargo ? 'cargo' : 'crate').toBe(body === crate);
   }
 });
+
+it.each(['heavyKick', 'lightKick'] as const)('a box in front of him takes no %s before the foot is on its way', key => {
+  const player = new Playtester({ props: false }), { sim } = player, hero = sim.stickman;
+  player.wait(0.3);
+  // where the knee comes up
+  sim['addCrate'](hero.ragdoll.centre().x + 0.45 * hero.ragdoll.facing, 0.2, 0.4);
+  player.wait(0.5);
+  const phases: string[] = [];
+  player.hold(key, 1 / 120);
+  for (let i = 0; i < 120 && hero.attack; i++) {
+    const frames = player.wait(1 / 120);
+    if (frames.some(({ events }) => events.some(event => event.kind === 'hit'))) phases.push(hero.attack?.phase ?? 'none');
+  }
+  expect(phases).not.toContain('windUp');
+});

@@ -43,6 +43,16 @@ function onTop(x: number): Playtester {
 }
 
 describe('a ledge', () => {
+  it('goes on climbing, not turning, when he was halfway through a turn as he took hold and the other way is held', () => {
+    const player = hung(PULL_UP), { stickman } = player.sim;
+    player.hold('up', 0.2);
+    (stickman as unknown as { turning: object }).turning = { time: 0, round: true };
+    const before = stickman.ragdoll.pose().torso;
+    player.hold(['up', 'left'], 0.5);
+    // he leans over the edge
+    expect(stickman.ragdoll.pose().torso).toBeLessThan(before - 10);
+  });
+
   it('is something he hangs from, for as long as he likes', () => {
     const player = hung(), before = player.now.centre.y;
     player.wait(3);

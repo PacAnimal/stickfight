@@ -2426,6 +2426,8 @@ export class Stickman {
   // hangs there, or hauls himself up for as long as nobody stops him
   private cling(input: Input, dt: number, around: Surroundings): void {
     if (this.rising) return this.riseOn(input, dt, around);
+    // a turn he was halfway through ends as he takes hold
+    this.turning = null;
     const { ledge, climb, tempo } = this.hold!, kicks = this.queued[0] === 'heavyKick';
     this.grounded = false;
     this.airborneTime = 0;

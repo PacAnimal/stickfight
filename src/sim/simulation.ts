@@ -1105,9 +1105,9 @@ export class Simulation implements Surroundings {
     if (victim && victim !== this.stickman && attacker !== this.stickman) return;
     if (victim?.untouchable || strike.struck.has(victim ?? target)) return;
     const facing = victim && (move.round || touch) ? Math.sign(victim.ragdoll.centre().x - attacker.ragdoll.centre().x) || 1 : attacker.ragdoll.facing;
-    // a foot on its way up brushes his shins, or a door, which would fly open before the kick gets there
-    const door = this.doors.find(({ body }) => body === target);
-    if ((victim || door) && (attacker.attack!.phase === 'windUp' || (victim && attacker.early(move)))) return;
+    // a foot on its way up brushes his shins, a door or a crate, which would fly off before the kick gets there
+    const door = this.doors.find(({ body }) => body === target), loose = this.loose().includes(target);
+    if ((victim || door || loose) && (attacker.attack!.phase === 'windUp' || (victim && attacker.early(move)))) return;
     if (victim && weapon === 'sword' && !touch && !victim.dead && victim.fends(attacker)) {
       const blade = victim.holding!.position();
       return this.clash(attacker, victim, { x: (at.x + blade.x) / 2, y: (at.y + blade.y) / 2 });
