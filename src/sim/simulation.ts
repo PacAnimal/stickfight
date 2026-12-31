@@ -335,8 +335,9 @@ export class Simulation implements Surroundings {
     // one of them sliding along the floor goes under the other
     const on = (fixture: Fixture): Stickman | undefined => this.figures().find(({ ragdoll }) => ragdoll.has(fixture.getBody()));
     if ([a, b].some(fixture => on(fixture)?.action === 'slide') && [a, b].every(fixture => on(fixture)?.afoot || on(fixture)?.action === 'slide')) return true;
-    // the arms of whoever skids to turn round swing past the other enemies
-    if (this.crew.some(({ figure: { action, ragdoll } }) => action === 'skid' && [a, b].some(fixture => (['nearUpperArm', 'nearForearm', 'farUpperArm', 'farForearm'] as const).some(arm => ragdoll.bodies[arm] === fixture.getBody()))) && ![a, b].some(fixture => this.stickman.ragdoll.has(fixture.getBody()))) return true;
+    // whoever skids to turn round passes the arms of the other enemies, and they his
+    const arm = (fixture: Fixture): boolean => this.figures().some(({ ragdoll }) => ARMS.some(bone => ragdoll.bodies[bone] === fixture.getBody()));
+    if ((arm(a) || arm(b)) && this.crew.some(({ figure: { action, ragdoll } }) => action === 'skid' && [a, b].some(fixture => ragdoll.has(fixture.getBody()))) && ![a, b].some(fixture => this.stickman.ragdoll.has(fixture.getBody()))) return true;
     if (![a, b].every(fixture => this.figures().some(({ ragdoll, afoot }) => afoot && ragdoll.has(fixture.getBody())))) return false;
     // whoever walks squeezes past the other enemies, or he takes them along
     if (this.crew.some(({ figure: { action, ragdoll } }) => action === 'walk' && [a, b].some(fixture => ragdoll.has(fixture.getBody()))) && ![a, b].some(fixture => this.stickman.ragdoll.has(fixture.getBody()))) return true;
@@ -1942,6 +1943,7 @@ type Crate = Extract<Prop, { kind: 'crate' }>;
 type Ball = Extract<Prop, { kind: 'ball' }>;
 const breaks = (prop: Prop): prop is Breakable => prop.kind === 'crate' || prop.kind === 'pane';
 const point = ({ x, y }: Vec2Value): Point => ({ x, y });
+const ARMS = ['nearUpperArm', 'nearForearm', 'farUpperArm', 'farForearm'] as const;
 
 // a head is a head, whatever he was aiming at. the hips and the thighs are much the same place
 // tells one crate from another, the same in the same place

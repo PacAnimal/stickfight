@@ -305,3 +305,23 @@ it.each([[false, true], [true, false]])('an enemy with a friend in the way (%s) 
   member.mind = { think: () => ({ ...NO_INPUT, lightPunch: time++ % 60 < 3 }) } as unknown as typeof member.mind;
   expect(until(player, () => swordsman.attack?.duel != null, 2)).toBe(stabs);
 });
+
+// a beat that does nothing with the blade keeps it out in front, once he has come out of the cutting
+it.each(SWORD_CLEAVES.flatMap(duel => [0.45, 0.95].map(at => [duel.name, at, duel] as const)))('keeps the sword in front of him after the cuts of %s, from %f m', (_, at, duel) => {
+  const player = new Playtester({ props: false, seed: 2 }), { sim } = player, hero = sim.stickman;
+  player.wait(0.2);
+  hero.take(sim['lay']('sword', 0));
+  sim.sendIn({ x: at, fights: false, health: 5 });
+  player.play('right 0.02, wait 0.35');
+  hero.duelWith = () => duel;
+  player.hold('heavyPunch', 0.02);
+  const last = duel.beats.findLastIndex(({ does, cuts }) => does === 'slash' || cuts !== undefined);
+  let behind = 0;
+  for (let i = 0; i < 2.5 * 120; i++) {
+    player.wait(1 / 120);
+    const state = hero.attack?.duel, sword = hero.holding!;
+    if (!state || state.beat <= last + 1) continue;
+    behind = Math.max(behind, -hero.ragdoll.facing * (sword.position().x + sword.direction().x / 2 - hero.ragdoll.end('torso', 'end').x));
+  }
+  expect(behind).toBeLessThan(0.5);
+});

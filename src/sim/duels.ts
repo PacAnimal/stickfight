@@ -421,12 +421,12 @@ export const SWORD_CLEAVES: Duel[] = [{
     { seconds: 0.24, his: pose(-6, -10, [40, -20, 88], [-26, -40, 70], [-30, 30], [40, 120]), theirs: WARY, gap: 1.1 },
     { seconds: 0.11, his: SLASHED[0], theirs: DYING_UPRIGHT, gap: 1.02, does: 'slash' }, { seconds: 0.11, his: SLASHED[1], theirs: DYING_UPRIGHT, gap: 1, does: 'slash' },
     { seconds: 0.11, his: SLASHED[0], theirs: DYING_UPRIGHT, gap: 1, does: 'slash' }, { seconds: 0.13, his: SLASHED[1], theirs: DYING_UPRIGHT, gap: 1, does: 'slash' },
-    { seconds: 0.4, his: pose(4, 24, [20, -4, 88], [-16, -20, 84], [-8, -34], [10, 40]), theirs: pose(2, -36, [14, -6, 88], [-10, -18, 84], [20, 80], [6, 66]), gap: 0.95 },
-    { seconds: 0.45, his: pose(4, 26, [20, -4, 88], [-16, -20, 84], [-8, -34], [10, 40]), theirs: pose(4, 14, [14, -6, 88], [-10, -18, 84], [50, 130], [-50, -130]), gap: 0.95 },
-    { seconds: 0.24, his: pose(-4, 10, [28, -10, 88], [-20, -28, 78], [-10, -34], [70, 100]), theirs: pose(4, 8, [14, -6, 88], [-10, -18, 84], [16, 30], [-10, 10]), gap: 0.72, touches: 'brow' },
+    { seconds: 0.4, his: pose(4, 24, [20, -4, 88], [-16, -20, 84], [-8, 16], [10, 40]), theirs: pose(2, -36, [14, -6, 88], [-10, -18, 84], [20, 80], [6, 66]), gap: 0.95 },
+    { seconds: 0.45, his: pose(4, 26, [20, -4, 88], [-16, -20, 84], [-8, 16], [10, 40]), theirs: pose(4, 14, [14, -6, 88], [-10, -18, 84], [50, 130], [-50, -130]), gap: 0.95 },
+    { seconds: 0.24, his: pose(-4, 10, [28, -10, 88], [-20, -28, 78], [-10, 16], [70, 100]), theirs: pose(4, 8, [14, -6, 88], [-10, -18, 84], [16, 30], [-10, 10]), gap: 0.72, touches: 'brow' },
   ],
   end: { damage: 0, launch: [-0.3, 0.8], spin: 1.2, knockdown: true }, halves: true, severs: ['head', 'nearUpperArm', 'farUpperArm'],
-  after: [{ seconds: 0.5, his: pose(2, 6, [24, -8, 88], [-18, -24, 80], [-10, -34], [60, 110]), theirs: DYING, gap: 0.9, gore: 'flick' }],
+  after: [{ seconds: 0.5, his: pose(2, 6, [24, -8, 88], [-18, -24, 80], [-10, 16], [60, 110]), theirs: DYING, gap: 0.9, gore: 'flick' }],
 }];
 
 const PULLED_DOWN = { his: pose(-12, -24, [-14, -60, 40], [2, -12, 86], [60, 70], [54, 64]), theirs: pose(-66, -84, [30, -24, 88], [4, -36, 80], [30, 40], [20, 30]), gap: 1.06, hands: 'head', lifts: true } as const;
