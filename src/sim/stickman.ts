@@ -2424,8 +2424,8 @@ export class Stickman {
   // hangs there, or hauls himself up for as long as nobody stops him
   private cling(input: Input, dt: number, around: Surroundings): void {
     if (this.rising) return this.riseOn(input, dt, around);
-    // a turn he was halfway through ends as he takes hold
-    this.turning = null;
+    // whatever he was turning or reaching for, his hands are on the edge now
+    this.turning = this.reaching = null;
     const { ledge, climb, tempo } = this.hold!, kicks = this.queued[0] === 'heavyKick';
     this.grounded = false;
     this.airborneTime = 0;
@@ -3614,7 +3614,9 @@ export class Stickman {
 
   // which way he has to shuffle, or turn, before his hand gets there
   private towardsItem(): number {
-    const ahead = (this.reaching ? this.reaching.item.position() : this.smashing ? this.smashing.cabinet.middle : this.patient!.kit.at).x - this.ragdoll.end('torso', 'end').x, side = Math.sign(ahead);
+    const hips = this.ragdoll.end('torso', 'end').x, toward = (this.reaching ? this.reaching.item.position() : this.smashing ? this.smashing.cabinet.middle : this.patient!.kit.at).x - hips, side = Math.sign(toward);
+    // as far as the nearest end of it, as it was chosen
+    const ahead = this.reaching ? side * this.reaching.item.distance(hips) : toward;
     // he has it in his hands by now
     if (this.patient && this.patient.time > 0) return 0;
     // once he swings at the glass he goes through with it

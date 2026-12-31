@@ -120,6 +120,22 @@ describe('a quick tap of down and space', () => {
   });
 });
 
+it.each([0.85, -0.85])('a long thing lying with its near end close is in his hand soon, %f m from him', off => {
+  const player = alone(), { sim } = player, hero = sim.stickman;
+  player.wait(0.2);
+  const item = sim['lay']('sword', hero.ragdoll.end('torso', 'end').x + off, 0);
+  player.wait(0.3);
+  player.hold('down', 0.3);
+  player.hold(['down', 'interact'], 0.05);
+  let stooped = 0;
+  for (let i = 0; i < 240 && !item.held; i++) {
+    player.hold('down', 1 / 120);
+    if (hero.stooping) stooped += 1 / 120;
+  }
+  expect(item.held).toBe(true);
+  expect(stooped).toBeLessThan(0.8);
+});
+
 describe('door', () => {
   const atDoor = () => {
     const player = withProps();

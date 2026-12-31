@@ -43,6 +43,14 @@ function onTop(x: number): Playtester {
 }
 
 describe('a ledge', () => {
+  it('is not bent over something on the floor while he climbs it', () => {
+    const player = hung(PULL_UP), { sim } = player, { stickman } = sim;
+    player.hold('up', 0.2);
+    (stickman as unknown as { reaching: object }).reaching = { item: sim['lay']('sword', 0.2, 0), time: 0, there: 0 };
+    player.hold('up', 0.1);
+    expect(stickman.stooping).toBe(false);
+  });
+
   it('goes on climbing, not turning, when he was halfway through a turn as he took hold and the other way is held', () => {
     const player = hung(PULL_UP), { stickman } = player.sim;
     player.hold('up', 0.2);
