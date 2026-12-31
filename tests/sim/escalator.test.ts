@@ -4,6 +4,7 @@ import { blank } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { STEP } from '../../src/sim/simulation.ts';
 import { NO_INPUT } from '../../src/sim/stickman.ts';
+import { Fighter } from '../../src/sim/fighter.ts';
 import { expectIntact } from './helpers.ts';
 
 const STEPS = 20, RISE = STEPS * ESCALATOR.rise, RUN = STEPS * ESCALATOR.run;
@@ -72,6 +73,14 @@ describe('an escalator', () => {
     const at = top - up * off, foe = sim.sendIn({ x: at, y: heightOn(one, at)! + 1.3 });
     for (let i = 0; i < 3 / STEP && foe.feet().y < one.high - 0.2; i++) player.wait(STEP);
     expect(foe.feet().y).toBeGreaterThan(one.high - 0.2);
+  });
+
+  it.each([1, -1] as const)('is not ridden on by somebody as good as level with him already at the top, up %i', up => {
+    const one = belt(false, up), top = up > 0 ? one.to : one.from, at = top - up * 0.2, ridingOn = (x: number, mine: number, his: number): number | null => new Fighter(true)['ridingOn'](x, mine, his, { escalators: [{ belt: one }] } as never);
+    // on the top step, with the floor he is on a step away
+    expect(ridingOn(at, heightOn(one, at)!, one.high)).toBeNull();
+    // halfway, still on his way to him
+    expect(ridingOn((one.from + one.to) / 2, one.high / 2, one.high)).toBeCloseTo(top + up * 0.4, 5);
   });
 
   it('can be run up with a gun in his hand without his arm coming off', () => {

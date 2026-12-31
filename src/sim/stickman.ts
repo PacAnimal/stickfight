@@ -1553,7 +1553,8 @@ export class Stickman {
     this.wear(around);
     this.slowTime(around);
     this.burn(dt, around);
-    if (this.holding) this.holding.passes = Boolean(this.attack?.duel) || this.scaling;
+    // through whatever he goes through himself
+    if (this.holding) this.holding.passes = Boolean(this.attack?.duel) || this.scaling || this.ragdoll.ghost;
     this.holding?.weigh(this.scaling ? WEIGHS_ON_WALL : 1);
     if (this.toppled && this.action === 'hurt' && this.actionTime >= LIFTED_SECONDS && this.actionTime - dt < LIFTED_SECONDS) around.emit({ kind: 'cry', ...point(this.ragdoll.bodies.head.getPosition()), strength: 0 });
     this.advanceBreath(dt);

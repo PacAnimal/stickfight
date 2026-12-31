@@ -77,6 +77,8 @@ const SWAGGERING = { nearest: 3, farthest: 6 };
 const UNSAFE_DISTANCE = 1.3;
 // somebody this much higher or lower is on another floor
 const OTHER_FLOOR = 0.7;
+// how far off the floor at the end of an escalator he still counts as off it
+const STEP_OFF = 0.35;
 // how far up or down he goes on his way to something, over a crate or a step
 const ON_THE_WAY = 1.6;
 const LOOKING_ROUND = 9;
@@ -465,6 +467,8 @@ export class Fighter {
   private ridingOn(x: number, mine: number, his: number, { escalators }: Terrain): number | null {
     const belt = escalators.map(({ belt }) => belt).find(one => x > one.from && x < one.to && heightOn(one, x) !== null && Math.abs(heightOn(one, x)! - mine) < 0.3);
     if (!belt) return null;
+    // as good as level with him already, he steps off where he got on
+    if (Math.abs(his - mine) < STEP_OFF) return null;
     const upper = belt.up > 0 ? belt.to : belt.from, lower = belt.up > 0 ? belt.from : belt.to;
     const end = his > mine ? upper : lower;
     return end + Math.sign(end - (belt.from + belt.to) / 2) * 0.4;

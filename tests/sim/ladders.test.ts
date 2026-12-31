@@ -191,6 +191,22 @@ describe('taking hold of one', () => {
     expect(player.now.centre.y).toBeLessThan(FLOOR / 2);
   });
 
+  it.each(['bat', 'sword', 'shotgun'] as const)('goes down it from crates on top of it with a %s in his hand, which does not stay on them', kind => {
+    const player = new Playtester({ props: false }), { sim } = player;
+    sim.build({ platforms: [{ from: -3, to: 5, y: FLOOR, thickness: 0.24 }], ladders: [{ x: X, from: 0, to: FLOOR }] });
+    for (const off of [-0.55, 0, 0.55]) sim['addCrate'](X + off, FLOOR + 0.26, 0.5);
+    const { x } = sim.stickman.ragdoll.centre();
+    sim.stickman.ragdoll['shift'](X - x, FLOOR + 0.55);
+    player.wait(0.6);
+    sim.stickman.take(sim['lay'](kind, X, FLOOR + 1.4));
+    player.wait(0.4);
+    player.play('interact 0.05, wait 0.6');
+    expect(player.now.action).toBe('ladder');
+    player.play('down 4, wait 1');
+    expect(sim.stickman.holding?.kind).toBe(kind);
+    expect(player.now.centre.y).toBeLessThan(FLOOR / 2);
+  });
+
   it('waits its turn when a door is nearer', () => {
     let door!: Door;
     const player = beside(-0.55, ({ sim }) => { sim.doors.push(door = new Door(sim.world, sim.stickman.ragdoll.centre().x + 0.45, 0)); });
