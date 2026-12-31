@@ -571,7 +571,7 @@ const RESTING_RISE = 0.3;
 const DRAPED_SECONDS = 0.6;
 // somebody alive only slides over onto his side for so long, or he would glide across the room, and then gets up whatever he is lying on
 const SETTLING_DOWN = 0.2;
-const GLIDING = { rising: 0.15, fastest: 1, seconds: 0.5, ahead: 0.5 };
+const GLIDING = { rising: 0.15, fastest: 1, seconds: 0.5, ahead: 0.5, sloped: 0.2 };
 const TIPPING_SECONDS = 1.2;
 const LIES_AT_MOST = 3;
 // on the floor, how quickly he stops sliding, and from what speed
@@ -1887,12 +1887,14 @@ export class Stickman {
       const still = Math.hypot(x, y) <= SETTLED_SPEED;
       // the floor stops whoever lies on it, the dead too, slippery as they are, and whoever glides along on his legs
       const gliding = this.downTime > 0 && this.alongFloor(x, y) && this.ragdoll.standing(), drag = Math.min(1, SCRAPING.drag * dt);
-      // down stairs that is down them too
-      if ((flat || gliding) && !this.flung && Math.abs(x) < SCRAPING.below) this.ragdoll.addVelocity(-x * drag, gliding ? -this.slopeUnder(x) * drag : 0);
+      // down the stairs too, lying or on his legs
+      if ((flat || gliding) && !this.flung && Math.abs(x) < SCRAPING.below) this.ragdoll.addVelocity(-x * drag, -this.slopeUnder(x) * drag);
       // nobody lies on his head and his feet
       if (this.stillTime > SETTLING_DOWN || this.downTime > 0 || this.gliding(dt)) this.downTime += dt;
-      if (still && (this.dead || (!flat && this.downTime < TIPPING_SECONDS))) this.ragdoll.slump();
-      else if (!this.dead && this.downTime >= TIPPING_SECONDS) this.ragdoll.steady();
+      // on stairs the slippery slide down them
+      const sloped = Math.abs(this.slopeUnder(1)) > GLIDING.sloped;
+      if (still && !(flat && sloped) && (this.dead || (!flat && this.downTime < TIPPING_SECONDS))) this.ragdoll.slump();
+      else if ((!this.dead && this.downTime >= TIPPING_SECONDS) || (flat && sloped)) this.ragdoll.steady();
       this.stillTime = still ? this.stillTime + dt : 0;
       if ((flat || this.stillTime > DRAPED_SECONDS) && !this.ragdoll.lying) this.ragdoll.lie();
       this.ragdoll.dropping = !this.ragdoll.lying && Math.abs(x) < DROPPING_DRIFT && y < RESTING_RISE;

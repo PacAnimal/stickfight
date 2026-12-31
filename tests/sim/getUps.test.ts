@@ -236,6 +236,18 @@ it.each([[-0.6, -0.36, true], [0.6, 0.36, true], [-0.6, 0, false], [-0.6, -1.2, 
   expect(figure['alongFloor'](x, y)).toBe(along);
 });
 
+it('a dead man on the stairs does not slide down them', () => {
+  const { sim } = new Playtester({ props: false, enemy: { x: 6, fights: false } }), { figure } = sim.crew[0]!, { ragdoll } = figure;
+  sim.build({ stairs: [{ from: 1, to: 5.5, low: 0, high: 2.7, up: 1, steps: 15 }], grounds: [{ from: 5.5, to: 15, y: 2.7 }] });
+  ragdoll['shift'](3.3 - ragdoll.centre().x, 1.4 - ragdoll.floor().height + 0.1);
+  figure.hurt({ damage: 999, launch: [0, 0], spin: 0, knockdown: true }, 1, sim);
+  for (let i = 0; i < 1 / STEP; i++) sim.step(NO_INPUT);
+  const start = ragdoll.centre().x;
+  // until he is laid to rest
+  for (let i = 0; i < 1.5 / STEP; i++) sim.step(NO_INPUT);
+  expect(start - ragdoll.centre().x).toBeLessThan(0.2);
+});
+
 it.each([[0.6, 1, 0.1, 2], [0.6, -1, 0.6, -2], [0.3, -1, 0.3, 0]])('a dead man by a step %f high does not slide off from where he fell (side %i, %f away, pushed %f)', (step, side, off, push) => {
   const { sim } = new Playtester({ props: false });
   sim.build({ grounds: side > 0 ? [{ from: 3 + off, to: 9, y: step }] : [{ from: -2, to: 3 - off, y: step }] });
