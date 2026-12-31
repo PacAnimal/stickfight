@@ -127,3 +127,11 @@ it('lets one of them slide under a mate in the way, and not up onto him', () => 
   first!['enter']('slide', 0);
   expect(sim['lifts'](touching as unknown as Parameters<Simulation['lifts']>[0])).toBe(true);
 });
+
+it('lets one of them skid round past the head of a mate in the way, rather than knock his arm about on it', () => {
+  const player = alone(), { sim } = player, [first, second] = [sim.sendIn({ x: 2, fights: false }), sim.sendIn({ x: 2.3, fights: false })];
+  player.wait(0.3);
+  const touching = { getFixtureA: () => first!.ragdoll.bodies.nearUpperArm.getFixtureList(), getFixtureB: () => second!.ragdoll.bodies.head.getFixtureList(), setFriction: () => {}, getWorldManifold: () => ({ normal: { x: 1, y: 0 } }) };
+  first!['enter']('skid', 0);
+  expect(sim['lifts'](touching as unknown as Parameters<Simulation['lifts']>[0])).toBe(true);
+});
