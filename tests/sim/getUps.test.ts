@@ -229,6 +229,13 @@ it('somebody down but propped up on his slippery legs does not glide along on th
   expect(slid).toBeLessThan(0.3);
 });
 
+it.each([[-0.6, -0.36, true], [0.6, 0.36, true], [-0.6, 0, false], [-0.6, -1.2, false]])('on the stairs, going %f, %f is going along the floor: %s', (x, y, along) => {
+  const { sim } = new Playtester({ props: false, enemy: { x: 6, fights: false } }), { figure } = sim.crew[0]!, { ragdoll } = figure;
+  sim.build({ stairs: [{ from: 1, to: 5.5, low: 0, high: 2.7, up: 1, steps: 15 }], grounds: [{ from: 5.5, to: 15, y: 2.7 }] });
+  ragdoll['shift'](3.3 - ragdoll.centre().x, 1.4 - ragdoll.floor().height + 0.1);
+  expect(figure['alongFloor'](x, y)).toBe(along);
+});
+
 it.each([[0.6, 1, 0.1, 2], [0.6, -1, 0.6, -2], [0.3, -1, 0.3, 0]])('a dead man by a step %f high does not slide off from where he fell (side %i, %f away, pushed %f)', (step, side, off, push) => {
   const { sim } = new Playtester({ props: false });
   sim.build({ grounds: side > 0 ? [{ from: 3 + off, to: 9, y: step }] : [{ from: -2, to: 3 - off, y: step }] });

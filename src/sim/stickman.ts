@@ -571,7 +571,7 @@ const RESTING_RISE = 0.3;
 const DRAPED_SECONDS = 0.6;
 // somebody alive only slides over onto his side for so long, or he would glide across the room, and then gets up whatever he is lying on
 const SETTLING_DOWN = 0.2;
-const GLIDING = { rising: 0.15, fastest: 1, seconds: 0.5 };
+const GLIDING = { rising: 0.15, fastest: 1, seconds: 0.5, ahead: 0.5 };
 const TIPPING_SECONDS = 1.2;
 const LIES_AT_MOST = 3;
 // on the floor, how quickly he stops sliding, and from what speed
@@ -1886,7 +1886,9 @@ export class Stickman {
       const flat = this.ragdoll.centre().y - this.ragdoll.floor().height < LYING_HEIGHT;
       const still = Math.hypot(x, y) <= SETTLED_SPEED;
       // the floor stops whoever lies on it, the dead too, slippery as they are, and whoever glides along on his legs
-      if ((flat || (this.downTime > 0 && Math.abs(y) < GLIDING.rising && this.ragdoll.standing())) && !this.flung && Math.abs(x) < SCRAPING.below) this.ragdoll.addVelocity(-x * Math.min(1, SCRAPING.drag * dt), 0);
+      const gliding = this.downTime > 0 && this.alongFloor(x, y) && this.ragdoll.standing(), drag = Math.min(1, SCRAPING.drag * dt);
+      // down stairs that is down them too
+      if ((flat || gliding) && !this.flung && Math.abs(x) < SCRAPING.below) this.ragdoll.addVelocity(-x * drag, gliding ? -this.slopeUnder(x) * drag : 0);
       // nobody lies on his head and his feet
       if (this.stillTime > SETTLING_DOWN || this.downTime > 0 || this.gliding(dt)) this.downTime += dt;
       if (still && (this.dead || (!flat && this.downTime < TIPPING_SECONDS))) this.ragdoll.slump();
@@ -1982,8 +1984,19 @@ export class Stickman {
   // propped up and slipping along at a crawl never comes to rest by itself
   private gliding(dt: number): boolean {
     const { x, y } = this.ragdoll.velocity();
-    this.glidTime = Math.abs(y) < GLIDING.rising && Math.hypot(x, y) < GLIDING.fastest ? this.glidTime + dt : 0;
+    this.glidTime = this.alongFloor(x, y) && Math.hypot(x, y) < GLIDING.fastest ? this.glidTime + dt : 0;
     return this.glidTime > GLIDING.seconds;
+  }
+
+  // going no faster up or down than the floor under him does, down stairs too
+  private alongFloor(x: number, y: number): boolean {
+    return Math.abs(y - this.slopeUnder(x)) < GLIDING.rising;
+  }
+
+  // how fast he would rise or sink going that fast along the floor
+  private slopeUnder(x: number): number {
+    const { x: at } = this.ragdoll.centre(), ahead = this.ragdoll.floorAt(at + Math.sign(x) * GLIDING.ahead), behind = this.ragdoll.floorAt(at - Math.sign(x) * GLIDING.ahead);
+    return Number.isFinite(ahead) && Number.isFinite(behind) ? (ahead - behind) / (2 * GLIDING.ahead) * Math.abs(x) : 0;
   }
 
   // both feet, into whoever is there as he comes up

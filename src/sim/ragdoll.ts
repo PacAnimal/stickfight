@@ -44,7 +44,7 @@ const FLYING_SPEED = 5.5;
 const NUDGE = 0.05;
 const SKIMMING = 2 * NUDGE;
 // how far down he looks for a floor
-const FLOOR_BELOW = 12;
+const FLOOR_BELOW = 12, STEPS_ABOVE = 0.8;
 const LIFELESS = 0.004;
 const LIFELESS_BEND = 160;
 const LIMP_WAIST = [-15, 40] as const;
@@ -878,6 +878,15 @@ export class Ragdoll {
   floor(): { height: number; material: Material } {
     if (this.carried !== null) return { height: this.carried, material: 'steel' };
     const { x, y } = this.end('torso', 'end');
+    return this.floorUnder(x, y);
+  }
+
+  // what is under him that far to the side, a step or two up or down from where he is
+  floorAt(x: number): number {
+    return this.carried ?? this.floorUnder(x, this.floor().height + STEPS_ABOVE).height;
+  }
+
+  private floorUnder(x: number, y: number): { height: number; material: Material } {
     const floor = { height: -Infinity, material: 'concrete' as Material };
     this.world.rayCast(new Vec2(x, y), new Vec2(x, y - FLOOR_BELOW), (fixture, point, _normal, fraction) => {
       // he walks through whatever is litter, a cart too
