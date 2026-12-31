@@ -461,6 +461,15 @@ export class Fighter {
     return nearest ? ((nearest.up > 0) === above ? nearest.to + 0.4 : nearest.from - 0.4) : null;
   }
 
+  // the end of the escalator he stands on, if that is where he is
+  private ridingOn(x: number, mine: number, his: number, { escalators }: Terrain): number | null {
+    const belt = escalators.map(({ belt }) => belt).find(one => x > one.from && x < one.to && heightOn(one, x) !== null && Math.abs(heightOn(one, x)! - mine) < 0.3);
+    if (!belt) return null;
+    const upper = belt.up > 0 ? belt.to : belt.from, lower = belt.up > 0 ? belt.from : belt.to;
+    const end = his > mine ? upper : lower;
+    return end + Math.sign(end - (belt.from + belt.to) / 2) * 0.4;
+  }
+
   // one that stands between them. each of them makes up his mind once about every cart
   private cart(self: Stickman, x: number, gap: number, side: number, terrain: Terrain): boolean {
     if (Math.abs(gap) < CARTING.nearest || Math.abs(gap) > CARTING.farthest || self.ragdoll.facing !== side || self.legless) return false;
@@ -501,6 +510,9 @@ export class Fighter {
     // straight into a wall
     const wall = near.find(({ x: edge, y: height, side: faces, wall: solid }) => solid && faces === side && side * (edge - x) > 0 && side * (at.x - edge) > 0 && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP);
     const above = his - mine > OTHER_FLOOR, below = mine - his > OTHER_FLOOR;
+    // on one already, the rest of the way, or near the top he turns back down it
+    const riding = !above && !below ? this.ridingOn(x, mine, his, terrain) : null;
+    if (riding !== null) return towards(riding);
     const hole = (ledge: Ledge): boolean => Math.abs(ledge.y - mine) < 0.2 && Math.abs(terrain.floorAt(ledge.x - ledge.side * HOLE_ACROSS, y) - ledge.y) < 0.2;
     if ((above || below) && !this.walks(x, at.x, y, his, terrain)) {
       const ladder = terrain.ladders.filter(({ x: stands, from, to }) => Math.abs(stands - x) < LOOKING_ROUND && Math.abs((above ? from : to) - mine) < 0.2 && (above ? to - his < OTHER_FLOOR || this.wayIn(stands, at.x, his, JUMPING_IN.ladder, terrain) !== null : his - from < OTHER_FLOOR)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];

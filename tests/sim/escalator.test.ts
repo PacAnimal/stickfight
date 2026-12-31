@@ -63,6 +63,17 @@ describe('an escalator', () => {
     expect(item.position().y).toBeGreaterThan(before + 0.4);
   });
 
+  it.each([[1, 1], [1, 1.4], [-1, 1], [-1, 1.4]] as const)('is ridden to the top by somebody near it, with him up there over its foot, up %i, %f m from the top', (up, off) => {
+    const one = belt(true, up), player = new Playtester({ props: false }), { sim } = player, top = up > 0 ? one.to : one.from;
+    // the floor up there goes back over the foot of it, and ends in a ledge
+    const edge = up > 0 ? one.from + 0.5 : one.to - 0.5, upstairs = up > 0 ? { from: edge - 20, to: edge } : { from: edge, to: edge + 20 }, landing = up > 0 ? { from: one.to, to: one.to + 6 } : { from: one.from - 6, to: one.from };
+    sim.build({ ...blank(), belts: [one], platforms: [upstairs, landing].map(floor => ({ ...floor, y: one.high, thickness: 0.24 })), ledges: [{ x: edge, y: one.high, side: -up as 1 | -1, wall: false }] });
+    sim.stickman.ragdoll['shift'](edge - up * 3 - sim.stickman.ragdoll.centre().x, one.high - sim.stickman.ragdoll.floor().height + 0.05);
+    const at = top - up * off, foe = sim.sendIn({ x: at, y: heightOn(one, at)! + 1.3 });
+    for (let i = 0; i < 3 / STEP && foe.feet().y < one.high - 0.2; i++) player.wait(STEP);
+    expect(foe.feet().y).toBeGreaterThan(one.high - 0.2);
+  });
+
   it('can be run up with a gun in his hand without his arm coming off', () => {
     const player = place(belt(true));
     player.sim.lay('gun', 1);
