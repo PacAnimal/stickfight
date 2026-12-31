@@ -295,7 +295,8 @@ export class Fighter {
     if (!self.rung) this.slides = null;
     if (this.clearing) this.clearing.wait -= dt;
     // a window he has made for stays his for a moment, however he and the man outside bob about
-    const seen = elsewhere && isGun(self.holding?.kind) && !self.holding!.spent ? terrain.lookout(self, foe) : null;
+    // only one he could fire from, or he walks back and forth between it and the way down
+    const seen = elsewhere && isGun(self.holding?.kind) && !self.holding!.spent && Math.abs(gap) < WATCHING_DISTANCE ? terrain.lookout(self, foe) : null;
     if (seen) this.making = { ...seen, time: 0 };
     else if (!elsewhere || !isGun(self.holding?.kind) || self.holding!.spent || terrain.sees(self, foe) || (this.making && (this.making.time += dt) > MAKING_FOR)) this.making = null;
     const window = seen ?? this.making;

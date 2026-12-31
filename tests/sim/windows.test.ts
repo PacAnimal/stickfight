@@ -41,6 +41,27 @@ describe('a gunman at a window upstairs', () => {
     expect(sim.stickman.health).toBeLessThan(100);
   });
 
+  it.each([[1.4, 10], [1.8, 10], [1.4, 11], [1.8, 11], [1.6, 12]] as const)('makes up his mind between the window and the way down, %f m in with him %f m off down in the street', (inside, off) => {
+    const player = new Playtester({ props: false }), { sim } = player, sill = UPSTAIRS + WINDOW.sill;
+    // with no glass in it, and a ladder down further in
+    sim.build({
+      platforms: [{ from: FRONT, to: 12, y: UPSTAIRS, thickness: 0.2 }], ledges: [{ x: 12, y: UPSTAIRS, side: -1, wall: false }], ladders: [{ x: FRONT + 7, from: 0, to: UPSTAIRS }],
+      walls: [{ x: FRONT, y: UPSTAIRS, top: sill }, { x: FRONT, y: sill + WINDOW.high, top: UPSTAIRS + 3 }], things: [{ kind: 'window', x: FRONT, y: UPSTAIRS }],
+    });
+    sim['remove'](sim.props.find(({ kind }) => kind === 'pane')!);
+    stand(sim, FRONT + inside - off, 0);
+    const foe = sim.sendIn({ x: FRONT + inside, y: UPSTAIRS + NECK_HEIGHT, armed: 'gun' });
+    Object.assign(sim.crew.at(-1)!.mind!, { jumper: false });
+    let turns = 0, facing = foe.ragdoll.facing;
+    for (let i = 0; i < 4 * 120; i++) {
+      player.wait(1 / 120);
+      sim.stickman.health = 100;
+      if (foe.ragdoll.facing !== facing) turns++;
+      facing = foe.ragdoll.facing;
+    }
+    expect(turns).toBeLessThan(3);
+  });
+
   it('keeps on to the window while the man in the street moves about', () => {
     const { player, sim } = house('window');
     // and a way down behind him, which is where he goes without it
