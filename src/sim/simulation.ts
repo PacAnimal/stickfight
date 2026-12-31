@@ -18,7 +18,7 @@ import { HEALTH_KIT, HealthKit } from './healthKit.ts';
 import { holeIn, isWired } from './piping.ts';
 import { AMBUSH, Elevator, type ElevatorSound } from './elevator.ts';
 import type { Ladder } from './ladders.ts';
-import { crosses, Decor, DECOR, type Fire, FIRE, LAMP, Lamp, piecesOff, POWERS, PRINTER, PUNCTURED, type Touches } from './scenery.ts';
+import { crosses, Decor, DECOR, type Fire, FIRE, LAMP, Lamp, piecesOff, POWERS, PRINTER, type Touches } from './scenery.ts';
 import { ROOMS } from './rooms.ts';
 import { Signpost } from './signpost.ts';
 import { HEAD_RADIUS, LIMB_RADIUS, SKELETON } from './skeleton.ts';
@@ -1253,6 +1253,8 @@ export class Simulation implements Surroundings {
     if (sheds && thing.hits > hits) this.emit({ kind: 'shed', what: sheds, ...middle, width, height, direction, serial: serial + hits, strength });
     if (thing.hits > hits && !ended && strength > 0) this.emit({ kind: 'chip', what: kind, ...by, off: thing.fallen.length > pieces, ...middle, width, height, direction, serial: serial + hits, strength });
     if (ended) this.emit({ kind: 'wreck', what: kind, ...by, ...middle, width, height, direction, serial, strength });
+    // whatever breaks open an extinguisher sets it loose
+    if (ended && thing.steel) this.canisters.push(new Canister(this.world, middle, direction, serial));
     return ended;
   }
 
@@ -1268,7 +1270,7 @@ export class Simulation implements Surroundings {
       }
       // what it was made for
       if (canister.burning) for (const thing of this.decor) if (thing.fire && Math.hypot(thing.fire.x - x, thing.fire.y - y) < DOUSING) thing.fire = null;
-      if (canister.burning) for (const thing of this.decor) if (thing.kind !== PUNCTURED && thing.near({ x, y }, 0)) this.strike(thing, WRECKING.heavy, way, canister);
+      if (canister.burning) for (const thing of this.decor) if (!thing.steel && thing.near({ x, y }, 0)) this.strike(thing, WRECKING.heavy, way, canister);
     }
   }
 
@@ -1303,7 +1305,7 @@ export class Simulation implements Surroundings {
         }
         for (const { kind, body } of this.props) if (kind === 'pane' && Math.abs(body.getPosition().x - at.x) < CART.width / 2 + 0.12 && Math.abs(body.getPosition().y - at.y) < DOORWAY_HEIGHT) this.damage(body, PANE.strength, Math.sign(cart.speed));
       }
-      for (const event of this.events) if (event.kind === 'shot') for (const to of [event.to, ...event.others]) if (crosses(event, to, at, CART.width / 2, CART.height / 2)) this.dent(cart, WRECKING.light, to.x - event.x);
+      for (const { from, to } of this.rounds()) if (crosses(from, to, at, CART.width / 2, CART.height / 2)) this.dent(cart, WRECKING.light, to.x - from.x);
       if (cart.rattle(STEP) && Math.hypot(hero.centre().x - at.x, hero.centre().y - at.y) < CART_HEARD) this.emit({ kind: 'cart', does: 'roll', ...at, strength: Math.abs(cart.speed) });
     }
     for (const cart of this.carts.filter(({ strength }) => strength <= 0)) {
@@ -1322,7 +1324,8 @@ export class Simulation implements Surroundings {
     for (const kit of this.kits) {
       const landed = kit.step(STEP);
       if (landed > 0) this.emit({ kind: 'thud', ...kit.at, strength: landed, material: 'steel' });
-      if (kit.hangs && this.events.some(event => (event.kind === 'hit' && kit.near(event, KNOCKED_DOWN)) || (event.kind === 'shot' && [event.to, ...event.others].some(to => crosses(event, to, { x: kit.at.x, y: kit.at.y + HEALTH_KIT.height / 2 }, HEALTH_KIT.width / 2, HEALTH_KIT.height / 2))))) kit.hangs = false;
+      const middle = { x: kit.at.x, y: kit.at.y + HEALTH_KIT.height / 2 };
+      if (kit.hangs && (this.events.some(event => event.kind === 'hit' && kit.near(event, KNOCKED_DOWN)) || [...this.rounds()].some(({ from, to }) => crosses(from, to, middle, HEALTH_KIT.width / 2, HEALTH_KIT.height / 2)))) kit.hangs = false;
     }
   }
 
@@ -1430,29 +1433,25 @@ export class Simulation implements Surroundings {
       if (this.frozen.has(figure) || nearest > BLAST.reach) continue;
       figure.blast(Math.min(1, (BLAST.reach - nearest) / (BLAST.reach - BLAST.tears)), way(ragdoll.centre().x), this);
     }
-    for (const { body, ...prop } of this.props.filter(({ body }) => off(body.getPosition()) < BLAST.reach)) {
-      if (prop.kind === 'crate' || prop.kind === 'pane') this.damage(body, off(body.getPosition()) < BLAST.wrecks ? Infinity : QUAKE_DAMAGE, way(body.getPosition().x));
-      else this.toss(body, at);
-    }
-    for (const { body } of this.dropped) if (off(body.getPosition()) < BLAST.reach) this.toss(body, at);
-    for (const cart of this.carts) if (off(cart.body.getPosition()) < BLAST.reach) {
+    const reached = (body: Body): boolean => off(body.getPosition()) < BLAST.reach, wrecked = (body: Body): boolean => off(body.getPosition()) < BLAST.wrecks;
+    // what breaks is worn down where it stands, and everything else loose is thrown about
+    const breakable = this.props.filter(breaks).map(({ body }) => body);
+    for (const body of breakable.filter(reached)) this.damage(body, wrecked(body) ? Infinity : QUAKE_DAMAGE, way(body.getPosition().x));
+    for (const cart of this.carts.filter(({ body }) => reached(body))) {
       cart.shove(0);
-      this.toss(cart.body, at);
-      this.dent(cart, off(cart.body.getPosition()) < BLAST.wrecks ? CART.strength : WRECKING.heavy, way(cart.body.getPosition().x));
+      this.dent(cart, wrecked(cart.body) ? CART.strength : WRECKING.heavy, way(cart.body.getPosition().x));
     }
+    for (const body of this.loose().filter(body => reached(body) && !breakable.includes(body))) this.toss(body, at);
     for (const escalator of this.escalators) if (!escalator.halted && this.near(escalator, at)) {
       escalator.halt();
       this.emit({ kind: 'escalator', does: 'halt', ...at, strength: 5 });
       this.emit({ kind: 'shed', what: 'sparks', ...at, width: 1.4, height: 0.4, direction: way(at.x + 1), serial: this.steps, strength: 3 });
     }
-    for (const { held, propped, body } of this.items) if (!held && !propped && off(body.getPosition()) < BLAST.reach) this.toss(body, at);
-    for (const { by, body } of this.grenades) if (!by && off(body.getPosition()) < BLAST.reach) this.toss(body, at);
     for (const thing of this.decor) {
-      const { middle, broken, kind, serial } = thing;
+      const { middle, broken, serial } = thing;
       if (broken || off(middle) > BLAST.reach || !this.open(from, middle)) continue;
       const ended = this.strike(thing, off(middle) < BLAST.wrecks ? Infinity : WRECKING.heavy, way(middle.x), {});
-      if (ended && kind === PUNCTURED) this.canisters.push(new Canister(this.world, middle, way(middle.x), serial));
-      else if (!ended && thing.catches(() => true) && this.catchesFire(serial)) thing.ignite();
+      if (!ended && thing.catches(() => true) && this.catchesFire(serial)) thing.ignite();
     }
     for (const lamp of this.lamps) if (!lamp.broken && off(lamp.bulb) < BLAST.lamps) {
       if (off(lamp.bulb) < BLAST.reach && this.open(from, lamp.bulb)) this.popLamp(lamp, lamp.bulb.x - at.x);
@@ -1505,6 +1504,11 @@ export class Simulation implements Surroundings {
     return x > belt.from - BLAST.tears && x < belt.to + BLAST.tears && Math.abs(y - height) < BLAST.wrecks;
   }
 
+  // every round fired this step, from the muzzle to where it stopped, also those that went on through somebody
+  private *rounds(): Generator<{ from: Extract<SimEvent, { kind: 'shot' }>; to: Point }> {
+    for (const event of this.events) if (event.kind === 'shot') for (const to of [event.to, ...event.others]) yield { from: event, to };
+  }
+
   // whatever lies about and nobody has hold of, or with all, also what is propped up or stands still
   private loose(all = false): Body[] {
     return [...this.items.filter(({ held, propped }) => !held && (all || !propped)), ...this.props.filter(({ body }) => all || body.isDynamic()), ...this.canisters, ...this.carts, ...this.dropped, ...this.grenades.filter(({ by }) => !by)].map(({ body }) => body);
@@ -1538,7 +1542,7 @@ export class Simulation implements Surroundings {
 
   // a bullet through one that somebody has taken off the wall, out of his hands if it must be
   private puncture(): void {
-    for (const event of this.events) if (event.kind === 'shot') for (const to of [event.to, ...event.others]) {
+    for (const { from: event, to } of this.rounds()) {
       const item = this.items.find(one => one.kind === 'extinguisher' && crosses(event, to, one.position(), CANISTER.width, CANISTER.height / 2));
       if (!item) continue;
       this.figures().find(({ holding }) => holding === item)?.disarm(this);
@@ -1554,8 +1558,7 @@ export class Simulation implements Surroundings {
     const { decor, lamps } = this;
     if (decor.length === 0 && lamps.length === 0 && !this.props.some(({ kind }) => kind === 'pane')) return;
     const hero = this.stickman.ragdoll.centre(), take = (thing: Decor, power: number, direction: number, blow?: object, sharp = false, by?: ItemKind | null): void => {
-      const ended = this.strike(thing, thing.kind === PUNCTURED && !sharp ? 0 : power, direction, blow, by);
-      if (ended && thing.kind === PUNCTURED) this.canisters.push(new Canister(this.world, thing.middle, thing.direction, thing.serial));
+      this.strike(thing, thing.steel && !sharp ? 0 : power, direction, blow, by);
     };
     const hit = (thing: Decor, touches: Touches, power: number, direction: number, blow: object, sharp: boolean, by?: ItemKind | null): void => {
       const { hits } = thing;
@@ -1569,14 +1572,14 @@ export class Simulation implements Surroundings {
     for (const event of this.events) {
       if (event.kind === 'hit') {
         const power = event.thrown ? WRECKING.thrown : event.attack.startsWith('heavy') || event.weapon ? WRECKING.heavy : WRECKING.light;
-        for (const thing of decor.filter(one => one.near(event))) hit(thing, touching(event), power, event.x - hero.x || 1, event, event.weapon === 'sword' && thing.kind !== PUNCTURED, event.weapon);
+        for (const thing of decor.filter(one => one.near(event))) hit(thing, touching(event), power, event.x - hero.x || 1, event, event.weapon === 'sword' && !thing.steel, event.weapon);
         if (event.thrown) for (const lamp of lamps) if (Math.hypot(lamp.x - event.x, lamp.y - event.y) < LAMP_SWUNG.within) lamp.push(LAMP_SWUNG.by * (Math.sign(event.x - hero.x) || 1));
       }
-      if (event.kind === 'shot') for (const to of [event.to, ...event.others]) {
-        for (const thing of decor) if (thing.crossed(event, to)) hit(thing, (middle, width, height) => crosses(event, to, middle, width, height), event.others.length > 0 ? WRECKING.light : WRECKING.bullet, to.x - event.x, to, true);
-        this.riddle(event, to);
-        for (const lamp of lamps) if (!lamp.broken && crosses(event, to, lamp.bulb, LAMP.bulb, LAMP.bulb)) this.popLamp(lamp, to.x - event.x);
-      }
+    }
+    for (const { from: event, to } of this.rounds()) {
+      for (const thing of decor) if (thing.crossed(event, to)) hit(thing, (middle, width, height) => crosses(event, to, middle, width, height), event.others.length > 0 ? WRECKING.light : WRECKING.bullet, to.x - event.x, to, true);
+      this.riddle(event, to);
+      for (const lamp of lamps) if (!lamp.broken && crosses(event, to, lamp.bulb, LAMP.bulb, LAMP.bulb)) this.popLamp(lamp, to.x - event.x);
     }
     for (const figure of this.figures()) {
       const { ragdoll, action, attack, holding } = figure, { x: speed, y: rising } = ragdoll.velocity(), middle = ragdoll.centre();
@@ -1592,8 +1595,8 @@ export class Simulation implements Surroundings {
         // from his elbow to the point
         const half = strike.weapon === 'sword' ? ITEMS.sword.length / 2 : 0, hilt = limb.getWorldPoint(new Vec2(-half - SKELETON.nearForearm.length, 0)), point = limb.getWorldPoint(new Vec2(half, 0));
         for (const thing of decor) {
-          if (half && thing.kind === PUNCTURED && thing.crossed(hilt, point)) take(thing, power, ragdoll.facing, limb, true);
-          else if (thing.near(at, 0)) hit(thing, touching(half > 0 ? point : at), power, ragdoll.facing, strike, half > 0 && thing.kind !== PUNCTURED, strike.weapon);
+          if (half && thing.steel && thing.crossed(hilt, point)) take(thing, power, ragdoll.facing, limb, true);
+          else if (thing.near(at, 0)) hit(thing, touching(half > 0 ? point : at), power, ragdoll.facing, strike, half > 0 && !thing.steel, strike.weapon);
         }
         if (!strike.weapon) this.knockLamps(figure, strike, limb, 0);
         // what he holds goes through things rather than into them

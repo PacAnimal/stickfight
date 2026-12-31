@@ -9,8 +9,9 @@ export type DecorKind = ShopKind | 'stand' | 'plant' | 'cooler' | 'picture' | 'c
   | 'bunk' | 'locker' | 'sandbags' | 'car' | 'tank' | 'pump' | 'transformer' | 'warning' | 'junction' | 'printer' | 'hoop' | 'cubicle' | 'sink' | 'mirror' | 'urinal' | 'shower' | 'gunCabinet' | 'grenadeCabinet' | 'medicineCabinet';
 // what comes out of it every time it is hit
 export type Shed = 'paper' | 'sparks' | 'steam' | 'water' | 'ribbons' | 'goods' | 'coins';
-interface DecorSpec { width: number; height: number; strength: number; hangs?: number; sheds?: Shed }
-// hangs is how high up the wall its lower edge is. strength is how much it takes, where a light blow is 1 and a heavy one 2
+interface DecorSpec { width: number; height: number; strength: number; hangs?: number; sheds?: Shed; steel?: true }
+// hangs is how high up the wall its lower edge is. strength is how much it takes, where a light blow is 1 and a heavy one 2.
+// Only a point or a bullet gets into steel, everything else just rattles it, and what is inside breaks loose (a Canister)
 export const DECOR: Record<DecorKind, DecorSpec> = {
   stand: { width: 0.44, height: 1.34, strength: 1 },
   plant: { width: 0.6, height: 1.25, strength: 2 },
@@ -56,7 +57,7 @@ export const DECOR: Record<DecorKind, DecorSpec> = {
   gunCabinet: { width: 1.16, height: 0.44, strength: 1, hangs: 1.15 },
   grenadeCabinet: { width: 0.56, height: 0.36, strength: 1, hangs: 1.2 },
   medicineCabinet: { width: 0.5, height: 0.46, strength: 2, hangs: 1.25 },
-  extinguisher: { width: 0.3, height: 0.72, strength: 1, hangs: 0.8 },
+  extinguisher: { width: 0.3, height: 0.72, strength: 1, hangs: 0.8, steel: true },
   storeShelf: { width: 1.3, height: 2, strength: 4, sheds: 'goods' },
   freezer: { width: 1.4, height: 2.05, strength: 4, sheds: 'goods' },
   checkout: { width: 1.7, height: 1.4, strength: 4, sheds: 'coins' },
@@ -196,8 +197,6 @@ export class Fire {
   }
 }
 
-// only a blade or a bullet goes through steel, everything else just rattles it
-export const PUNCTURED: DecorKind = 'extinguisher';
 // the lamps in the room are out once it breaks, and flicker when it takes a knock
 export const POWERS: DecorKind = 'fusebox';
 // these are on the mains, and go on spraying once they are broken: how high up the pipe is
@@ -221,6 +220,10 @@ export class Decor {
   // tells one from another of the same kind
   readonly serial: number;
   broken = false;
+  get steel(): boolean {
+    return DECOR[this.kind].steel === true;
+  }
+
   // which way it was hit the last time, and how long ago
   direction: 1 | -1 = 1;
   sinceHit = Infinity;
@@ -293,7 +296,7 @@ export class Decor {
 
   // so small that a near miss will do
   crossed(from: Point, to: Point): boolean {
-    const { width, height } = DECOR[this.kind], spare = this.kind === PUNCTURED ? 0.12 : 0;
+    const { width, height } = DECOR[this.kind], spare = this.steel ? 0.12 : 0;
     return !this.broken && crosses(from, to, this.middle, width / 2 + spare, height / 2 + spare);
   }
 
