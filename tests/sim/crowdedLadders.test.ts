@@ -65,6 +65,17 @@ describe('one of them on a ladder', () => {
     expect(after(seed, FLOOR, 0)).toBeGreaterThan(0);
   });
 
+  it.each([0.5, 0.75])('hits him with a boot that is there, %f m from the ladder', off => {
+    const player = house(1), { sim } = player, { stickman } = sim;
+    stickman.ragdoll['shift'](X + off - stickman.ragdoll.centre().x, 0);
+    player.wait(0.3);
+    const foe = sim.sendIn({ x: X + 1.5, y: FLOOR + 1.45 });
+    for (let i = 0; i < 1500 && stickman.health === 100; i++) player.wait(1 / 120);
+    expect(stickman.health).toBeLessThan(100);
+    const boot = Math.min(...(['nearFoot', 'farFoot'] as const).map(foot => Math.abs(foe.ragdoll.end(foot, 'end').x - stickman.ragdoll.centre().x)));
+    expect(boot).toBeLessThan(0.5);
+  });
+
   it.each(SEEDS)('comes up with a fist first, seed %i', seed => {
     expect(after(seed, 0, FLOOR)).toBeGreaterThan(0);
   });

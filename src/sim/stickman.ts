@@ -194,8 +194,8 @@ const RISING_PULL = { stiffness: 900, damping: 60, most: 320 };
 // how near a ladder he has to be, how fast he goes on it, and how near either end he can walk off it
 // hips this far above the foot of a ladder, and what he is stuck in is the floor above
 const THROUGH_THE_TOP = 1.3;
-// how high over the floor he has to be to come down on somebody, how near the top to come up through it, how fast, and how far up a fist reaches a chin
-const LADDER_FIGHT = { meets: 1.9, over: 1.9, under: 0.95, done: 0.3, bursts: 5.5, stamps: 4.6, chin: 0.9 };
+// how high over the floor he has to be to come down on somebody, how near the top to come up through it, how fast, how far up a fist reaches a chin, and how far to the side it reaches
+const LADDER_FIGHT = { meets: 1.9, over: 1.9, under: 0.95, done: 0.3, bursts: 5.5, stamps: 4.6, chin: 0.9, reach: 0.4 };
 // over is how high above the top of it he may stand, on a crate that ended up there
 const LADDER = { over: 0.6, reach: 0.4, stretch: 0.6, speed: 1.5, quick: 2.7, sliding: 6, gathers: 14, end: 0.2 };
 // with a gun in one hand: how long until it is up, between two shots, and how much nearer somebody on the other side has to be
@@ -2608,17 +2608,27 @@ export class Stickman {
         const side = aside ? Math.sign(off(aside)) : steer;
         if (side !== 0 && side !== this.ragdoll.facing) this.ragdoll.turn();
       }
-      else if (climbs < 0 && others.some(figure => meets(figure, -1) || (hips > ladder.from + LADDER_FIGHT.over && waits(figure, ladder.from)))) start('stamp');
-      else if (climbs > 0 && hips < top - LADDER_FIGHT.done && others.some(figure => meets(figure, 1) || (hips > ladder.to - LADDER_FIGHT.under && waits(figure, ladder.to)))) start('burst');
+      else {
+        const below = climbs < 0 && others.find(figure => meets(figure, -1) || (hips > ladder.from + LADDER_FIGHT.over && waits(figure, ladder.from)));
+        const above = climbs > 0 && hips < top - LADDER_FIGHT.done && others.find(figure => meets(figure, 1) || (hips > ladder.to - LADDER_FIGHT.under && waits(figure, ladder.to)));
+        const at = below || above;
+        if (at) {
+          start(below ? 'stamp' : 'burst');
+          // the boots and the fist come down or up in front of him
+          if (off(at) * this.ragdoll.facing < 0) this.ragdoll.turn();
+        }
+      }
     }
     const { blow } = rung;
     if (!blow) return 0;
     blow.time += dt;
-    const { seconds, hits } = LADDER_BLOWS[blow.kind], { kind } = blow, limb = kind === 'burst' ? 'nearForearm' : 'nearFoot', at = this.ragdoll.end(limb, 'end');
+    const { seconds, hits } = LADDER_BLOWS[blow.kind], { kind } = blow, limbs = kind === 'burst' ? ['nearForearm', 'farForearm'] as const : ['nearFoot', 'farFoot'] as const;
     for (const figure of others) {
-      const head = figure.ragdoll.end('head', 'end').y, feet = figure.ragdoll.floor().height;
+      // whichever of the two is on his side of the ladder
+      const at = limbs.map(limb => this.ragdoll.end(limb, 'end')).sort((a, b) => Math.abs(a.x - figure.ragdoll.centre().x) - Math.abs(b.x - figure.ragdoll.centre().x))[0]!, head = figure.ragdoll.end('head', 'end').y, feet = figure.ragdoll.floor().height;
       const met = kind === 'kick' ? blow.time > seconds * 0.4 && Math.abs(off(figure)) < KICKED_FROM && off(figure) * this.ragdoll.facing > 0 && at.y > feet && at.y < head + 0.2
-        : kind === 'stamp' ? (meets(figure, -1) || waits(figure, ladder.from)) && at.y < head + 0.1 : meets(figure, 1) ? at.y > figure.feet().y : waits(figure, ladder.to) && at.y > feet + LADDER_FIGHT.chin;
+        : figure.ragdoll.within(LADDER_FIGHT.reach, at.x) && (kind === 'stamp' ? (meets(figure, -1) || waits(figure, ladder.from)) && at.y < head + 0.1
+          : meets(figure, 1) ? at.y > figure.feet().y : waits(figure, ladder.to) && at.y > feet + LADDER_FIGHT.chin);
       if (!met || blow.struck.has(figure)) continue;
       blow.struck.add(figure);
       figure.hurt({ ...hits, damage: hits.damage * figure.feels }, Math.sign(off(figure)) || this.ragdoll.facing, around);

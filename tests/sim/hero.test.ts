@@ -136,6 +136,19 @@ describe('somebody who only knows the keys', () => {
     expect(door.open).toBe(true);
   });
 
+  it('takes the boards off a door barred on his side at a man behind it, and fights him', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    // boarded up on his side, the side the man is not
+    const floor = stickman.ragdoll.floor().height, x = Math.round((stickman.ragdoll.centre().x + 0.7) * 10) / 10;
+    sim.build({ things: [{ kind: 'door', x, y: floor, loose: false, barred: -1 }] });
+    const foe = sim.sendIn({ x: x + 1.4, fights: false }), door = sim.doors.find(one => one.x === x)!;
+    for (let i = 0; i < 6 / STEP && foe.health === 100; i++) sim.step(hero.press(sim));
+    expect(door.barred).toBeNull();
+    expect(foe.health).toBeLessThan(100);
+  });
+
   it('does not run into a wall to get away from a grenade', () => {
     const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
     (sim as unknown as { posts: unknown[] }).posts = [];

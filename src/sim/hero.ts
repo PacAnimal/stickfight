@@ -112,7 +112,7 @@ export class Hero {
     if (stickman.action === 'down') return this.because('gets up', foe && gap < 1.5 ? { ...towards(foe.ragdoll.centre().x), heavyKick: tap } : { ...NO_INPUT, up: tap });
     const floor = stickman.ragdoll.floor().height, onwards = (at: number): Input => {
       const side = at > x ? 1 : -1;
-      return { ...towards(at), up: this.climbs(sim, side, x, floor), heavyKick: tap && this.shut(sim, side, x, floor) };
+      return { ...towards(at), up: this.climbs(sim, side, x, floor), ...this.through(sim, side, x, floor, tap) };
     };
     const lob = this.lob(sim, x, floor);
     if (lob) return this.because('clears the room behind the door', lob);
@@ -226,14 +226,15 @@ export class Hero {
     const elevator = inside && !this.way && sim.elevators.find(({ lift }) => lift.main && Math.abs(lift.low - floor) < 0.3);
     if (elevator) return this.because('takes the elevator', this.rides(sim, elevator, x, floor, tap));
     // out of a cellar, or up to where the way goes on
-    this.lingers = x > this.furthest + 0.5 ? 0 : this.lingers + 1;
+    // lost for as long again, he tries the way on once more
+    this.lingers = x > this.furthest + 0.5 || this.lingers > LOST * 2 ? 0 : this.lingers + 1;
     this.furthest = Math.max(this.furthest, this.lingers === 0 ? x : -Infinity);
     const barred = !inside && sim.doors.find(({ barred: shut, x: at, y }) => shut && at > x && at - x < DETOUR && floor > y - 0.3);
     if (barred && level.pathAt(x + 0.1) >= barred.y - 0.3) {
       const perch = this.leaps(sim, barred.y, x, floor, tap);
       if (perch) return this.because('leaps for a window', perch);
     }
-    const path = level.pathAt(x), lost = this.lingers > LOST, up = !inside && (lost || path - floor > 1.5) && level.ladders.filter(({ from, to }) => Math.abs(from - floor) < 0.3 && (lost || to <= path + 0.3)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    const path = level.pathAt(x), lost = this.lingers > LOST, up = !inside && (lost || path - floor > 1.5) && level.ladders.filter(({ x: at, from, to }) => Math.abs(from - floor) < 0.3 && (lost ? Math.abs(at - x) < DETOUR * 2 : to <= path + 0.3)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
     if (up) {
       this.rises = Math.abs(up.x - x) < 0.15;
       this.why = `goes up the ladder at ${up.x.toFixed(1)}`;
@@ -270,7 +271,7 @@ export class Hero {
 
   // through doors, out of windows that are on the way, and over whatever is in the way
   private go(sim: Simulation, to: number, x: number, floor: number, tap: boolean): Input {
-    const side = to > x ? 1 : -1, door = this.shut(sim, side, x, floor);
+    const side = to > x ? 1 : -1;
     const window = sim.windows.find(one => !one.whole && one.low - floor > 0.4 && one.low - floor < 1.2 && side * (one.x - x) > DIVES.least && side * (one.x - x) < DIVES.most && side * (to - one.x) > 0);
     if (window && sim.stickman.grounded && sim.stickman.ragdoll.facing === side && !sim.stickman.attack) return this.because(`dives through the window at ${window.x.toFixed(1)}`, { ...NO_INPUT, [side > 0 ? 'right' : 'left']: true, up: !this.upHeld });
     this.stuck = Math.abs(x - this.last) > 0.3 ? 0 : this.stuck + 1;
@@ -279,13 +280,16 @@ export class Hero {
     const run = tap && sim.stickman.running !== Math.abs(to - x) > RUNS;
     // up, and failing that, back the other way to get round it
     const tries = this.stuck > NOWHERE ? Math.floor(this.stuck / NOWHERE) % 3 : 0, back = tries === 2;
-    return { ...NO_INPUT, [side > 0 !== back ? 'right' : 'left']: true, heavyKick: door && tap, run, up: this.climbs(sim, side, x, floor) || (tries === 1 && this.stuck % 90 < 10) };
+    return { ...NO_INPUT, [side > 0 !== back ? 'right' : 'left']: true, ...this.through(sim, side, x, floor, tap), run, up: this.climbs(sim, side, x, floor) || (tries === 1 && this.stuck % 90 < 10) };
   }
 
   // a door or a pane right in front of him, which a kick opens
-  private shut(sim: Simulation, side: number, x: number, floor: number): boolean {
+  // a kick through whatever is shut in front of him, and the boards on his side of a barred door off by hand
+  private through(sim: Simulation, side: number, x: number, floor: number, tap: boolean): Partial<Input> {
     const ahead = (at: number, y: number): boolean => Math.abs(y - floor) < 1 && (at - x) * side > 0 && (at - x) * side < 0.9;
-    return sim.doors.some(({ open, x: at, y }) => !open && ahead(at, y)) || sim.props.some(prop => prop.kind === 'pane' && ahead(prop.body.getPosition().x, prop.body.getPosition().y - prop.size / 2));
+    const door = sim.doors.find(({ open, x: at, y }) => !open && ahead(at, y));
+    if (door?.barred === -side) return { interact: tap };
+    return { heavyKick: tap && (door !== undefined || sim.props.some(prop => prop.kind === 'pane' && ahead(prop.body.getPosition().x, prop.body.getPosition().y - prop.size / 2))) };
   }
 
   // up whatever stands in the way before he walks into it, further ahead the faster he goes
