@@ -76,11 +76,19 @@ describe('an escalator', () => {
   });
 
   it.each([1, -1] as const)('is not ridden on by somebody as good as level with him already at the top, up %i', up => {
-    const one = belt(false, up), top = up > 0 ? one.to : one.from, at = top - up * 0.2, ridingOn = (x: number, mine: number, his: number): number | null => new Fighter(true)['ridingOn'](x, mine, his, { escalators: [{ belt: one }] } as never);
+    const one = belt(false, up), top = up > 0 ? one.to : one.from, at = top - up * 0.2, ridingOn = (x: number, mine: number, his: number): number | null => new Fighter(true)['ridingOn'](x, mine, his, top + up * 3, mine + 1, { escalators: [{ belt: one }], floorAt: () => one.high } as never);
     // on the top step, with the floor he is on a step away
     expect(ridingOn(at, heightOn(one, at)!, one.high)).toBeNull();
     // halfway, still on his way to him
     expect(ridingOn((one.from + one.to) / 2, one.high / 2, one.high)).toBeCloseTo(top + up * 0.4, 5);
+  });
+
+  it.each([1, -1] as const)('is ridden back down by somebody level with him at the top, with a hole between them, up %i', up => {
+    const one = belt(false, up), top = up > 0 ? one.to : one.from, foot = up > 0 ? one.from : one.to, at = top - up * 0.2, him = top - up * 6;
+    // the floor up there ends at the top, and goes on only past the foot of it, where he is
+    const floorAt = (x: number): number => up * (x - top) > 0 || up * (foot - x) > 1 ? one.high : one.low;
+    const ridingOn = new Fighter(true)['ridingOn'](at, heightOn(one, at)!, one.high, him, one.high + 1, { escalators: [{ belt: one }], floorAt } as never);
+    expect(ridingOn).toBeCloseTo(foot - up * 0.4, 5);
   });
 
   it('can be run up with a gun in his hand without his arm coming off', () => {

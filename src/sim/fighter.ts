@@ -465,14 +465,13 @@ export class Fighter {
   }
 
   // the end of the escalator he stands on, if that is where he is
-  private ridingOn(x: number, mine: number, his: number, { escalators }: Terrain): number | null {
-    const belt = escalators.map(({ belt }) => belt).find(one => x > one.from && x < one.to && heightOn(one, x) !== null && Math.abs(heightOn(one, x)! - mine) < 0.3);
+  private ridingOn(x: number, mine: number, his: number, at: number, y: number, terrain: Terrain): number | null {
+    const belt = terrain.escalators.map(({ belt }) => belt).find(one => x > one.from && x < one.to && heightOn(one, x) !== null && Math.abs(heightOn(one, x)! - mine) < 0.3);
     if (!belt) return null;
-    // as good as level with him already, he steps off where he got on
-    if (Math.abs(his - mine) < STEP_OFF) return null;
-    const upper = belt.up > 0 ? belt.to : belt.from, lower = belt.up > 0 ? belt.from : belt.to;
-    const end = his > mine ? upper : lower;
-    return end + Math.sign(end - (belt.from + belt.to) / 2) * 0.4;
+    const upper = belt.up > 0 ? belt.to : belt.from, lower = belt.up > 0 ? belt.from : belt.to, past = (end: number): number => end + Math.sign(end - (belt.from + belt.to) / 2) * 0.4;
+    // as good as level with him already he steps off at the top, unless there is no way to him from there
+    if (Math.abs(his - mine) < STEP_OFF) return this.walks(past(upper), at, y, his, terrain) ? null : past(lower);
+    return past(his > mine ? upper : lower);
   }
 
   // one that stands between them. each of them makes up his mind once about every cart
@@ -516,7 +515,7 @@ export class Fighter {
     const wall = near.find(({ x: edge, y: height, side: faces, wall: solid }) => solid && faces === side && side * (edge - x) > 0 && side * (at.x - edge) > 0 && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP);
     const above = his - mine > OTHER_FLOOR, below = mine - his > OTHER_FLOOR;
     // on one already, the rest of the way, or near the top he turns back down it
-    const riding = !above && !below ? this.ridingOn(x, mine, his, terrain) : null;
+    const riding = !above && !below ? this.ridingOn(x, mine, his, at.x, y, terrain) : null;
     if (riding !== null) return towards(riding);
     const hole = (ledge: Ledge): boolean => Math.abs(ledge.y - mine) < 0.2 && Math.abs(terrain.floorAt(ledge.x - ledge.side * HOLE_ACROSS, y) - ledge.y) < 0.2;
     if ((above || below) && !this.walks(x, at.x, y, his, terrain)) {
