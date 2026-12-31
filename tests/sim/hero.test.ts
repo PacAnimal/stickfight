@@ -167,6 +167,32 @@ describe('somebody who only knows the keys', () => {
     expect(into).toBe(0);
   });
 
+  it('gets well away from a grenade with somebody to fight beyond it, rather than back and forth at the edge of it', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    const floor = stickman.ragdoll.floor().height, { x } = stickman.ragdoll.centre();
+    const grenade = new Grenade(sim.world, { x: x - 2.5, y: floor + 0.1 });
+    grenade.live = true;
+    sim.grenades.push(grenade);
+    sim.sendIn({ x: x - 1.6 });
+    let turns = 0, was = '';
+    for (let i = 0; i < 0.6 / STEP; i++) {
+      const keys = hero.press(sim), way = keys.left ? 'left' : keys.right ? 'right' : was;
+      if (way !== was && was !== '') turns++;
+      was = way;
+      sim.step(keys);
+    }
+    let nearest = Infinity;
+    for (let i = 0; i < 1.5 / STEP; i++) {
+      sim.step(hero.press(sim));
+      nearest = Math.min(nearest, Math.abs(stickman.ragdoll.centre().x - grenade.body.getPosition().x));
+    }
+    // and only goes back for him once it is well behind him
+    expect(nearest).toBeGreaterThan(4);
+    expect(turns).toBeLessThan(2);
+  });
+
   it('dives through a window that is on his way', () => {
     const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
     (sim as unknown as { posts: unknown[] }).posts = [];

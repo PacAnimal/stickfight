@@ -14,8 +14,8 @@ const HURT = 60, WORTH_IT = 9;
 const TEMPTING = 3;
 // steps a laser holds still before he knows what comes next
 const WARNED = 12;
-// how near a grenade makes him run
-const FLEES = 3;
+// how near a grenade makes him run, and how far from one he has run from he stops
+const FLEES = { from: 3, clear: 5 };
 const BLOWS = ['lightPunch', 'lightPunch', 'heavyPunch', 'lightKick', 'heavyKick', 'heavyPunch'] as const;
 // now and then instead, with nobody else that near: a throw, from the crouch, and over him from the air. one in so many blows
 const TRICKS = { alone: 3, every: 4, crouched: ['lightKick', 'heavyKick', 'lightPunch', 'heavyPunch'] as const };
@@ -66,6 +66,7 @@ export class Hero {
   private furthest = -Infinity;
   private lingers = 0;
   private cooked = 0;
+  private fled: object | null = null;
   private readonly cleared = new Set<object>();
   private readonly lasers = new Map<Stickman, { sights: object | null; steady: number }>();
   private readonly errands = new Map<object, number>();
@@ -89,7 +90,8 @@ export class Hero {
     if (stickman.grounded) this.stood = stickman.ragdoll.floor().height;
     this.arrive(sim, y);
     if (this.warned(sim) && !stickman.rung) return this.because('ducks a laser', { ...NO_INPUT, down: true });
-    const live = sim.grenades.find(({ live: ticks, by, body }) => ticks && !by && Math.abs(body.getPosition().x - x) < FLEES && Math.abs(body.getPosition().y - y) < 1.6);
+    const live = sim.grenades.find(grenade => grenade.live && !grenade.by && Math.abs(grenade.body.getPosition().x - x) < (grenade === this.fled ? FLEES.clear : FLEES.from) && Math.abs(grenade.body.getPosition().y - y) < 1.6);
+    this.fled = live ?? null;
     const flight = live && !stickman.rung && stickman.action !== 'down' ? sim.fleeing(stickman, live.body.getPosition().x) : null;
     if (flight) return this.because('runs from a grenade', { ...NO_INPUT, [flight > 0 ? 'right' : 'left']: true, run: !stickman.running && tap });
     if (stickman.health < HURT && stickman.painkillers > 0 && stickman.relief === 0 && tap) return this.because('takes a painkiller', { ...NO_INPUT, painkiller: true });

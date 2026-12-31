@@ -91,6 +91,24 @@ describe('an escalator', () => {
     expect(ridingOn).toBeCloseTo(foot - up * 0.4, 5);
   });
 
+  it.each([1, -1] as const)('is not prowled up and down by somebody waiting his turn on it, up %i', up => {
+    const one = belt(true, up), player = place(one), { sim } = player, top = up > 0 ? one.to : one.from;
+    // he is up there, held down, and two of them come up after him, one waiting behind the other
+    const r = sim.stickman.ragdoll, him = top + up * 1.2;
+    r['shift'](him - r.centre().x, one.high + 0.05 - r.floor().height);
+    sim.sendIn({ x: top + up * 0.4, y: one.high + 1.3, fights: false });
+    const at = top - up * 1.6, foe = sim.sendIn({ x: at, y: heightOn(one, at)! + 1.3 });
+    let walked = 0;
+    for (let i = 0; i < 3 * 120; i++) {
+      player.wait(1 / 120);
+      sim.stickman.health = 100;
+      const keys = foe['held'];
+      if (heightOn(one, foe.ragdoll.centre().x) !== null && keys.left !== keys.right && (keys.right ? 1 : -1) === -up) walked++;
+    }
+    // a step's worth at most, as he makes up his mind
+    expect(walked).toBeLessThan(5);
+  });
+
   it('can be run up with a gun in his hand without his arm coming off', () => {
     const player = place(belt(true));
     player.sim.lay('gun', 1);
