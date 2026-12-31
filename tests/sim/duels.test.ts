@@ -325,3 +325,18 @@ it.each(SWORD_CLEAVES.flatMap(duel => [0.45, 0.95].map(at => [duel.name, at, due
   }
   expect(behind).toBeLessThan(0.5);
 });
+
+it('finishes nobody off with his fists who stands up on a step with only one foot over its edge', () => {
+  const player = new Playtester({ props: false, seed: 1 }), { sim } = player;
+  sim.build({ platforms: [{ from: 0.9, to: 3, y: 1, thickness: 1 }] });
+  const foe = sim.sendIn({ x: 1.2, y: 2.2, fights: false, health: 5 });
+  player.wait(0.8);
+  // his hips go out over the edge, with a foot still up there
+  foe.ragdoll['shift'](0.85 - foe.ragdoll.end('torso', 'end').x, 0);
+  sim.step(NO_INPUT);
+  expect(foe.feet().y).toBeLessThan(0.5);
+  expect(Math.max(...(['nearFoot', 'farFoot'] as const).map(bone => foe.ragdoll.bodies[bone].getPosition().y))).toBeGreaterThan(0.9);
+  sim.stickman['roll'] = () => 0;
+  const strike = { kind: 'lightPunch', move: ATTACKS.lightPunch.moves[0]!, weapon: null } as never;
+  expect(sim.stickman.duelWith(foe, strike, true, Infinity)).toBeNull();
+});

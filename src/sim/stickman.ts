@@ -1047,8 +1047,9 @@ export class Stickman {
     if (weapon === 'sword' && lethal && faced && !move.round && foe.ragdoll.lost.length === 0 && this.roll() < CLEAVING_CHANCE) return this.pick(SWORD_CLEAVES);
     // nor with a kick going alongside it
     if (!lethal || !faced || limbOf(kind) === 'leg' || this.attack?.strikes.some(one => limbOf(one.kind) === 'leg') || move.round || (weapon && !isGun(weapon) && !isClub(weapon)) || this.holding?.spent) return null;
-    // hands only reach somebody on the same step
-    if (!isGun(this.holding?.kind) && Math.abs(this.feet().y - foe.feet().y) > SLOPE.least) return null;
+    // hands only reach somebody on the same step, which may be under one foot of his only
+    const stands = (one: Stickman): number => one.feet().y + Math.max(0, one.ragdoll.clearance());
+    if (!isGun(this.holding?.kind) && Math.abs(stands(this) - stands(foe)) > SLOPE.least) return null;
     // much closer than it begins, and he is hauled back through it
     const apart = Math.abs(foe.ragdoll.centre().x - this.ragdoll.centre().x), room = (plan: Duel): boolean => plan.beats[0]!.gap - apart < CLOSER_THAN_BEGUN;
     const suits = (plan: Duel): boolean => room(plan) && headroomFor(plan) < headroom && !(plan.unarmed && foe.holding) && !(plan.gory && foe.ragdoll.lost.length > 0) && (roundsFor(plan) <= (this.holding?.rounds ?? 0) || !isGun(this.holding?.kind));

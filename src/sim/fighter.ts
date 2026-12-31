@@ -470,8 +470,8 @@ export class Fighter {
     const belt = terrain.escalators.map(({ belt }) => belt).find(one => x > one.from && x < one.to && heightOn(one, x) !== null && Math.abs(heightOn(one, x)! - mine) < 0.3);
     if (!belt) return null;
     const upper = belt.up > 0 ? belt.to : belt.from, lower = belt.up > 0 ? belt.from : belt.to, past = (end: number): number => end + Math.sign(end - (belt.from + belt.to) / 2) * 0.4;
-    // as good as level with him already he steps off at the top, unless there is no way to him from there
-    if (Math.abs(his - mine) < STEP_OFF) return this.walks(past(upper), at, y, his, terrain) ? null : past(lower);
+    // as good as level with him already he steps off at the top, unless there is no way to him from there and it goes back down
+    if (Math.abs(his - mine) < STEP_OFF) return this.walks(past(upper), at, y, his, terrain) || belt.climbs ? null : past(lower);
     return past(his > mine ? upper : lower);
   }
 

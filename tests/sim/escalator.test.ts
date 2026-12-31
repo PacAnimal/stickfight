@@ -109,6 +109,13 @@ describe('an escalator', () => {
     expect(walked).toBeLessThan(5);
   });
 
+  it.each([1, -1] as const)('is not walked down against the way it runs by somebody level with him at the top, with a hole between them, up %i', up => {
+    const one = belt(true, up), top = up > 0 ? one.to : one.from, foot = up > 0 ? one.from : one.to, at = top - up * 0.2, him = top - up * 6;
+    const floorAt = (x: number): number => up * (x - top) > 0 || up * (foot - x) > 1 ? one.high : one.low;
+    // it takes him back up as fast as he walks, so he waits at the top for him to come round
+    expect(new Fighter(true)['ridingOn'](at, heightOn(one, at)!, one.high, him, one.high + 1, { escalators: [{ belt: one }], floorAt } as never)).toBeNull();
+  });
+
   it('can be run up with a gun in his hand without his arm coming off', () => {
     const player = place(belt(true));
     player.sim.lay('gun', 1);
