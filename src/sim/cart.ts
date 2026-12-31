@@ -9,8 +9,8 @@ export const CART = {
   struck: 0.62, light: 4.4, heavy: 7.6,
   // from his middle to its middle when he pushes it, and how much faster than him it rolls
   ahead: 0.74, leads: 1.06,
-  // how fast it has to come at somebody to knock him over, and go into something behind him to hurt that
-  rams: 2.7, wrecks: 2.6, reach: 0.5,
+  // how fast it has to roll to knock somebody over, whoever runs into whom, and go into something behind him to hurt that
+  rams: 3.2, wrecks: 2.6, reach: 0.5,
   // what is left of its speed after somebody, and after a piece of furniture
   through: 0.72, slowed: 0.8,
   rattles: 0.32, heard: 0.9,
@@ -77,7 +77,7 @@ export class Cart {
   rams(ragdoll: Ragdoll): boolean {
     if (this.met.has(ragdoll)) return false;
     const { x, y } = this.body.getPosition(), at = ragdoll.end('torso', 'end'), closing = this.speed - ragdoll.velocity().x;
-    if (Math.abs(closing) < CART.rams || Math.abs(this.speed) < CART.rams / 2 || Math.abs(at.x - x) > CART.reach || Math.abs(at.y - y) > CART.height * 0.9 || (at.x - x) * this.speed < -0.15) return false;
+    if (Math.abs(closing) < CART.rams || Math.abs(this.speed) < CART.rams || Math.abs(at.x - x) > CART.reach || Math.abs(at.y - y) > CART.height * 0.9 || (at.x - x) * this.speed < -0.15) return false;
     this.met.add(ragdoll);
     return true;
   }

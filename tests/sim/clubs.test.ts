@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BAT_MOVES, EXTINGUISHER_MOVES, HEADBUTTS, KNEES } from '../../src/sim/attacks.ts';
-import type { ItemKind } from '../../src/sim/items.ts';
+import { ITEMS, type ItemKind } from '../../src/sim/items.ts';
+import { BAT_KILLS } from '../../src/sim/duels.ts';
+import { STEP } from '../../src/sim/simulation.ts';
 import { Level, type Thing } from '../../src/sim/level.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { expectIntact } from './helpers.ts';
@@ -266,4 +268,22 @@ it('gives up reaching for something he gets no nearer to', () => {
   }
   expect(stooped / 120).toBeLessThan(1);
   expect(sim.stickman.holding).toBeNull();
+});
+
+it.each([1, -1])('taps him on the head with the bat before the blow that kills, side %i', side => {
+  const player = new Playtester({ props: false, seed: 2 }), { sim } = player, hero = sim.stickman;
+  player.wait(0.2);
+  hero.take(sim['lay']('bat', 0));
+  const foe = sim.sendIn({ x: side * 0.95, fights: false, health: 5 });
+  player.play(`${side > 0 ? 'right' : 'left'} 0.02, wait 0.35`);
+  hero.duelWith = () => BAT_KILLS.find(({ name }) => name === 'Knock, knock')!;
+  player.hold('lightPunch', 0.02);
+  const taps: number[] = [];
+  for (let i = 0; i < 1.4 / STEP; i++) {
+    const frames = player.wait(STEP);
+    if (!frames.some(({ events }) => events.some(event => event.kind === 'hit'))) continue;
+    const { x, y } = hero.holding!.body.getLocalPoint(foe.ragdoll.bodies.head.getPosition());
+    taps.push(Math.hypot(Math.max(0, Math.abs(x) - ITEMS.bat.length / 2), y));
+  }
+  expect(taps.slice(1, 3).every(off => off < 0.15)).toBe(true);
 });

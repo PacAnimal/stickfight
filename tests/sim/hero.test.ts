@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation, STEP } from '../../src/sim/simulation.ts';
 import { Hero } from '../../src/sim/hero.ts';
+import { Grenade } from '../../src/sim/grenade.ts';
 
 // Plays for that long with the real keys, against everybody, with only the health he has
 function played(seed: number, seconds: number, buildings?: number, enough: (sim: Simulation, hero: Hero) => boolean = () => false): { sim: Simulation; hero: Hero; gate: number; furthest: number; kills: number } {
@@ -133,6 +134,24 @@ describe('somebody who only knows the keys', () => {
     for (let i = 0; i < 1.5 / STEP && !door.open; i++) sim.step(hero.press(sim));
     expect(door.glazed).toBe(false);
     expect(door.open).toBe(true);
+  });
+
+  it('does not run into a wall to get away from a grenade', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    const floor = stickman.ragdoll.floor().height, { x } = stickman.ragdoll.centre();
+    sim.build({ walls: [{ x: x + 0.45, y: floor, top: floor + 4 }] });
+    const grenade = new Grenade(sim.world, { x: x - 1.2, y: floor + 0.1 });
+    grenade.live = true;
+    sim.grenades.push(grenade);
+    let into = 0;
+    for (let i = 0; i < 0.6 / STEP; i++) {
+      const keys = hero.press(sim);
+      if (keys.right && hero.why === 'runs from a grenade') into++;
+      sim.step(keys);
+    }
+    expect(into).toBe(0);
   });
 
   it('dives through a window that is on his way', () => {

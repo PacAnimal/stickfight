@@ -281,7 +281,7 @@ export const SHOP_DEBRIS: Record<ShopKind, { pieces: number; size: number; colou
 };
 
 // seen from the side, with whatever somebody had meant to buy
-export function cartArt({ body, serial, hits, speed }: Cart): Paint[] {
+export function cartArt({ body, serial, hits }: Cart): Paint[] {
   const { x, y } = body.getPosition(), angle = body.getAngle(), low = CART.height / 2, brush = new Brush({ x: x + Math.sin(angle) * low, y: y - Math.cos(angle) * low }, angle);
   const handle = [0xd05040, 0x3f86c0, 0x4a8a5a][serial % 3]!, bent = Math.min(hits, 4) * 0.025, turned = x / 0.07;
   for (let i = 0; i < 4 - Math.min(3, hits); i++) {
@@ -296,7 +296,5 @@ export function cartArt({ body, serial, hits, speed }: Cart): Paint[] {
   brush.line([...basket, basket[0]!], 0x5b666d, 3).line([[-0.38, 0.92 - bent], [-0.48, 1]], 0x5b666d, 3).line([[-0.52, 1], [-0.43, 1.01]], handle, 6);
   brush.line([[-0.26, 0.42 + bent], [-0.36, 0.17], [0.38, 0.17]], 0x5b666d, 3.5).line([[0.32, 0.42], [0.2, 0.19]], 0x5b666d, 2.5);
   for (const at of [-0.34, 0.35]) brush.round(at, 0.07, 0.07, DARK).line([[at - Math.cos(turned) * 0.05, 0.07 + Math.sin(turned) * 0.05], [at + Math.cos(turned) * 0.05, 0.07 - Math.sin(turned) * 0.05]], STEEL, 1.5);
-  // so fast that it leaves a trace in the air
-  if (Math.abs(speed) > 3.5) for (const [high, long] of [[0.35, 0.5], [0.62, 0.8], [0.85, 0.45]] as const) brush.line([[-Math.sign(speed) * 0.55, high], [-Math.sign(speed) * (0.55 + long), high]], GREY, 1.5);
   return brush.paints;
 }

@@ -53,7 +53,7 @@ const RELOADED_REST = 1.5;
 const SCOPED = { distance: 8, takes: 1.9, least: 1.05, holds: 0.45 };
 
 // what stands in his way, and how to get past it
-export interface Terrain { ahead(one: Stickman): number; windows: readonly Opening[]; emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; carts: readonly Cart[]; escalators: readonly Escalator[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
+export interface Terrain { ahead(one: Stickman): number; fleeing(figure: Stickman, from: number): -1 | 1 | null; windows: readonly Opening[]; emit(event: SimEvent): void; loot: readonly Item[]; decor: readonly Decor[]; grenades: readonly Grenade[]; doors: readonly Door[]; ledges: readonly Ledge[]; ladders: readonly Ladder[]; carts: readonly Cart[]; escalators: readonly Escalator[]; sees(one: Stickman, other: Stickman): boolean; lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null; open(from: Point, to: Point): boolean; floorAt(x: number, y: number): number }
 // how far off he sees an escalator, and how many of them kick a cart at him, from how far away
 const ESCALATORS = 24, CARTING = { chance: 0.75, nearest: 1.6, farthest: 8, reach: 0.95 };
 // how long he looks at a weapon before he goes for it, and when he gives up on it
@@ -378,7 +378,8 @@ export class Fighter {
       self.hitTheDeck(danger.at.x > x ? -1 : 1, terrain);
       return NO_INPUT;
     }
-    return this.nervous ? { ...NO_INPUT, [danger.at.x > x ? 'left' : 'right']: true, run: !self.running } : null;
+    const way = this.nervous ? terrain.fleeing(self, danger.at.x) : null;
+    return way ? { ...NO_INPUT, [way > 0 ? 'right' : 'left']: true, run: !self.running } : null;
   }
 
   // holds on to it for a while before he throws it

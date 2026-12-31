@@ -930,8 +930,9 @@ export const BAT_KILLS: Duel[] = [
   {
     name: 'Knock, knock',
     beats: [
-      { seconds: 0.2, his: TAPPING, theirs: WARY, gap: 1.05, club: 150 }, { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 124 }, { seconds: 0.14, his: TAPPING, theirs: { ...WARY, head: -24 }, gap: 1.05, club: 150, does: 'bonk' },
-      { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 124 }, { seconds: 0.4, his: COCKED_BAT, theirs: LOOKING_UP, gap: 1.15, club: 232, crosses: [0, 140], does: 'bonk' },
+      // what a beat does it does as it begins, so the tap comes as the bat goes up again
+      { seconds: 0.2, his: TAPPING, theirs: WARY, gap: 1.05, club: 150 }, { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 104 }, { seconds: 0.14, his: TAPPING, theirs: { ...WARY, head: -24 }, gap: 1.05, club: 150, does: 'bonk' },
+      { seconds: 0.1, his: TAP, theirs: WARY, gap: 1.05, club: 104 }, { seconds: 0.4, his: COCKED_BAT, theirs: LOOKING_UP, gap: 1.15, club: 232, crosses: [0, 140], does: 'bonk' },
       { seconds: 0.18, his: pose(-24, -18, [58, -24, 88], [-34, -60, 50], [40, 54], [44, 58]), theirs: LOOKING_UP, gap: 1.05, club: 68, crosses: [140, 0], cuts: 'waist' },
     ],
     end: { damage: 0, launch: [0.4, 3.2], spin: -8, knockdown: true }, sounds: 'heavyPunch',

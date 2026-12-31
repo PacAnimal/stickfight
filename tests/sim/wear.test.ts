@@ -109,6 +109,15 @@ describe('something being worn down', () => {
     }
   });
 
+  it('a palm loses all of its fronds and the top of its trunk with them, and leaves nothing in the air', () => {
+    const thing = new Decor('palm', 0, 0, 4);
+    while (thing.fallen.length < PIECES.palm!.length) thing.take(0.5, 1, {});
+    for (let i = 0; i < 360; i++) thing.step(1 / 120);
+    // nothing is higher than the lowest piece was, unless it lies on the floor by the pot
+    const lowest = Math.min(...PIECES.palm!.map(({ low }) => low)), high = decorShape(thing).flatMap(({ points }) => points).filter(({ y }) => y > lowest + 0.02);
+    expect(high).toEqual([]);
+  });
+
   it('a piece falls without jumping, and then lies still', () => {
     const piece = { left: -0.3, low: 1.2, right: 0.3, high: 1.8 }, at = (seconds: number) => flightOf({ piece, direction: 1, seconds }, 0, 3);
     expect(at(0)).toMatchObject({ x: 0, y: 1.5 });

@@ -104,3 +104,17 @@ it.each(['heavyKick', 'lightKick'] as const)('a box in front of him takes no %s 
   }
   expect(phases).not.toContain('windUp');
 });
+
+it.each(['heavyKick', 'lightKick', 'heavyPunch'] as const)('a wall in front of him takes no %s before it is on its way', key => {
+  const player = new Playtester({ props: false }), { sim } = player, hero = sim.stickman;
+  player.wait(0.3);
+  sim.build({ walls: [{ x: hero.ragdoll.centre().x + 0.3 * hero.ragdoll.facing, y: 0, top: 3 }] });
+  player.wait(0.4);
+  const phases: string[] = [];
+  player.hold(key, 1 / 120);
+  for (let i = 0; i < 120 && hero.attack; i++) {
+    const frames = player.wait(1 / 120);
+    if (frames.some(({ events }) => events.some(event => event.kind === 'hit'))) phases.push(hero.attack?.phase ?? 'none');
+  }
+  expect(phases).not.toContain('windUp');
+});

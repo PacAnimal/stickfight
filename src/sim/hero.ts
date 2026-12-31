@@ -90,7 +90,8 @@ export class Hero {
     this.arrive(sim, y);
     if (this.warned(sim) && !stickman.rung) return this.because('ducks a laser', { ...NO_INPUT, down: true });
     const live = sim.grenades.find(({ live: ticks, by, body }) => ticks && !by && Math.abs(body.getPosition().x - x) < FLEES && Math.abs(body.getPosition().y - y) < 1.6);
-    if (live && !stickman.rung && stickman.action !== 'down') return this.because('runs from a grenade', { ...NO_INPUT, [live.body.getPosition().x > x ? 'left' : 'right']: true, run: !stickman.running && tap });
+    const flight = live && !stickman.rung && stickman.action !== 'down' ? sim.fleeing(stickman, live.body.getPosition().x) : null;
+    if (flight) return this.because('runs from a grenade', { ...NO_INPUT, [flight > 0 ? 'right' : 'left']: true, run: !stickman.running && tap });
     if (stickman.health < HURT && stickman.painkillers > 0 && stickman.relief === 0 && tap) return this.because('takes a painkiller', { ...NO_INPUT, painkiller: true });
     if (stickman.rung) return this.because('climbs', { ...NO_INPUT, [this.rises ? 'up' : 'down']: true });
     if (this.cooked > 0) return this.because('cooks a grenade', this.lob(sim, x, stickman.ragdoll.floor().height) ?? NO_INPUT);

@@ -141,7 +141,8 @@ export const PIECES: Partial<Record<DecorKind, Piece[]>> = {
   shoeWall: [off(-0.6, 1.2, 0, 1.44), off(0, 0.55, 0.6, 0.79)],
   tvWall: [off(-0.83, 0.66, -0.29, 1.28), off(0.29, 0.02, 0.83, 0.64)],
   seat: [off(-0.7, 0.5, 0.7, 0.86)],
-  palm: [off(-0.6, 1.9, 0.1, 2.5)],
+  // the fronds one side at a time, then the top of the trunk with what is left of them
+  palm: [off(-0.7, 1.6, 0.05, 2.75), off(0.05, 1.6, 0.7, 2.75), off(-0.1, 1.1, 0.2, 2.75)],
   photoBooth: [off(-0.65, 1.78, 0.65, 2.01), off(-0.1, 0.5, 0.3, 1.76)],
   arcade: [cover(-0.3, 0.1, 0.3, 0.62), off(-0.37, 1.62, 0.37, 1.86)],
   claw: [cover(-0.38, 0.08, 0.38, 0.6)],

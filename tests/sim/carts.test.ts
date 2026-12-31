@@ -47,6 +47,20 @@ describe('a shopping cart', () => {
     expect(player.now.health).toBe(100);
   });
 
+  it.each([[1.2, 3], [1.6, 4], [1.2, 2.4]])('rolling at him from %f m off at %f m/s, is not fast enough to knock him over', (off, speed) => {
+    const player = shop(off), cart = player.sim.carts[0]!;
+    player.wait(0.3);
+    cart.shove(-speed);
+    expect(eventsOf(player.wait(1.2), 'cart').some(({ does }) => does === 'ram')).toBe(false);
+  });
+
+  it('rolling at him fast, knocks him over', () => {
+    const player = shop(1.2), cart = player.sim.carts[0]!;
+    player.wait(0.3);
+    cart.shove(-5);
+    expect(eventsOf(player.wait(1.2), 'cart').some(({ does }) => does === 'ram')).toBe(true);
+  });
+
   it('behind him, is only ever sent away from him', () => {
     for (const keys of ['lightKick 0.05, wait 2', 'heavyKick 0.05, wait 2', 'down 0.5, down+heavyKick 0.05, down 2']) {
       const player = shop(-0.7);

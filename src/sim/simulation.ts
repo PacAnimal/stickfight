@@ -1102,9 +1102,9 @@ export class Simulation implements Surroundings {
     if (victim && victim !== this.stickman && attacker !== this.stickman) return;
     if (victim?.untouchable || strike.struck.has(victim ?? target)) return;
     const facing = victim && (move.round || touch) ? Math.sign(victim.ragdoll.centre().x - attacker.ragdoll.centre().x) || 1 : attacker.ragdoll.facing;
-    // a foot on its way up brushes his shins, a door or a crate, which would fly off before the kick gets there
+    // a foot on its way up brushes his shins, a wall, a door or a crate, which would fly off before the kick gets there
     const door = this.doors.find(({ body }) => body === target), loose = this.loose().includes(target);
-    if ((victim || door || loose) && (attacker.attack!.phase === 'windUp' || (victim && attacker.early(move)))) return;
+    if ((victim || door || loose || !target.isDynamic()) && (attacker.attack!.phase === 'windUp' || (victim && attacker.early(move)))) return;
     if (victim && weapon === 'sword' && !touch && !victim.dead && victim.fends(attacker)) {
       const blade = victim.holding!.position();
       return this.clash(attacker, victim, { x: (at.x + blade.x) / 2, y: (at.y + blade.y) / 2 });
@@ -1651,6 +1651,12 @@ export class Simulation implements Surroundings {
     if (!chain || chain.step === 0) return flurry.land(kind);
     flurry.chain(kind, chain.last);
     return chain.last;
+  }
+
+  // which way to run from something about to go off, away from it unless a wall is right there, or none
+  fleeing(figure: Stickman, from: number): -1 | 1 | null {
+    const away = from > figure.ragdoll.centre().x ? -1 : 1;
+    return !this.wallBehind(figure, away) ? away : null;
   }
 
   wallBehind(victim: Stickman, direction: number): boolean {
