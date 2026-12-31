@@ -37,7 +37,7 @@ export type Action = 'idle' | 'walk' | 'duck' | 'crawl' | 'slide' | 'skid' | 'ga
 export interface Opening { x: number; low: number; high: number; whole?: boolean }
 // How far off he can jump at one from the floor, and in the air, how much too high or low he may be, and when he is clear of it
 // From a ladder a fresh direction is enough once he is as good as level with it, and with space he may be further off
-const DIVING_THROUGH = { from: 1.6, near: 1.1, off: 1.1, clear: 1, steepest: 6, ladder: { from: 1.9, level: 0.55, pressed: 1.25 } };
+const DIVING_THROUGH = { from: 1.6, near: 1.1, off: 1.1, clear: 1, landing: 0.4, steepest: 6, ladder: { from: 1.9, level: 0.55, pressed: 1.25 } };
 
 export interface Surroundings {
   items: readonly Item[];
@@ -3074,7 +3074,9 @@ export class Stickman {
 
   private passesThrough(): boolean {
     if (!this.opening) return false;
-    const { x, y } = this.ragdoll.centre(), beyond = this.ragdoll.facing * (x - this.opening.x) > DIVING_THROUGH.clear;
+    const { x, y } = this.ragdoll.centre(), past = this.ragdoll.facing * (x - this.opening.x);
+    // or past it with the floor coming up, where a ghost would sink into it
+    const beyond = past > DIVING_THROUGH.clear || (past > DIVING_THROUGH.landing && this.feet().y - this.ragdoll.floor().height < DIVING_THROUGH.landing);
     // or he never got there, and falls back down on this side
     const missed = !beyond && this.ragdoll.facing * this.ragdoll.velocity().x < 0.5 && y < this.opening.low;
     if (beyond || missed) {

@@ -149,6 +149,23 @@ describe('diving through a window', () => {
     expect(sim.stickman.ragdoll.embedded).toBe(false);
   });
 
+  it.each([0.5, 0.6, 0.7])('lands from a dive in from %f m off with his sword out of the floor', off => {
+    const { player, sim } = house('window'), hero = sim.stickman;
+    stand(sim, FRONT - 2.6 - off, UPSTAIRS);
+    player.wait(0.1);
+    hero.take(sim['lay']('sword', hero.ragdoll.centre().x, UPSTAIRS + 1.4));
+    player.wait(0.4);
+    player.hold('run', 0.05);
+    let deepest = 0;
+    for (const [keys, seconds] of [['right', 0.3], [['right', 'up'], 0.1], ['right', 0.9], [[], 1.5]] as const) for (let t = 0; t < seconds; t += 1 / 120) {
+      player.hold(keys as never, 1 / 120);
+      const at = hero.holding!.position(), along = hero.holding!.direction();
+      if (hero.grounded) deepest = Math.max(deepest, hero.ragdoll.floor().height - Math.min(at.y + along.y / 2, at.y - along.y / 2));
+    }
+    expect(hero.ragdoll.centre().x).toBeGreaterThan(FRONT);
+    expect(deepest).toBeLessThan(0.12);
+  });
+
   // across the street with too little speed to get there
   it('lets him fall back into the street if he never gets to it', () => {
     const { player, sim } = house('window');
