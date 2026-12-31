@@ -43,6 +43,36 @@ describe('what he gets up to', () => {
     expect(times).toBeGreaterThan(2);
   });
 
+  it('moonwalks backwards with his feet on the floor, then back to about where he was', () => {
+    const { player, him } = idling(called('Moonwalk')), from = him.ragdoll.centre().x, facing = him.ragdoll.facing;
+    let furthest = 0;
+    while (him.taunting) {
+      player.wait(1 / 60);
+      furthest = Math.max(furthest, -facing * (him.ragdoll.centre().x - from));
+      // gliding, never lifted off the floor
+      expect(Math.min(him.ragdoll.end('nearFoot', 'end').y, him.ragdoll.end('farFoot', 'end').y)).toBeLessThan(him.ragdoll.floor().height + 0.12);
+    }
+    expect(furthest).toBeGreaterThan(0.6);
+    expect(Math.abs(him.ragdoll.centre().x - from)).toBeLessThan(0.5);
+    expect(him.ragdoll.facing).toBe(facing);
+    expectStanding(player.now);
+  });
+
+  it('only moonwalks where there is room behind him', () => {
+    const player = new Playtester({ props: false }), { sim } = player, him = sim.stickman;
+    sim.build({ walls: [{ x: him.ragdoll.centre().x - him.ragdoll.facing * 0.8, y: 0, top: 4 }] });
+    player.wait(0.6);
+    const chosen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      him['bored'] = 99;
+      player.wait(1 / 60);
+      if (him['showing']) chosen.add(him['showing'].taunt.name ?? '');
+      him['showing'] = null;
+    }
+    expect(chosen.size).toBeGreaterThan(3);
+    expect(chosen.has('Moonwalk')).toBe(false);
+  });
+
   it('sits on the floor to sleep, not above it', () => {
     const { player, him } = idling(called('Forty winks'));
     player.wait(4);

@@ -94,7 +94,7 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - `SHOTGUN_COUPS` for somebody on the floor. `Beat.barrel` holds a gun against somebody
 - Arms and legs of two people never collide, and nobody on his feet lifts another (`Simulation.lifts`). `keepApart` holds them apart instead
 - He steps onto small boxes with whichever foot is nearest (`survey`, `footing`, `treadAt`)
-- `idles.ts` is what he gets up to when left alone (`fidget`), by what he holds. `does` are errands at a time (hat, cigarette, sounds), `prop` a toy, `wrists` turns what he holds, `sinks` lets him sit. `belongings` in `shapes.ts` draws it all. The cigarette lasts `CIGARETTE_SECONDS`
+- `idles.ts` is what he gets up to when left alone (`fidget`), by what he holds. `does` are errands at a time (hat, cigarette, sounds), `prop` a toy, `wrists` turns what he holds, `sinks` lets him sit, `glides` slides him along the floor (the moonwalk), only with room for it (`roomFor`). `belongings` in `shapes.ts` draws it all. The cigarette lasts `CIGARETTE_SECONDS`
 - He may blow the smoke off the gun after the last one on screen (`coolOff`, `SMOKE_BLOWN`), never twice in a row and likelier the longer it has been (`unblown`), and so may an enemy. The muzzle is always ahead of him and never points at him (tested in `smoke.test.ts`)
 - `vary` is for looks only and has its own sequence (`mood`), so it changes nothing else. `pick` and `roll` decide what happens
 - `DIVE_SHOT` is a pistol fired in a running jump, `BULLET_DIVE` the slow one. Space with a sword throws it at somebody out of reach. T with a gun pointed at him is `BULLET_LEAN`. Heavy kick while hanging kicks off the wall, and at somebody by an edge kicks him over it (`PUSHED_OFF`)

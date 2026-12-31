@@ -15,6 +15,8 @@ export interface Idle extends Taunt {
   sinks?: true;
   // turns to whoever is watching
   looksOut?: true;
+  // slides him along the floor on his heels, metres a second forwards for every drawing, and only with room for it behind him and before him
+  glides?: number[];
   // only like this
   when?: 'bareheaded' | 'hatted' | 'smoking' | 'notSmoking';
 }
@@ -63,6 +65,10 @@ const juggling = (near: number, far: number): Pose => upright(4, 18, [10, near],
 const [CHORD, STRUMMED, BENT_BACK] = [pose(8, -10, [34, -12, 88], [-22, -40, 74], [-6, 70], [64, 124]), pose(8, 26, [34, -12, 88], [-22, -40, 74], [6, 34], [64, 124]), pose(24, 40, [44, -40, 80], [-10, -70, 50], [10, 40], [96, 140])];
 // seen from the front, with his knuckles on the glass
 const [LISTENING, KNOCKING] = [upright(-4, -4, [70, 128], [-10, 6]), upright(-8, -6, [82, 100], [-10, 6])];
+// up on the toes of one foot, its knee forward, while the other slides back flat, and then the other way round
+const [TOES_NEAR, TOES_FAR] = [pose(4, 10, [26, -22, 50], [-10, -10, 88], [10, 30], [-24, -8]), pose(4, 10, [-10, -10, 88], [26, -22, 50], [-20, -6], [14, 34])];
+const [CROTCH, HAT_TIP, TOES_UP] = [pose(-2, -14, [16, 6, 88], [-8, -10, 88], [64, 150], [-30, 40]), pose(-4, -20, [16, 6, 88], [-8, -10, 88], [100, 200], [-30, 40]), pose(-4, -10, [18, 26, 60], [16, 26, 60], [70, 160], [-40, 30])];
+const MOONWALKING = 0.9;
 
 const SMOKER: Idle[] = [
   // it stays where it is until it has burnt down
@@ -91,6 +97,12 @@ export const IDLES: Record<'fists' | 'blade' | 'pistol' | 'long', Idle[]> = {
     { name: 'Anybody there', looksOut: true, drawings: [LISTENING, LISTENING, KNOCKING, LISTENING, KNOCKING, LISTENING, KNOCKING, LISTENING, LISTENING, LISTENING], seconds: 2.8, does: [[0.62, 'knock'], [1.2, 'knock'], [1.75, 'knock']] },
     // a watch he does not have, and then an ear to it
     { name: 'What time is it', drawings: [upright(-6, -32, [-16, 10], [46, 116]), upright(-8, -34, [-16, 10], [48, 120]), upright(-6, -32, [40, 110], [48, 120]), upright(-6, -32, [48, 118], [48, 120]), upright(8, 14, [-16, 10], [60, 176]), upright(8, 14, [-16, 10], [60, 176]), upright(2, -10, [-16, 10], [-10, 10])], seconds: 3 },
+    // back, and back again the other way, with a flourish at the end
+    {
+      name: 'Moonwalk', whole: true, seconds: 5.2,
+      drawings: [CROTCH, ...times(4, TOES_NEAR, TOES_FAR), HAT_TIP, ...times(4, TOES_FAR, TOES_NEAR), TOES_UP, CROTCH],
+      glides: [0, ...Array<number>(8).fill(-MOONWALKING), 0, ...Array<number>(8).fill(MOONWALKING), 0, 0],
+    },
     { name: 'Stretch', whole: true, drawings: [pose(6, 20, [14, 2, 88], [-10, -12, 88], [120, 200], [110, 196]), pose(16, 34, [14, 2, 70], [-10, -12, 66], [172, 184], [166, 180]), pose(18, 38, [14, 2, 66], [-10, -12, 62], [176, 186], [170, 182]), pose(-4, -30, [18, 4, 88], [-12, -14, 88], [-10, 10], [-24, 0]), pose(-2, 24, [18, 4, 88], [-12, -14, 88], [-20, 20], [-30, 10])], seconds: 3 },
   ],
   pistol: [

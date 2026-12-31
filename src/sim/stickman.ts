@@ -161,6 +161,8 @@ const WALTZING = { chance: 0.3, seconds: 0.9 };
 // with nobody this near, he gets bored after so long, and again after so long
 const ALONE = 9;
 const BORED_SECONDS = 16;
+// how much floor he wants clear past where a moonwalk takes him
+const GLIDING_ROOM = 0.4;
 const FIDGET_SECONDS = 22;
 export const CIGARETTE_SECONDS = 90;
 // between one curl of smoke and the next
@@ -1851,7 +1853,7 @@ export class Stickman {
     this.dragging = this.caught();
     this.draggingTime = this.dragging ? this.draggingTime + dt : 0;
     this.ragdoll.loose = this.cramped || this.footing !== null || this.draggingTime > JAMMED_SECONDS;
-    this.ragdoll.grip((this.action !== 'walk' || this.gait < 0.3) && this.action !== 'crawl' && this.action !== 'slide' && this.action !== 'skid' && !this.rung && !this.dragging && !(this.low && this.kicking), this.stepping);
+    this.ragdoll.grip((this.action !== 'walk' || this.gait < 0.3) && this.action !== 'crawl' && this.action !== 'slide' && this.action !== 'skid' && this.moonwalk === null && !this.rung && !this.dragging && !(this.low && this.kicking), this.stepping);
     this.ragdoll.drive(this.target, dt);
     this.turned = (this.target.torso - before.torso) * Math.PI / 180 / dt;
     this.balance();
@@ -3711,7 +3713,7 @@ export class Stickman {
     if (this.bored < BORED_SECONDS) return;
     this.bored = BORED_SECONDS - FIDGET_SECONDS;
     const now = { bareheaded: !this.hat, hatted: this.hat !== null, smoking: this.cigarette !== null, notSmoking: this.cigarette === null };
-    this.fidgeted = this.vary(idlesFor(this.holding?.kind).filter(({ when }) => !when || now[when]), this.fidgeted);
+    this.fidgeted = this.vary(idlesFor(this.holding?.kind).filter(idle => (!idle.when || now[idle.when]) && this.roomFor(idle, around)), this.fidgeted);
     this.showing = { taunt: this.fidgeted, time: 0 };
     this.startBlend(0.18);
   }
@@ -3781,6 +3783,27 @@ export class Stickman {
     if (!wrists) return wrist!;
     const at = Math.min(time / seconds * wrists.length, wrists.length - 1), from = wrists[Math.floor(at)]!;
     return from + ((wrists[Math.floor(at) + 1] ?? from) - from) * (at % 1);
+  }
+
+  // how fast he slides along the floor on his heels, forwards, while showing off
+  private get moonwalk(): number | null {
+    const glides = this.showing?.taunt.glides;
+    if (!glides) return null;
+    return glides[Math.min(glides.length - 1, Math.floor(this.showing!.time / this.showing!.taunt.seconds * glides.length))]!;
+  }
+
+  // nothing in the way of how far he slides either way, a bit further off than that
+  private roomFor({ glides, seconds }: Idle, around: Surroundings): boolean {
+    if (!glides) return true;
+    let at = 0, back = 0, ahead = 0;
+    for (const speed of glides) {
+      at += speed * seconds / glides.length;
+      back = Math.min(back, at);
+      ahead = Math.max(ahead, at);
+    }
+    const { x } = this.ragdoll.end('torso', 'end'), { facing } = this.ragdoll, floor = this.ragdoll.floor().height;
+    return [0.3, 1.2].every(up => [back - GLIDING_ROOM, ahead + GLIDING_ROOM].every(to => around.open({ x, y: floor + up }, { x: x + facing * to, y: floor + up })))
+      && [back - GLIDING_ROOM, ahead + GLIDING_ROOM].every(to => Math.abs(this.ragdoll.floorAt(x + facing * to) - floor) < 0.05);
   }
 
   // what he plays with, and for how long he has
@@ -5140,6 +5163,7 @@ export class Stickman {
     }
     if (airborne ? direction === 0 : !this.grounded) return;
     if (this.action === 'skid') return this.drift(0, SKID_GRIP);
+    if (this.moonwalk !== null) return this.drift(this.ragdoll.facing * this.moonwalk);
     if (this.attack?.phase !== 'recover' && this.attack?.strikes[0]!.move.whirls && !airborne && this.action !== 'slide') return this.drift(this.ragdoll.facing * lungeOf(this.attack));
     if (this.attack?.strikes[0]!.move.awaits && this.attack.phase !== 'recover') return this.settle(this.diver ? this.landingOf(this.diver) : this.ragdoll.end('torso', 'end').x);
     if (this.action === 'slide') return this.drift(this.ragdoll.facing * RUN_SPEED * (1 - 0.8 * clamp01(this.actionTime / SLIDE_SECONDS)));
