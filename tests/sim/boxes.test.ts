@@ -118,3 +118,20 @@ it.each(['heavyKick', 'lightKick', 'heavyPunch'] as const)('a wall in front of h
   }
   expect(phases).not.toContain('windUp');
 });
+
+it('a box that tumbles in between his feet while he is busy with a blow does not lift his hips up off them', () => {
+  const player = new Playtester({ props: false }), { sim } = player, hero = sim.stickman;
+  player.wait(0.5);
+  const hips = hero.ragdoll.end('torso', 'end').y;
+  // he means to stay where he is and not step onto it
+  hero['survey'] = () => void (hero['footing'] = null);
+  sim['addCrate'](hero.ragdoll.end('torso', 'end').x, 0.5, 0.5);
+  sim.props.at(-1)!.body.setAngle(Math.PI / 4);
+  let highest = 0;
+  for (let i = 0; i < 0.6 * 120; i++) {
+    player.hold(i % 30 === 0 ? 'lightPunch' : [], 1 / 120);
+    highest = Math.max(highest, hero.ragdoll.end('torso', 'end').y - hips);
+  }
+  // only as far as his legs splay over it
+  expect(highest).toBeLessThan(0.2);
+});

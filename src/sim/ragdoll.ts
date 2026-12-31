@@ -45,6 +45,8 @@ const NUDGE = 0.05;
 const SKIMMING = 2 * NUDGE;
 // how far down he looks for a floor
 const FLOOR_BELOW = 12, STEPS_ABOVE = 0.8;
+// how far into a floor a foot may have sunk and still be on it
+const SOLE = 0.25;
 const LIFELESS = 0.004;
 const LIFELESS_BEND = 160;
 const LIMP_WAIST = [-15, 40] as const;
@@ -884,6 +886,12 @@ export class Ragdoll {
   // what is under him that far to the side, a step or two up or down from where he is
   floorAt(x: number): number {
     return this.carried ?? this.floorUnder(x, this.floor().height + STEPS_ABOVE).height;
+  }
+
+  // the highest of whatever is right under his feet
+  underFeet(): number {
+    const feet = (['nearFoot', 'farFoot'] as const).filter(foot => this.own.includes(foot));
+    return feet.length === 0 ? -Infinity : Math.max(...feet.map(foot => this.end(foot, 'end')).map(({ x, y }) => this.floorUnder(x, y + SOLE).height));
   }
 
   private floorUnder(x: number, y: number): { height: number; material: Material } {

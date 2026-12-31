@@ -5123,7 +5123,8 @@ export class Stickman {
     }
     if (this.dragging && this.gait === 0) return this.holdHips(hipHeight(this.target) + LIMB_RADIUS);
     // a blow never takes him down on his knees
-    if (this.attack && this.action === 'idle' && this.grounded && !this.lame) return this.holdHips(hipHeight(this.target) + LIMB_RADIUS, STRIKING_SUPPORT);
+    // and whatever comes up between his legs, a box tumbling about, lifts him off neither foot
+    if (this.attack && this.action === 'idle' && this.grounded && !this.lame) return this.holdHips(hipHeight(this.target) + LIMB_RADIUS, STRIKING_SUPPORT, Math.min(this.ragdoll.floor().height, this.ragdoll.underFeet()));
     if (this.low && this.grounded) return this.holdHips(Math.min(hipHeight(this.target) + LIMB_RADIUS, this.kicking ? this.leaningHips() : Infinity));
     if (this.action === 'slide') return this.holdHips(SLIDING_HIPS);
     if (this.action === 'skid') return this.holdHips(hipHeight(this.ragdoll.pose()) + LIMB_RADIUS);
