@@ -1,4 +1,5 @@
 import { type Elevator, LIFT } from './elevator.ts';
+import { walks } from './fighter.ts';
 import { isGun, type Item, type ItemKind } from './items.ts';
 import type { Way } from './level.ts';
 import { PAINKILLERS } from './painkillers.ts';
@@ -133,7 +134,7 @@ export class Hero {
     const fallen = foes.find(one => one.action === 'down' && !this.barricaded(sim, one));
     if (fallen && this.off(fallen, x) < 2) return this.because('stomps', this.off(fallen, x) > 0.5 ? onwards(fallen.ragdoll.centre().x) : { ...NO_INPUT, heavyKick: tap });
     if (stickman.mending) return NO_INPUT;
-    const kit = stickman.health < HURT && sim.kits.filter(one => this.fancies(one)).filter(({ left, at, floor: under }) => left > 0 && Math.abs(under - floor) < 0.3 && Math.abs(at.x - x) < WORTH_IT).sort((a, b) => Math.abs(a.at.x - x) - Math.abs(b.at.x - x))[0];
+    const kit = stickman.health < HURT && sim.kits.filter(one => this.fancies(one)).filter(({ left, at, floor: under }) => left > 0 && Math.abs(under - floor) < 0.3 && Math.abs(at.x - x) < WORTH_IT && walks(x, at.x, floor + 1, under, sim)).sort((a, b) => Math.abs(a.at.x - x) - Math.abs(b.at.x - x))[0];
     if (kit) this.errands.set(kit, (this.errands.get(kit) ?? 0) + 1);
     if (kit) return this.because('goes for a kit', Math.abs(kit.at.x - x) > 0.4 ? this.go(sim, kit.at.x, x, floor, tap) : { ...NO_INPUT, interact: tap });
     const cabinet = stickman.painkillers < PAINKILLERS.most && sim.decor.filter(one => one.pills > 0 && this.fancies(one) && Math.abs(one.floor - floor) < 0.3 && Math.abs(one.x - x) < TEMPTING)[0];

@@ -87,6 +87,21 @@ describe('somebody who only knows the keys', () => {
     expect(sim.stickman.health).toBeGreaterThan(60);
   });
 
+  it('leaves a health kit on the far side of a stairwell alone, rather than turn back for it on every step', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), { ragdoll } = sim.stickman;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    const { x } = ragdoll.centre(), y = ragdoll.floor().height, from = x + 1, to = from + 4.5, high = y + 2.7;
+    sim.build({ stairs: [{ from, to, low: y, high, up: 1, steps: 15 }], grounds: [{ from: to, to: to + 9, y: high }], platforms: [{ from: x - 4, to: from + 0.5, y: high, thickness: 0.24 }], fittings: [{ kind: 'healthKit', x: from, y: high }] });
+    sim.stickman.health = 50;
+    let i = 0;
+    while (i < 20 / STEP && ragdoll.centre().x < to + 3) {
+      sim.step(hero.press(sim));
+      i++;
+    }
+    expect(i * STEP).toBeLessThan(5);
+  });
+
   // the way somebody plays who has the keys under his fingers
   // the first minutes of this one go past drops high enough to come down from
   it('runs, flies and slides at them, and comes down on them from above', () => {
@@ -254,7 +269,10 @@ describe('somebody who only knows the keys', () => {
     const { sim, x, floor } = upThere(), { stickman } = sim, { ragdoll } = stickman;
     sim.build({ solids: [{ from: x + 0.7, to: x + 0.9, low: floor + 2.3, high: floor + 9 }] });
     for (let i = 0; i < 2 / STEP && stickman.action !== 'air'; i++) sim.step({ ...NO_INPUT, right: true, run: i === 0 });
-    for (let i = 0; i < 2.5 / STEP; i++) sim.step(NO_INPUT);
+    for (let i = 0; i < 2.5 / STEP; i++) {
+      sim.step(NO_INPUT);
+      if (ragdoll.limp) expect(['down', 'rise']).toContain(stickman.action);
+    }
     expect(stickman.feet().y).toBeLessThan(floor + 0.5);
     expect(ragdoll.end('torso', 'end').y).toBeLessThan(floor + 1.2);
   });
