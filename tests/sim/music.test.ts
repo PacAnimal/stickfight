@@ -46,6 +46,21 @@ describe('the score', () => {
     expect(heard(0.5)).not.toContain('brass');
     expect(heard(0.5)).toContain('bass');
   });
+
+  it('has guitars only for a mob, however tense it is', () => {
+    expect(volumeOf('guitar', 1)).toBe(0);
+    expect(volumeOf('guitar', 0.6, 1)).toBe(1);
+  });
+
+  it('has guitars in every bar, with power chords on the root and chugs in between', () => {
+    for (let count = 0; count < SONG.length; count++) {
+      const notes = Array.from({ length: ROWS }, (_, row) => notesAt(count * ROWS + row).filter(({ layer }) => layer === 'guitar')), root = notes[0]![0]!.pitch;
+      expect(root % 12).toBe(pitchOf(CHORDS[SONG[count]!.chord].notes[0]!) % 12);
+      expect(notes[0]!.map(({ pitch }) => pitch - root)).toEqual([0, 7, 12]);
+      expect(notes.flat().filter(({ muted }) => muted).length).toBeGreaterThan(3);
+      for (const [row, strokes] of notes.entries()) for (const { rows } of strokes) expect(row + rows).toBeLessThanOrEqual(ROWS);
+    }
+  });
 });
 
 describe('the tension', () => {
@@ -101,5 +116,26 @@ describe('the tension', () => {
     player.sim.sendIn({ x: 5 });
     for (let i = 0; i < 30; i++) least = Math.min(least, wait(0.1));
     expect(least).toBeGreaterThan(fight * 0.7);
+  });
+
+  it('lets the guitars in for five of them after him, and not for four, or for those who have not noticed him', () => {
+    const { player, tension, wait } = watch(), { sim } = player;
+    sim.stickman.health = 1e6;
+    for (const x of [5, 6, -5, -6]) sim.sendIn({ x }).health = 1e6;
+    for (const x of [30, 31, 32]) sim.sendIn({ x, alert: false });
+    wait(0.5);
+    expect(tension.fury).toBe(0);
+    sim.sendIn({ x: 7 }).health = 1e6;
+    wait(0.1);
+    expect(tension.fury).toBe(1);
+    // stays a moment when one of them falls, and then fades
+    sim.crew.at(-1)!.figure.health = 0;
+    wait(2);
+    expect(tension.fury).toBe(1);
+    wait(3);
+    expect(tension.fury).toBeGreaterThan(0);
+    expect(tension.fury).toBeLessThan(1);
+    wait(4);
+    expect(tension.fury).toBe(0);
   });
 });

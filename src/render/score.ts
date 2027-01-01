@@ -2,10 +2,10 @@
 // and how tense it is decides which of them are heard.
 export const TEMPO = 108, ROWS = 16;
 
-export type Layer = 'drone' | 'horn' | 'sub' | 'bass' | 'strings' | 'brass' | 'snares' | 'drums';
+export type Layer = 'drone' | 'horn' | 'sub' | 'bass' | 'strings' | 'brass' | 'guitar' | 'snares' | 'drums';
 export type Drum = 'kick' | 'snare' | 'tom' | 'crash';
-// rows is how long it lasts
-export interface Note { layer: Layer; pitch: number; rows: number }
+// rows is how long it lasts, and a muted one has the palm of a hand on the strings
+export interface Note { layer: Layer; pitch: number; rows: number; muted?: true }
 export interface Hit { layer: 'snares' | 'drums'; drum: Drum; volume: number }
 
 type ChordName = 'Dm' | 'Bb' | 'Gm' | 'A' | 'F' | 'C';
@@ -45,6 +45,12 @@ const PHRASE = 4;
 // root, fifth or octave
 const SAWS = '1.11511.1.118151';
 
+// what the guitars do in each bar of a phrase: X is a power chord that rings, x a chug on the lowest string, and u the chord a semitone up, which wants back down
+const RIFFS = ['X.xxxxX.xxxxX.xx', 'X.xxxxX.xxX.X.xx', 'X.xxxxX.xxxxX.xx', 'X..X..X.xxxxX.u.'];
+// the lowest string, tuned down
+const LOWEST = 33;
+const POWER_CHORD = [0, 7, 12];
+
 const STEPS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 // as a MIDI number
 export function pitchOf(name: string): number {
@@ -60,6 +66,15 @@ function noteAt(row: number, line: string, layer: Layer): Note[] {
   return [{ layer, pitch: pitchOf(name), rows: (next < 0 ? ROWS : next) - row }];
 }
 
+function riffAt(row: number, riff: string, chord: Chord): Note[] {
+  const stroke = riff[row]!;
+  if (stroke === '.') return [];
+  const root = LOWEST + (pitchOf(chord.notes[0]!) - LOWEST + 12) % 12;
+  if (stroke === 'x') return [{ layer: 'guitar', pitch: root, rows: 1, muted: true }];
+  const next = [...riff].findIndex((other, i) => i > row && other !== '.');
+  return POWER_CHORD.map(up => ({ layer: 'guitar', pitch: root + up + Number(stroke === 'u'), rows: (next < 0 ? ROWS : next) - row }));
+}
+
 export function notesAt(at: number): Note[] {
   const row = at % ROWS, count = Math.floor(at / ROWS), { chord, bass, brass } = SONG[count % SONG.length]!, { notes, horn, sub } = CHORDS[chord];
   // the low strings saw away at the root and the fifth, and lean on every beat
@@ -67,6 +82,7 @@ export function notesAt(at: number): Note[] {
   return [
     ...(row === 0 ? notes.map((name): Note => ({ layer: 'drone', pitch: pitchOf(name), rows: ROWS })) : []),
     ...noteAt(row, horn[Math.floor(count / PHRASE) % 2]!, 'horn'), ...noteAt(row, sub, 'sub'), ...noteAt(row, bass, 'bass'), ...noteAt(row, brass, 'brass'),
+    ...riffAt(row, RIFFS[count % PHRASE]!, CHORDS[chord]),
     ...(saws === '.' ? [] : [{ layer: 'strings' as const, pitch: string, rows: 1 }]),
   ];
 }
@@ -77,12 +93,14 @@ export function hitsAt(at: number): Hit[] {
 }
 
 // from where to where on the way from calm (0) to a brawl (1) each layer comes in, or goes
-const HEARD: Record<Layer, { from: number; to: number; least: number; most: number }> = {
+const HEARD: Record<Exclude<Layer, 'guitar'>, { from: number; to: number; least: number; most: number }> = {
   drone: { from: 0.2, to: 1, least: 1, most: 0.55 }, horn: { from: 0.1, to: 0.55, least: 1, most: 0 }, sub: { from: 0.1, to: 0.6, least: 1, most: 0 },
   snares: { from: 0.1, to: 0.85, least: 0, most: 1 }, bass: { from: 0.05, to: 0.6, least: 0, most: 1 }, strings: { from: 0.2, to: 0.75, least: 0, most: 1 }, drums: { from: 0.25, to: 0.8, least: 0, most: 1 }, brass: { from: 0.5, to: 0.95, least: 0, most: 1 },
 };
-export const LAYERS = Object.keys(HEARD) as Layer[];
-export function volumeOf(layer: Layer, tension: number): number {
+export const LAYERS: Layer[] = [...Object.keys(HEARD) as (keyof typeof HEARD)[], 'guitar'];
+// the guitars do not care how tense it is, only whether there is a mob
+export function volumeOf(layer: Layer, tension: number, fury = 0): number {
+  if (layer === 'guitar') return fury;
   const { from, to, least, most } = HEARD[layer];
   return least + (most - least) * Math.min(1, Math.max(0, (tension - from) / (to - from)));
 }

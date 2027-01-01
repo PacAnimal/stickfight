@@ -253,7 +253,7 @@ export class GameScene extends Phaser.Scene {
     if (this.manual || this.sound.locked || !(this.sound instanceof Phaser.Sound.WebAudioSoundManager) || this.sound.context.state !== 'running') return;
     this.music ??= new Music(this.sound.context, this.sound.destination);
     const { stickman } = this.sim;
-    this.music.update(this.demo ? 1 : this.tension.value, !this.demo && (stickman.slowed || stickman.dead));
+    this.music.update(this.demo ? 1 : this.tension.value, this.demo ? 0 : this.tension.fury, !this.demo && (stickman.slowed || stickman.dead));
   }
 
   // slows down and picks up again within a moment
