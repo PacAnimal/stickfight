@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Vec2 } from 'planck';
 import { BAT_KILLS, COUPS_DE_GRACE, EXTINGUISHER_KILLS, FIST_KILLS, FLOOR_STABS, PISTOL_KILLS, RIFLE_KILLS, SHOTGUN_KILLS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
@@ -75,6 +76,29 @@ describe('nothing looks broken', () => {
     }
     expect(say(watch.found)).toEqual([]);
   });
+});
+
+// what is torn off and held up for him to see is not still on, however close to the stump it is held
+it('says nothing of an arm torn off and held next to where it was, in Lend me a hand', () => {
+  const player = new Playtester({ props: false, seed: 2 }), { sim } = player, watch = new JankWatch(), duel = FIST_KILLS.find(({ name }) => name === 'Lend me a hand')!;
+  player.wait(0.2);
+  const foe = sim.sendIn({ x: 0.75, fights: false, health: 5 });
+  player.play('right 0.02, wait 0.35');
+  sim.stickman.duelWith = () => duel;
+  player.hold('lightPunch', 0.02);
+  let severed = false;
+  for (let i = 0; i < 2.5 / STEP; i++) {
+    player.wait(STEP);
+    // as if it were held right up against the stump
+    severed ||= foe.ragdoll.lost.includes('nearUpperArm');
+    if (severed && sim.stickman.attack?.duel) {
+      const arm = foe.ragdoll.bodies.nearUpperArm, stump = foe.ragdoll.end('torso', 'start');
+      arm.setPosition(new Vec2(stump.x, stump.y - 0.15));
+    }
+    watch.look(sim);
+  }
+  expect(severed).toBe(true);
+  expect(say(watch.found).filter(line => line.includes('still seems'))).toEqual([]);
 });
 
 describe('nothing looks broken over somebody on the floor', () => {

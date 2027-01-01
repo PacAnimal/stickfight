@@ -229,7 +229,9 @@ export class JankWatch {
       if (sim.time - time > LETS_GO.seconds + 0.005) continue;
       // a body that tumbles may well pass it again
       piece.away = Math.max(piece.away, distance(figure.ragdoll.end(bone, 'start'), figure.ragdoll.end(parent!, attach)));
-      if (Math.abs(sim.time - time - LETS_GO.seconds) > 0.005 || figure.ragdoll.lying || figure.ragdoll.lost.includes(SKELETON[bone].parent!)) continue;
+      // or torn off and in somebody's hands, which is there for all to see
+      const wielded = figures.some(({ attack }) => attack?.duel?.foe === figure && attack.duel.plan.beats.some(({ rips }) => rips === bone));
+      if (Math.abs(sim.time - time - LETS_GO.seconds) > 0.005 || wielded || figure.ragdoll.lying || figure.ragdoll.lost.includes(SKELETON[bone].parent!)) continue;
       if (piece.away < LETS_GO.distance) this.report(sim, `enemy ${figure.number}`, `still seems to have his ${bone}, never more than ${piece.away.toFixed(2)} m from where it was cut off`);
     }
   }
