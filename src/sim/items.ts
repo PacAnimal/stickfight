@@ -439,6 +439,8 @@ export class Door {
   // how high up bullets went through it
   readonly holes: number[] = [];
   readonly body: Body;
+  // whoever took it off its hinges
+  felledBy: object | null = null;
   private strength = DOOR_STRENGTH;
   private seconds = DOOR_SECONDS;
 

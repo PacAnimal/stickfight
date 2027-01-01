@@ -324,6 +324,8 @@ const TOPPLED_SECONDS = 1;
 const TOPPLING_TENSION = 0.5;
 // a bullet in the leg brings a runner down
 const TRIPPING_SPEED = 2.5;
+// what his own blunders do to him, as shares of full health: less and less from half, and never below the least
+const BLUNDERING = { half: 0.5, least: 0.05 };
 const LIMP_PACE = 0.6;
 const DRAG_PACE = 0.42;
 // presses this close together are one attack
@@ -845,6 +847,8 @@ export class Stickman {
   private mood: number;
   // which way he is about to go over, if he is
   private toppled = 0;
+  // went over by his own doing, and is not up yet
+  private blundered = false;
   // which way he is sent, bent double
   private buckled = 0;
   // where his feet are planted during a blow
@@ -986,10 +990,24 @@ export class Stickman {
     this.hurt({ ...blow, damage: harm, launch: [Math.max(0, Math.min(push, Math.max(push, SHOT_SPEED) - speed)), up + (blast - 1) * BLAST_LIFT], knockdown: blow.knockdown || power > BLASTING || (spot === 'leg' && running), shot: spot === 'chest' && power <= BLASTING }, direction, around);
   }
 
+  // his own fault: funny, and never the end of him
+  blunder(blow: Blow, direction: number, around: Surroundings): void {
+    this.hurt({ ...blow, damage: this.bearable(blow.damage) }, direction, around);
+    this.blundered = true;
+  }
+
+  // all of it down to half of his health, and from there less and less the nearer he gets to the least it leaves him
+  private bearable(damage: number): number {
+    const half = this.fullHealth * BLUNDERING.half, least = this.fullHealth * BLUNDERING.least, above = Math.min(damage, Math.max(0, this.health - half));
+    const left = Math.max(0, this.health - above - least), share = left / (half - least);
+    return above + left - left / (1 + share * (damage - above) / (half - least));
+  }
+
   // y is how high it hit him, if that matters
   hurt({ damage, launch: [away, up], spin, knockdown: floors, pins, doubles = false, topples = false, rocks = false, buckles = false, shot = false, flings = false }: Blow, direction: number, around: Surroundings, y = Infinity): void {
     if (this.untouchable) return;
     if (!shot) this.shotWith = null;
+    this.blundered = false;
     this.stunned = 0;
     // nobody reels without a floor under him
     const knockdown = floors || this.action === 'air' || this.hold !== null || this.rung !== null || this.rising !== null;
@@ -2006,6 +2024,7 @@ export class Stickman {
   }
 
   private startGetUp({ up, left, right, lightKick, heavyKick }: Input, around: Surroundings): void {
+    this.blundered = false;
     const headSide = this.ragdoll.end('head', 'end').x > this.ragdoll.end('torso', 'end').x ? 1 : -1;
     const side = Number(right) - Number(left);
     const push: Push = up || side === 0 ? 'up' : side === headSide ? 'head' : 'feet', kicks = (lightKick || heavyKick) && (up || side !== 0) && !this.guard;
@@ -4311,7 +4330,7 @@ export class Stickman {
   // into a wall or the floor, with nothing he could do about it
   crashed(damage: number): void {
     if (this.untouchable) return;
-    this.health = Math.max(0, this.health - damage);
+    this.health = Math.max(0, this.health - (this.blundered ? this.bearable(damage) : damage));
     this.rattled ||= damage >= HARD_KNOCK;
   }
 

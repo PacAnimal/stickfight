@@ -70,3 +70,37 @@ describe('enemies behind shut doors', () => {
     }
   });
 });
+
+describe('running in under a door he kicked down himself', () => {
+  const run = (seed: number, health: number): { fell: boolean; left: number } => {
+    const player = new Playtester({ props: false, seed }), { sim } = player, { stickman } = sim, x = 3 + seed * 0.1;
+    sim.build({ ledges: [{ x: 30, y: 9, side: 1, wall: false }], things: [{ kind: 'door', x, y: 0, loose: true }] });
+    player.goTo(x - 0.7);
+    stickman.health = health;
+    player.hold('lightKick', 0.05);
+    player.wait(0.2);
+    const frames = player.hold(['right', 'run'], 2);
+    expect(sim.doors[0]!.fallen).not.toBeNull();
+    return { fell: frames.some(({ action }) => action === 'down'), left: stickman.health };
+  };
+  const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
+
+  it('seldom knocks him over, but it does happen', () => {
+    const falls = SEEDS.map(seed => run(seed, 100)).filter(({ fell }) => fell);
+    expect(falls.length).toBeGreaterThan(1);
+    expect(falls.length).toBeLessThan(SEEDS.length / 4);
+    for (const { left } of falls) expect(left).toBeLessThan(100);
+  });
+
+  it('hurts less and less from half of his health down, and never takes the last 5%', () => {
+    const lost = [100, 50, 35, 20, 10, 5, 1].map(health => {
+      const falls = SEEDS.map(seed => run(seed, health)).filter(({ fell }) => fell);
+      expect(falls.length).toBeGreaterThan(0);
+      for (const { left } of falls) expect(left).toBeGreaterThanOrEqual(Math.min(health, 5));
+      return health - Math.min(...falls.map(({ left }) => left));
+    });
+    for (let i = 1; i < 6; i++) expect(lost[i]!).toBeLessThan(lost[i - 1]!);
+    expect(lost[4]).toBeGreaterThan(0);
+    expect(lost.slice(5)).toEqual([0, 0]);
+  });
+});

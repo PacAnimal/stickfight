@@ -154,6 +154,8 @@ const DOOR_SWUNG: Blow = { damage: 12, launch: [2.6, 1.2], spin: 1.6, knockdown:
 // how near a load of shot has to be to take a door with it
 const BLASTING_REACH = 5;
 const DOOR_FELL: Blow = { damage: 22, launch: [1.4, 0.3], spin: 2.4, knockdown: true };
+// how often somebody who runs in under a door he took down himself gets it on his head
+const OWN_DOOR_CHANCE = 0.15;
 const DOOR_FLEW: Blow = { damage: 40, launch: [4.6, 1.8], spin: 3.4, knockdown: true };
 const LONGEST_FLIGHT = 7, RUNWAY_STEP = 0.2;
 // how fast somebody has to fly through something behind him, and how hard that and a bullet is on it
@@ -1199,6 +1201,7 @@ export class Simulation implements Surroundings {
     if (door.barred) return this.emit({ kind: 'thud', x: door.x, y: blow.y, strength: 6, material: 'wood' });
     if (blow.blasted) this.breakGlass(door, way);
     door.kickOpen(way, this.runway(door, way), blow.blasted ? blow.y - door.y : null);
+    if (door.fallen) door.felledBy = by;
     this.emit({ kind: 'door', open: true, kicked: true, direction: way, x: door.x, ...blow, ...(door.fallen && { torn: true as const }) });
     if (!door.fallen) for (const victim of this.behind(door, by)) {
       const { x } = victim.ragdoll.centre();
@@ -1243,7 +1246,10 @@ export class Simulation implements Surroundings {
       if (door.step(STEP)) this.emit({ kind: 'doorFall', x: door.middle, y: door.y, way: door.way, strength: 6 });
       if (door.fallen) for (const victim of this.behind(door, null)) {
         if (!door.falls(victim.ragdoll)) continue;
-        victim.hurt(door.fallen.hole === null ? DOOR_FELL : DOOR_FLEW, door.way, this);
+        const blow = door.fallen.hole === null ? DOOR_FELL : DOOR_FLEW, own = door.felledBy === victim;
+        if (own && this.luck(this.steps) > OWN_DOOR_CHANCE) continue;
+        if (own) victim.blunder(blow, door.way, this);
+        else victim.hurt(blow, door.way, this);
         this.emit({ kind: 'thud', ...point(victim.ragdoll.end('head', 'end')), strength: 6, material: 'flesh' });
       }
     }
