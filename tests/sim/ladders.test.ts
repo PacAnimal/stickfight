@@ -215,3 +215,17 @@ describe('taking hold of one', () => {
     expect(player.now.action).toBe('idle');
   });
 });
+
+// with rock right next to the shaft, which he swings into on his way through
+it.each([0.45, 0.6, 0.75, 0.9])('whoever is knocked off it halfway through the floor lands on the one below, with rock %f m away', gap => {
+  for (const height of [3.3, 3.6, 3.9, 4.2]) for (const way of [1, -1] as const) {
+    const player = below(), { sim } = player, { stickman } = sim;
+    sim.build({ solids: [{ from: X + gap, to: X + 20, low: -5, high: FLOOR }] });
+    climbTo(player, height);
+    stickman.hurt({ damage: 1, launch: [1.5, 1], spin: 2, knockdown: true }, way, sim);
+    player.hold('right', 1.5);
+    player.wait(3);
+    expect(player.now.centre.y).toBeGreaterThan(0);
+    expect(stickman.ragdoll.ghost).toBe(false);
+  }
+});

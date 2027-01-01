@@ -196,6 +196,8 @@ const RISING_PULL = { stiffness: 900, damping: 60, most: 320 };
 // how near a ladder he has to be, how fast he goes on it, and how near either end he can walk off it
 // hips this far above the foot of a ladder, and what he is stuck in is the floor above
 const THROUGH_THE_TOP = 1.3;
+// with all of him this far below the top of a floor he is through it, metres
+const OUT_BELOW = 0.35;
 // how high over the floor he has to be to come down on somebody, how near the top to come up through it, how fast, how far up a fist reaches a chin, and how far to the side it reaches
 const LADDER_FIGHT = { meets: 1.9, over: 1.9, under: 0.95, done: 0.3, bursts: 5.5, stamps: 4.6, chin: 0.9, reach: 0.4, touch: 0.25 };
 // over is how high above the top of it he may stand, on a crate that ended up there
@@ -882,6 +884,8 @@ export class Stickman {
   rung: { ladder: Ladder; hips: number; off: number; speed: Point; steered: number | null; blow: { kind: LadderBlow; time: number; struck: Set<Stickman> } | null; sliding: number; aim: { figure: Stickman | null; time: number; fires: boolean } | null } | null = null;
   // on his way down through a floor
   private sinks = false;
+  // the top of the floor he sinks through
+  private sinksFrom = 0;
   private leap: Leap | null = null;
   // on his way through it
   private opening: Opening | null = null;
@@ -1566,7 +1570,8 @@ export class Stickman {
     const jumpPressed = input.up && !this.held.up;
     const interactPressed = input.interact && !this.held.interact;
     this.actionTime += dt;
-    if (this.sinks && !this.ragdoll.embedded) this.release();
+    // what else of him is in the ground by then, rock next to the shaft, he is pushed out of
+    if (this.sinks && (!this.ragdoll.embedded || this.ragdoll.highest() < this.sinksFrom - OUT_BELOW)) this.release();
     this.wear(around);
     this.slowTime(around);
     this.burn(dt, around);
@@ -2748,6 +2753,7 @@ export class Stickman {
   private release(): void {
     if (this.ragdoll.ghost) this.sinceHold = 0;
     // half through the floor at the top of a ladder he falls the rest of the way, whatever made him let go
+    if (this.rung) this.sinksFrom = this.rung.ladder.to;
     this.sinks = this.ragdoll.ghost = this.rung !== null && this.ragdoll.end('torso', 'end').y > this.rung.ladder.from + THROUGH_THE_TOP && this.ragdoll.embedded;
     this.hold = this.rung = this.rising = this.opening = null;
   }

@@ -926,6 +926,10 @@ export class Ragdoll {
     return Math.min(...this.own.map(name => this.end(name, 'end').y)) - LIMB_RADIUS;
   }
 
+  highest(): number {
+    return Math.max(...this.own.flatMap(name => [this.end(name, 'start').y, this.end(name, 'end').y])) + LIMB_RADIUS;
+  }
+
   // whatever is under the hips
   floor(): { height: number; material: Material } {
     if (this.carried !== null) return { height: this.carried, material: 'steel' };
