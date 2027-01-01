@@ -606,6 +606,8 @@ const FREE_ARM: Arm = [62, 84];
 // prone is the share of it that gets to somebody flat on the floor
 const BLASTED = { damage: 88, floors: 0.3, prone: 0.35 };
 const TAKING_COVER: Blow['launch'] = [2.8, 1.3];
+// how much faster what a grenade tears off goes than he does, m/s
+const BLOWN_AWAY = [3, 2] as const;
 const BLOWN_OFF: Exclude<BoneName, 'torso'>[][] = [['nearForearm', 'farShin'], ['farUpperArm', 'nearShin'], ['nearThigh'], ['farUpperArm'], ['head', 'nearForearm']];
 const BEHIND = 0.12;
 const REACH_SECONDS = 0.2;
@@ -3504,7 +3506,13 @@ export class Stickman {
     const blow = { damage: torn ? MAX_HEALTH : BLASTED.damage * force * this.feels * (low ? BLASTED.prone : 1), launch: [2 + 5 * force, 1.5 + 4 * force], spin: 5 * force, knockdown: force > BLASTED.floors } satisfies Blow;
     if (low || this.dead) this.trodden(blow, direction);
     else this.hurt(blow, direction, around);
-    if (torn && whole) for (const bone of this.pick(BLOWN_OFF)) this.sever(bone, direction, around);
+    if (!torn || !whole) return;
+    for (const bone of this.pick(BLOWN_OFF)) this.sever(bone, direction, around);
+    // off faster than the rest of him, or it looks as if it were still on
+    for (const name of this.ragdoll.lost) {
+      const body = this.ragdoll.bodies[name];
+      body.setLinearVelocity(body.getLinearVelocity().clone().add(new Vec2(direction * BLOWN_AWAY[0], BLOWN_AWAY[1])));
+    }
   }
 
   // at somebody too far away to cut

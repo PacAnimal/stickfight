@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { belongings } from '../../src/render/shapes.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
+import { SKELETON, type BoneName } from '../../src/sim/skeleton.ts';
 import type { Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact, expectStanding } from './helpers.ts';
 
@@ -191,6 +192,24 @@ describe('an enemy with grenades', () => {
     };
     expect(hurt(true)).toBeGreaterThan(5);
     expect(hurt(true)).toBeLessThan(hurt(false) / 2);
+  });
+
+  it.each([0, 1, 2, 3, 4])('blows off what it tears off him well clear of the rest of him, thrown against a wall, seed %i', seed => {
+    const player = new Playtester({ props: false, seed }), foe = post(player, 4);
+    const { x } = foe.ragdoll.centre();
+    player.sim.build({ walls: [{ x: x - 0.57, y: 0, top: 3.28 }] });
+    player.sim['explode']({ x: x + 0.1, y: 0.1 });
+    const { lost } = foe.ragdoll;
+    expect(lost.length).toBeGreaterThan(0);
+    const piece = lost.find(bone => !lost.includes(SKELETON[bone].parent as BoneName))!, { parent, attach } = SKELETON[piece];
+    let away = 0;
+    for (let i = 0; i < 0.22 * 120; i++) {
+      player.wait(1 / 120);
+      const stump = foe.ragdoll.end(parent!, attach), end = foe.ragdoll.end(piece, 'start');
+      away = Math.max(away, Math.hypot(stump.x - end.x, stump.y - end.y));
+    }
+    // a body's width and more
+    expect(away).toBeGreaterThan(1);
   });
 });
 
