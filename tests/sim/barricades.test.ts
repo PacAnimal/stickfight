@@ -8,9 +8,9 @@ import { Hero } from '../../src/sim/hero.ts';
 const DOOR = 1.6, SEEDS = [1, 2, 4, 6, 7, 9];
 type DoorThing = Extract<Thing, { kind: 'door' }>;
 
-function shutIn(barred: 1 | -1 = 1): { player: Playtester; sim: Simulation; door: Door } {
+function shutIn(barred: 1 | -1 = 1, x = DOOR): { player: Playtester; sim: Simulation; door: Door } {
   const player = new Playtester({ props: false }), { sim } = player;
-  sim.build({ things: [{ kind: 'door', x: DOOR, y: 0, loose: true, barred }] });
+  sim.build({ things: [{ kind: 'door', x, y: 0, loose: true, barred }] });
   return { player, sim, door: sim.doors.at(-1)! };
 }
 
@@ -51,6 +51,36 @@ describe('a barricaded door', () => {
     player.play('right 0.6, wait 0.2, interact 0.1, wait 0.5');
     expect(door.barred).toBeNull();
     expect(door.open).toBe(true);
+  });
+});
+
+describe('two men on either side of a barricade with the glass gone', () => {
+  // one with glass in it
+  const at = 1.5;
+  const hole = (armed?: 'gun') => {
+    const { player, sim, door } = shutIn(1, at);
+    door.shatter();
+    const foe = sim.sendIn({ x: at + 2.5, fights: armed !== undefined, ...(armed && { armed }) });
+    player.wait(1);
+    return { player, sim, door, foe };
+  };
+
+  it('the hero leaves him there, unless he has a gun', () => {
+    const { sim, foe } = hole(), hero = new Hero();
+    expect(sim.sees(sim.stickman, foe)).toBe(true);
+    hero.press(sim);
+    expect(hero.why).not.toBe('fights');
+    sim.stickman.take(sim['lay']('gun', 0));
+    hero.press(sim);
+    expect(hero.why).toBe('fights');
+  });
+
+  it('he fires through there, if he has one', () => {
+    const { player, sim, foe } = hole('gun');
+    sim.stickman.health = 1000;
+    player.wait(6);
+    expect(player.frames.flatMap(({ events }) => events).some(({ kind }) => kind === 'shot')).toBe(true);
+    expect(foe.ragdoll.centre().x).toBeGreaterThan(at);
   });
 });
 

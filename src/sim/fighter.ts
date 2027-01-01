@@ -337,8 +337,11 @@ export class Fighter {
     const input = { ...NO_INPUT };
     // with no way to him from here he waits where he is, rather than walk into the wall
     if (indoors && elsewhere && !self.clinging && this.stuck(self, side, terrain)) return input;
+    // over a barricade, through where the glass was
+    const clear = !shut || (shut.barred && terrain.sees(self, foe));
+    if (shut?.barred && !clear) return input;
+    if (isGun(self.holding?.kind) && !self.holding!.spent && clear && self.ragdoll.facing === side && Math.abs(gap) < (scoped ? SCOPED.distance : SHOOTING_DISTANCE)) return this.gunplay(self, foe, terrain, Math.abs(gap), aimed, dt, turn);
     if (shut?.barred) return input;
-    if (isGun(self.holding?.kind) && !self.holding!.spent && !shut && self.ragdoll.facing === side && Math.abs(gap) < (scoped ? SCOPED.distance : SHOOTING_DISTANCE)) return this.gunplay(self, foe, terrain, Math.abs(gap), aimed, dt, turn);
     if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
     if (!shut && !self.attack && this.cart(self, x, gap, side, terrain)) return { ...input, heavyKick: true };
     if (self.running !== (this.runs && Math.abs(gap) > RUN_UP)) input.run = true;

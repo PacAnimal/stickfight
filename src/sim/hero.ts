@@ -106,8 +106,10 @@ export class Hero {
     const foes = sim.crew.filter(({ figure, asleep }) => !asleep && !figure.dead && Math.abs(figure.ragdoll.centre().y - y) < 1.4).map(({ figure }) => figure).sort((a, b) => this.off(a, x) - this.off(b, x));
     // a gun near enough to rush before whoever is nearest
     const standing = foes.filter(({ action }) => action !== 'down'), seen = standing.filter(one => sim.sees(stickman, one));
-    const gunman = !isGun(stickman.holding?.kind) && seen.find(one => isGun(one.holding?.kind) && this.off(one, x) < GUNMAN);
-    const foe = gunman || seen[0], gap = foe ? this.off(foe, x) : Infinity;
+    // a gun fires through the hole where the glass was, and nothing else gets past a barricade
+    const within = seen.filter(one => isGun(stickman.holding?.kind) || !this.barricaded(sim, one));
+    const gunman = !isGun(stickman.holding?.kind) && within.find(one => isGun(one.holding?.kind) && this.off(one, x) < GUNMAN);
+    const foe = gunman || within[0], gap = foe ? this.off(foe, x) : Infinity;
     // under the shot of whoever aims at him from out of reach, unless he can get there first
     const aimed = seen.find(one => one.sights && isGun(one.holding?.kind) && this.off(one, x) > DASHING.far && one.ragdoll.facing * (x - one.ragdoll.centre().x) > 0);
     if (aimed && stickman.grounded && !stickman.attack && !isGun(stickman.holding?.kind)) return this.because('ducks a shot', { ...NO_INPUT, down: true });
@@ -121,7 +123,7 @@ export class Hero {
     const lob = this.lob(sim, x, floor);
     if (lob) return this.because('clears the room behind the door', lob);
     if (foe && gap < (isGun(stickman.holding?.kind) ? RANGE : NEAR)) return this.because('fights', this.fight(stickman, foe, gap, onwards, standing.filter(one => this.off(one, x) < TRICKS.alone).length === 1));
-    const fallen = foes.find(({ action }) => action === 'down');
+    const fallen = foes.find(one => one.action === 'down' && !this.barricaded(sim, one));
     if (fallen && this.off(fallen, x) < 2) return this.because('stomps', this.off(fallen, x) > 0.5 ? onwards(fallen.ragdoll.centre().x) : { ...NO_INPUT, heavyKick: tap });
     if (stickman.mending) return NO_INPUT;
     const kit = stickman.health < HURT && sim.kits.filter(one => this.fancies(one)).filter(({ left, at, floor: under }) => left > 0 && Math.abs(under - floor) < 0.3 && Math.abs(at.x - x) < WORTH_IT).sort((a, b) => Math.abs(a.at.x - x) - Math.abs(b.at.x - x))[0];
@@ -251,6 +253,12 @@ export class Hero {
     if (climbs && Math.abs(this.way!.x - x) < 0.15) return this.because('takes the way down', { ...NO_INPUT, interact: tap });
     this.why = this.way ? `goes for the ${this.way.kind} at ${this.way.x.toFixed(1)}` : 'goes on to the right';
     return this.go(sim, !this.way ? x + 5 : climbs || this.way.kind === 'hole' ? this.way.x : this.way.foot, x, floor, tap);
+  }
+
+  // behind a door barred on his own side
+  private barricaded({ doors, stickman }: Simulation, foe: Stickman): boolean {
+    const { x, y } = stickman.ragdoll.centre(), at = foe.ragdoll.centre().x, side = at > x ? 1 : -1;
+    return doors.some(door => !door.open && door.barred === side && (door.x - x) * (door.x - at) < 0 && Math.abs(door.y - y) < 1.4);
   }
 
   // calls it, waits for it and steps in
