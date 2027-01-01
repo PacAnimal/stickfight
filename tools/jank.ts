@@ -34,6 +34,8 @@ const HANGING = 35;
 // how near the muzzle a shot is his, and how near somebody has to be to be worth it
 const IN_HAND = 0.3;
 const IGNORED = 8;
+// how far into a floor something lying on it may have sunk
+const ABOVE_IT = 0.1;
 // the dead lie flat, unless there is a wall to lean on
 const PROPPED = { height: 0.6, seconds: 1.5, speed: 0.1 };
 
@@ -105,7 +107,7 @@ export class JankWatch {
     }
     if (figure.dead && figure.action === 'down') {
       // from the floor he lies on, with a leg down over the edge of it or not
-      const heights = attached(figure).flatMap(bone => [ragdoll.end(bone, 'start').y, ragdoll.end(bone, 'end').y]), high = Math.max(...heights) - Math.max(Math.min(...heights), ragdoll.floor().height), { x, y } = ragdoll.velocity();
+      const heights = attached(figure).flatMap(bone => [ragdoll.end(bone, 'start').y, ragdoll.end(bone, 'end').y]), floor = Math.max(...attached(figure).map(bone => ragdoll.end(bone, 'end')).map(end => sim.floorAt(end.x, end.y + ABOVE_IT))), high = Math.max(...heights) - Math.max(Math.min(...heights), floor), { x, y } = ragdoll.velocity();
       if (this.lasts(sim, `${who} ${figure.number} dead`, high > PROPPED.height && !sim.wallBehind(figure, 1) && !sim.wallBehind(figure, -1) && !this.draped(sim, figure) && Math.hypot(x, y) < PROPPED.speed) > PROPPED.seconds) this.report(sim, who, `is dead with some of him ${high.toFixed(2)} m up in the air`);
     }
     this.stuck(sim, figure, who);

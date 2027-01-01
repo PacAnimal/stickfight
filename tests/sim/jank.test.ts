@@ -93,6 +93,23 @@ it.each([[-0.8, false], [0.9, true]])('with a foot %f m over the floor he lies d
   expect(say(watch.found).some(line => line.includes('up in the air'))).toBe(propped);
 });
 
+it('says nothing of somebody lying dead with his hips just past the edge of a floor', () => {
+  const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim, { ragdoll } = stickman, watch = new JankWatch();
+  player.wait(0.5);
+  stickman.hurt({ damage: 999, launch: [0, 0], spin: 0, knockdown: true }, 1, sim);
+  player.wait(2.5);
+  // everything to one side of his hips is on the floor, and they are not
+  const hips = ragdoll.end('torso', 'end').x, side = Math.sign(ragdoll.end('head', 'end').x - hips), { floorAt } = sim, floor = ragdoll.floor.bind(ragdoll), end = ragdoll.end.bind(ragdoll);
+  sim.floorAt = (x, y, boxes) => (x - hips) * side < 0.05 ? -4 : floorAt.call(sim, x, y, boxes);
+  ragdoll.floor = () => ({ ...floor(), height: -4 });
+  ragdoll.end = (bone, which) => bone === 'farFoot' ? new Vec2(end(bone, which).x, -0.9) : end(bone, which);
+  for (let i = 0; i < 3 / STEP; i++) {
+    player.wait(STEP);
+    watch.look(sim);
+  }
+  expect(say(watch.found).filter(line => line.includes('up in the air'))).toEqual([]);
+});
+
 // what is torn off and held up for him to see is not still on, however close to the stump it is held
 it('says nothing of an arm torn off and held next to where it was, in Lend me a hand', () => {
   const player = new Playtester({ props: false, seed: 2 }), { sim } = player, watch = new JankWatch(), duel = FIST_KILLS.find(({ name }) => name === 'Lend me a hand')!;
