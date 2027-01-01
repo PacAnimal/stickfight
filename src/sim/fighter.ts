@@ -346,8 +346,8 @@ export class Fighter {
       input[self.armless ? KICK_INSTEAD[attack] : attack] = true;
       this.rest = Math.min(MOST_REST, rest * caution);
     }
-    // not on moving stairs, where a step back against them gets him nowhere
-    else if (!turn && !self.attack && this.prowls(dt) && !terrain.escalators.some(({ belt }) => heightOn(belt, x) !== null) && Math.abs(terrain.floorAt(x - side * PROWLING.room, self.ragdoll.centre().y) - self.ragdoll.floor().height) < WALKABLE.step) input[side > 0 ? 'left' : 'right'] = true;
+    // not on moving stairs, where a step back against them gets him nowhere, nor over or under him, where it only turns him round and round
+    else if (!turn && !elsewhere && !self.attack && this.prowls(dt) && !terrain.escalators.some(({ belt }) => heightOn(belt, x) !== null) && Math.abs(terrain.floorAt(x - side * PROWLING.room, self.ragdoll.centre().y) - self.ragdoll.floor().height) < WALKABLE.step) input[side > 0 ? 'left' : 'right'] = true;
     return input;
   }
 

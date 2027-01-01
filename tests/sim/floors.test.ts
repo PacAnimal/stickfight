@@ -69,3 +69,20 @@ it('comes out of a floor he was snagged in, rather than hanging inside it', () =
   expect(sim.stickman.ragdoll.deep()).toEqual([]);
   expect(sim.stickman.action).not.toBe('air');
 });
+
+it.each([-1, 1])('has nobody with no way down turn round and round on the floor over him while he is down, %i', side => {
+  const player = alone(), { sim } = player, { stickman } = sim;
+  // two floors up, and the only ladder goes no further than the first
+  sim.build({ platforms: [{ from: -8, to: 12, y: 4.2, thickness: 0.24 }, { from: -8, to: 12, y: 8.4, thickness: 0.24 }], ladders: [{ x: -6, from: 0, to: 4.2 }], ledges: [{ x: -8, y: 8.4, side: 1, wall: true }, { x: 12, y: 8.4, side: -1, wall: true }] });
+  const foe = sim.sendIn({ x: side * 1.9, y: 9.8 });
+  let turns = 0, facing = foe.ragdoll.facing;
+  for (let i = 0; i < 3 * 120; i++) {
+    // nobody gets a turn at him while he lies there
+    if (stickman.action !== 'down') stickman.hurt({ damage: 0, launch: [0, 0], spin: 0, knockdown: true }, 1, sim);
+    stickman['downTime'] = 0;
+    player.wait(1 / 120);
+    if (foe.ragdoll.facing !== facing && foe.ragdoll.floor().height > 8) turns++;
+    facing = foe.ragdoll.facing;
+  }
+  expect(turns).toBeLessThan(3);
+});
