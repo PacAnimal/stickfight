@@ -79,6 +79,8 @@ const UNSAFE_DISTANCE = 1.3;
 const OTHER_FLOOR = 0.7;
 // how far off the floor at the end of an escalator he still counts as off it
 const STEP_OFF = 0.35;
+// how far from the top of one he stops
+const WAITS_ABOVE = 0.5;
 // how far up or down he goes on his way to something, over a crate or a step
 const ON_THE_WAY = 1.6;
 const LOOKING_ROUND = 9;
@@ -345,7 +347,7 @@ export class Fighter {
     if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
     if (!shut && !self.attack && this.cart(self, x, gap, side, terrain)) return { ...input, heavyKick: true };
     if (self.running !== (this.runs && Math.abs(gap) > RUN_UP)) input.run = true;
-    if (shut || Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE + ELBOW_ROOM * Math.max(0, terrain.ahead(self) - 1)) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = true;
+    if (shut || Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE + ELBOW_ROOM * Math.max(0, terrain.ahead(self) - 1)) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = !(indoors && this.upstream(self, foe, terrain));
     else if (turn && this.rest <= 0) {
       const { attack, rest } = COMBO[this.blows++ % COMBO.length]!;
       input[self.armless ? KICK_INSTEAD[attack] : attack] = true;
@@ -468,6 +470,16 @@ export class Fighter {
       return height !== null && Math.abs(height - mine) < OTHER_FLOOR || off > 0 && off < ESCALATORS && Math.abs(belt[from] - mine) < 0.2 && (belt.up > 0) === (above === x < belt.from);
     }).sort((a, b) => Math.abs((a.from + a.to) / 2 - x) - Math.abs((b.from + b.to) / 2 - x));
     return nearest ? ((nearest.up > 0) === above ? nearest.to + 0.4 : nearest.from - 0.4) : null;
+  }
+
+  // at the top of an escalator that runs up, which is the only way on from there and takes him back as fast as he walks
+  private upstream(self: Stickman, foe: Stickman, terrain: Terrain): boolean {
+    const { x, y } = self.ragdoll.end('torso', 'end'), at = foe.ragdoll.end('torso', 'end'), mine = terrain.floorAt(x, y), his = terrain.floorAt(at.x, at.y);
+    return terrain.escalators.some(({ belt }) => {
+      const [upper, lower] = belt.up > 0 ? [belt.to, belt.from] : [belt.from, belt.to], level = (height: number): boolean => Math.abs(height - belt.high) < STEP_OFF;
+      const near = belt.up * (x - lower) > 0 && belt.up * (x - upper) < WAITS_ABOVE;
+      return belt.climbs && near && level(mine) && level(his) && belt.up * (at.x - upper) < 0 && !this.walks(upper + belt.up * 0.4, at.x, y, his, terrain);
+    });
   }
 
   // the end of the escalator he stands on, if that is where he is

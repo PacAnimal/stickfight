@@ -116,6 +116,23 @@ describe('an escalator', () => {
     expect(new Fighter(true)['ridingOn'](at, heightOn(one, at)!, one.high, him, one.high + 1, { escalators: [{ belt: one }], floorAt } as never)).toBeNull();
   });
 
+  it.each([1, -1] as const)('has somebody wait at the top, with a hole between him and who he is after, up %i', up => {
+    const one = belt(true, up), player = new Playtester({ props: false }), { sim } = player, top = up > 0 ? one.to : one.from, foot = up > 0 ? one.from : one.to;
+    const landing = [top, top + up * 6], across = [foot - up * 1.5, foot - up * 12], from = (ends: number[]) => ({ from: Math.min(...ends), to: Math.max(...ends), y: one.high, thickness: 0.24 });
+    sim.build({ ...blank(), belts: [one], platforms: [from(landing), from(across)], ledges: [{ x: across[0]!, y: one.high, side: -up as 1 | -1, wall: false }] });
+    sim.stickman.ragdoll['shift'](foot - up * 4 - sim.stickman.ragdoll.centre().x, one.high - sim.stickman.ragdoll.floor().height + 0.05);
+    const foe = sim.sendIn({ x: top + up * 1.5, y: one.high + 1.3 });
+    player.wait(3);
+    let turns = 0, { facing } = foe.ragdoll;
+    for (let i = 0; i < 6 / STEP; i++) {
+      player.wait(STEP);
+      if (foe.ragdoll.facing !== facing) turns++;
+      facing = foe.ragdoll.facing;
+    }
+    expect(turns).toBeLessThan(2);
+    expect(foe.feet().y).toBeGreaterThan(one.high - 0.5);
+  });
+
   it('can be run up with a gun in his hand without his arm coming off', () => {
     const player = place(belt(true));
     player.sim.lay('gun', 1);
