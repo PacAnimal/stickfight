@@ -893,6 +893,11 @@ export class Ragdoll {
     return this.carried ?? this.floorUnder(x, this.floor().height + STEPS_ABOVE).height;
   }
 
+  // the floor he stands on, also with his hips out over the edge of it
+  stands(): number {
+    return Math.max(this.floor().height, this.underFeet());
+  }
+
   // the highest of whatever is right under his feet
   underFeet(): number {
     const feet = (['nearFoot', 'farFoot'] as const).filter(foot => this.own.includes(foot));

@@ -7,6 +7,7 @@ import type { Point } from '../../src/sim/ragdoll.ts';
 import { hardnessOf, levelOf } from '../../src/sim/temper.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { STEP } from '../../src/sim/simulation.ts';
+import { NO_INPUT } from '../../src/sim/stickman.ts';
 
 const SEEDS = Array.from({ length: 16 }, (_, i) => i + 1);
 interface Found { kind: ItemKind; difficulty: number; hardness: number; how: 'carried' | 'lying' | 'cabinet' | 'wall' }
@@ -165,6 +166,24 @@ it('an enemy up a step goes for a weapon lying at the foot of it', () => {
   // what he has made up his mind to fetch, he still means to fetch from up there
   mind['fetching'] = { item: bat, time: 1, tempted: 0 };
   expect(mind['fetch'](foe, sim.stickman, sim, STEP)).not.toBeNull();
+});
+
+it('an enemy at the edge of a hole, with his hips out over it, leaves the weapon down there alone', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim.build({ platforms: [{ from: -8, to: 3, y: 4, thickness: 0.4 }, { from: 4.4, to: 9, y: 4, thickness: 0.4 }] });
+  sim.stickman.ragdoll['shift'](-6 - sim.stickman.ragdoll.centre().x, 4 - sim.stickman.ragdoll.floor().height);
+  const foe = sim.sendIn({ x: 2.7, y: 5.5, fights: false });
+  player.wait(0.8);
+  // one foot still on the edge
+  foe.ragdoll['shift'](3.1 - foe.ragdoll.end('torso', 'end').x, 0);
+  sim.step(NO_INPUT);
+  expect(foe.ragdoll.floor().height).toBeLessThan(1);
+  // what lies at the bottom of the hole is a floor further down, and no business of his
+  const bat = sim['lay']('bat', 3.7), mind = new Fighter(true);
+  player.wait(0.1);
+  expect(bat.position().y).toBeLessThan(1);
+  mind['fetching'] = { item: bat, time: 1, tempted: 0 };
+  expect(mind['fetch'](foe, sim.stickman, sim, STEP)).toBeNull();
 });
 
 describe('a round from a sniper rifle', () => {

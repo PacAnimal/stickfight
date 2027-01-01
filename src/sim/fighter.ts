@@ -397,7 +397,7 @@ export class Fighter {
 
   // with empty hands and time for it, through the glass of a cabinet. a gun falls out and he picks it up like any other
   private raid(self: Stickman, foe: Stickman, terrain: Terrain, dt: number): Input | null {
-    const { x, y } = self.ragdoll.end('torso', 'end'), theirs = foe.ragdoll.centre().x, floor = self.ragdoll.floor().height;
+    const { x, y } = self.ragdoll.end('torso', 'end'), theirs = foe.ragdoll.centre().x, floor = self.ragdoll.stands();
     if (self.holding || self.armless || self.grenades > 0 || this.raiding > RAIDING.gives || self.action === 'air' || Math.abs(theirs - x) < RAIDING.fights) return null;
     const cabinet = terrain.decor.filter(one => (((one.holds?.shelved || one.grenades > 0) && this.raider !== false) || (one.kind === 'extinguisher' && !one.broken && this.grabs)) && Math.abs(one.floor - floor) < (this.raidingFor === one ? ON_THE_WAY : OTHER_FLOOR) && Math.abs(one.x - x) < RAIDING.within && (this.raidingFor === one || (Math.abs(theirs - one.x) - Math.abs(one.x - x) > RAIDING.lead || (this.raiding > 0 && !this.raidingFor)) && terrain.open({ x, y }, one.middle))).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
     if (cabinet) this.raidingFor = cabinet;
@@ -428,7 +428,7 @@ export class Fighter {
 
   // goes for a weapon nearby, if he has none or likes it better, unless somebody is in the way or about to hit him
   private fetch(self: Stickman, foe: Stickman, { loot }: Terrain, dt: number): Input | null {
-    const { x, y } = self.ragdoll.end('torso', 'end'), gap = foe.ragdoll.centre().x - x, floor = self.ragdoll.floor().height;
+    const { x, y } = self.ragdoll.end('torso', 'end'), gap = foe.ragdoll.centre().x - x, floor = self.ragdoll.stands();
     const off = (item: Item): number => item.position().x - x;
     const { holding } = self, wanted = (item: Item): boolean => (!holding || this.prefers(item, holding, Math.abs(gap))) && !item.held && !item.shelved && !item.thrower && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < this.temper.fetches && item.position().y < y && item.position().y > floor - WALKABLE.step && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
     const free = !(holding && self.attack) && !self.armless && !self.clinging && self.action !== 'air' && (self.stooping || Math.abs(gap) > UNSAFE_DISTANCE);
