@@ -122,8 +122,10 @@ const LIFTING_SLOPE = 0.3;
 const CRATE_STRENGTH = 12;
 // how far from the point of a raised blade he may come down
 const IMPALING = 0.3;
-// between the middles of two people, metres, and how hard they are kept there
+// how far to either side of him something low is in the way, metres, and how high it has to be to count
 const SWUNG = { behind: 0.7, ahead: 1.6, over: 1.7 };
+const HEADROOM = { aside: 0.6, over: 0.05 };
+// between the middles of two people, metres, and how hard they are kept there
 const PERSONAL_SPACE = 0.24;
 const PARTING = { gain: 160, damping: 20 };
 // from his hips to the point of the sword, and how fast that goes
@@ -640,20 +642,27 @@ export class Simulation implements Surroundings {
 
   // the lowest edge over whatever he swings, from behind his back to the far end of it
   ceiling({ ragdoll }: Stickman): number {
-    const { x } = ragdoll.centre(), floor = ragdoll.floor().height, from = x - ragdoll.facing * SWUNG.behind, to = x + ragdoll.facing * SWUNG.ahead;
+    const { x } = ragdoll.centre();
+    return this.lowestOver(x - ragdoll.facing * SWUNG.behind, x + ragdoll.facing * SWUNG.ahead, ragdoll.floor().height, SWUNG.over);
+  }
+
+  // over him and to either side, also something as thin as the wall over a door
+  headroom({ ragdoll }: Stickman): number {
+    const { x } = ragdoll.centre();
+    return this.lowestOver(x - HEADROOM.aside, x + HEADROOM.aside, ragdoll.floor().height, HEADROOM.over);
+  }
+
+  // how high over the floor the lowest thing is between there and there, of those higher than that
+  private lowestOver(from: number, to: number, floor: number, over: number): number {
     const edge = new AABB();
     let lowest = Infinity;
-    this.world.queryAABB(new AABB(new Vec2(Math.min(from, to), floor + SWUNG.over), new Vec2(Math.max(from, to), floor + DROPPED_IN_LEVEL)), fixture => {
+    this.world.queryAABB(new AABB(new Vec2(Math.min(from, to), floor + over), new Vec2(Math.max(from, to), floor + DROPPED_IN_LEVEL)), fixture => {
       fixture.getShape().computeAABB(edge, fixture.getBody().getTransform(), 0);
       const { y } = edge.lowerBound;
-      if (fixture.getBody().isStatic() && !fixture.isSensor() && y > floor + SWUNG.over) lowest = Math.min(lowest, y - floor);
+      if (fixture.getBody().isStatic() && !fixture.isSensor() && y > floor + over) lowest = Math.min(lowest, y - floor);
       return true;
     });
     return lowest;
-  }
-
-  headroom({ ragdoll }: Stickman): number {
-    return Math.min(...[-0.6, 0, 0.6].map(aside => this.roomAbove(ragdoll.centre().x + aside, ragdoll.floor().height)));
   }
 
   roomOn({ x, y, side }: Ledge): { over: number; ahead: number } {

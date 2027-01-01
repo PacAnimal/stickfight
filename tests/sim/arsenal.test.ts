@@ -240,3 +240,33 @@ it('an enemy who has turned back from a weapon does not keep going back and fort
   const starts = ways.filter((way, i) => way !== 0 && ways[i - 1] === 0).length;
   expect(starts).toBeLessThan(3);
 });
+
+it('an enemy who has just picked something up by a ladder keeps it when he takes the ladder', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim.build({ platforms: [{ from: 2, to: 9, y: 4.2, thickness: 0.24 }], ladders: [{ x: 4, from: 0, to: 4.2 }], ledges: [{ x: 2, y: 4.2, side: 1, wall: false }] });
+  const foe = sim.sendIn({ x: 4, y: 0, fights: false });
+  player.wait(1.2);
+  sim.stickman.ragdoll['shift'](6 - sim.stickman.ragdoll.centre().x, 4.3);
+  const mind = new Fighter(true), presses = (sinceDown: number): boolean => {
+    mind['alert'] = true;
+    mind['pressed'] = false;
+    foe['sinceDown'] = sinceDown;
+    return mind.think(foe, sim.stickman, sim, STEP).interact;
+  };
+  foe.take(sim['lay']('bat', 4));
+  // space now would only put it down again
+  expect(presses(0.05)).toBe(false);
+  expect(presses(1)).toBe(true);
+});
+
+it('an enemy with his hips out over a hole has no door down there in his way', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim.build({ platforms: [{ from: -2, to: 3, y: 4, thickness: 0.24 }, { from: 4.4, to: 9, y: 4, thickness: 0.24 }], ledges: [{ x: 3, y: 4, side: -1, wall: false }, { x: 4.4, y: 4, side: 1, wall: false }], things: [{ kind: 'door', x: 1, y: 0, loose: false }] });
+  sim.stickman.ragdoll['shift'](-1 - sim.stickman.ragdoll.centre().x, 0);
+  const foe = sim.sendIn({ x: 2.6, y: 5.5, fights: false }), mind = new Fighter(true);
+  player.wait(0.8);
+  foe.ragdoll['shift'](3.05 - foe.ragdoll.end('torso', 'end').x, 0);
+  expect(foe.ragdoll.floor().height).toBeLessThan(1);
+  expect(foe.ragdoll.stands()).toBeGreaterThan(3);
+  expect(mind['shutDoors'](foe, sim.stickman, sim)).toEqual([]);
+});

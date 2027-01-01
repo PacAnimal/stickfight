@@ -3140,6 +3140,11 @@ export class Stickman {
     this.enter('rise', 0.07);
   }
 
+  // whether space is for what he holds and what lies on the floor
+  get handles(): boolean {
+    return this.crouching || this.sinceDown < HANDLING_SECONDS;
+  }
+
   // one button: with down it handles things on the floor, without it opens doors and gets on ladders
   private interact(pressed: boolean, around: Surroundings): void {
     if (this.reaching || this.flipped || this.patient || this.smashing || this.boarding) return;
@@ -3147,7 +3152,7 @@ export class Stickman {
       this.handling = 0;
       return;
     }
-    if (this.crouching || this.sinceDown < HANDLING_SECONDS) return this.handle(around);
+    if (this.handles) return this.handle(around);
     if (pressed && this.useStanding(around)) this.handling = 0;
   }
 

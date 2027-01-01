@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ItemKind } from '../../src/sim/items.ts';
+import { Door, type ItemKind } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import type { AttackKind } from '../../src/sim/attacks.ts';
 
@@ -41,4 +41,12 @@ it('swings all the way round where there is room', () => {
     }
   }
   expect(highest).toBeGreaterThan(1.7);
+});
+
+it.each([-0.5, -0.3, -0.1, 0.1, 0.3, 0.5])('knows how low the wall over a door %f m from him is, however thin', aside => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  player.wait(0.4);
+  sim['addDoor'](sim['ground'], sim.stickman.ragdoll.centre().x + aside, 0, 4);
+  sim.doors.at(-1)!.kickOpen();
+  expect(sim.headroom(sim.stickman)).toBeCloseTo(Door.height, 1);
 });

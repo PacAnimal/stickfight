@@ -242,6 +242,8 @@ export class Fighter {
 
   think(self: Stickman, foe: Stickman, terrain: Terrain, dt: number, turn = true): Input {
     const input = this.unblock(self, foe, this.through(self, foe, this.decide(self, foe, terrain, dt, turn), terrain), terrain, dt);
+    // so soon after picking something up it would only make him drop it again
+    if (input.interact && !input.down && !self.rung && self.handles) input.interact = false;
     this.jumped = input.up;
     this.pressed = input.interact;
     self.hunting = Boolean(this.descent) || this.enters;
@@ -271,7 +273,7 @@ export class Fighter {
 
   // the shut doors between them, nearest first
   private shutDoors(self: Stickman, foe: Stickman, { doors }: Terrain): Door[] {
-    const { x } = self.ragdoll.centre(), { height } = self.ragdoll.floor(), gap = foe.ragdoll.centre().x - x, side = Math.sign(gap);
+    const { x } = self.ragdoll.centre(), height = self.ragdoll.stands(), gap = foe.ragdoll.centre().x - x, side = Math.sign(gap);
     return doors.filter(d => !d.open && Math.abs(d.y - height) < 1 && (d.x - x) * side > 0 && Math.abs(d.x - x) < Math.abs(gap)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
   }
 
@@ -290,7 +292,7 @@ export class Fighter {
     this.aimed = 0;
     if (!self.attack) this.sights = null;
     const { x } = self.ragdoll.centre(), gap = foe.ragdoll.centre().x - x, side = Math.sign(gap);
-    const { caution, notices } = this.temper, indoors = terrain.ledges.length > 0, [shut] = this.shutDoors(self, foe, terrain), elsewhere = Math.abs(self.feet().y - foe.feet().y) > OTHER_FLOOR;
+    const { caution, notices } = this.temper, indoors = terrain.ledges.length > 0, [shut] = this.shutDoors(self, foe, terrain), elsewhere = Math.abs(self.ragdoll.stands() - foe.feet().y) > OTHER_FLOOR;
     const scoped = self.holding?.kind === 'sniper' && !self.holding.spent;
     if (!self.rung) this.slides = null;
     if (this.clearing) this.clearing.wait -= dt;
