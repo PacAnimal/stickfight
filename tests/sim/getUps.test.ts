@@ -3,9 +3,18 @@ import { place } from '../../src/sim/ragdoll.ts';
 import { describe, expect, it } from 'vitest';
 import { GET_UPS } from '../../src/sim/getUps.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
+import type { BoneName } from '../../src/sim/skeleton.ts';
 import { STEP } from '../../src/sim/simulation.ts';
 import { NO_INPUT, type Stickman } from '../../src/sim/stickman.ts';
 import { eventsOf, expectIntact, expectStanding, withProps } from './helpers.ts';
+
+// metres from where his hips are over the floor, and radians
+const ON_HIS_HEAD: Record<BoneName, [number, number, number]> = {
+  torso: [0.008, 0.633, -3.112], head: [-0.122, 0.2, -3.872],
+  nearThigh: [-0.096, 0.758, -0.561], nearShin: [-0.172, 0.806, -3.242], nearFoot: [-0.196, 1.08, -2.604],
+  farThigh: [-0.094, 0.757, -0.55], farShin: [-0.166, 0.803, -3.255], farFoot: [-0.193, 1.073, -2.524],
+  nearUpperArm: [-0.153, 0.375, -1.692], nearForearm: [-0.372, 0.232, -0.297], farUpperArm: [-0.132, 0.271, -1.058], farForearm: [-0.442, 0.13, -1.229],
+};
 
 const BLOW = { damage: 1, launch: [1.5, 3] as [number, number], spin: 4, knockdown: true };
 
@@ -287,4 +296,25 @@ it('whoever is still lying there when he should be up stays down and tries again
   for (let i = 0; i < 6 / STEP; i++) sim.step(NO_INPUT);
   expect(foe.action).toBe('idle');
   expect(foe.ragdoll.end('torso', 'end').y).toBeGreaterThan(0.6);
+});
+
+it.each([1, -1] as const)('whoever lands balanced on his head and his arms goes over, and does not slide off like that (facing %i)', facing => {
+  const { sim } = new Playtester({ props: false }), foe = sim.sendIn({ x: 3, fights: false }), { ragdoll } = foe;
+  for (let i = 0; i < 1 / STEP; i++) sim.step(NO_INPUT);
+  if (ragdoll.facing !== facing) foe.ragdoll.turn();
+  foe['fall']();
+  const { height } = ragdoll.floor(), at = { ...ON_HIS_HEAD, belly: ON_HIS_HEAD.torso };
+  for (const body of ragdoll.all()) {
+    const [x, y, angle] = at[(Object.keys(ragdoll.bodies) as BoneName[]).find(bone => ragdoll.bodies[bone] === body) ?? 'belly'];
+    place(body, new Vec2(3 + x * facing, height + y), angle * facing);
+    body.setLinearVelocity(new Vec2(0, 0));
+    body.setAngularVelocity(0);
+  }
+  let slid = 0;
+  for (let i = 0; i < 1 / STEP && ragdoll.end('torso', 'end').y - height > 0.6; i++) {
+    sim.step(NO_INPUT);
+    slid = Math.abs(ragdoll.end('head', 'end').x - 3);
+  }
+  expect(ragdoll.end('torso', 'end').y - height).toBeLessThan(0.6);
+  expect(slid).toBeLessThan(0.45);
 });

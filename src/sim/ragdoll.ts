@@ -56,6 +56,10 @@ const LIMP_WAIST = [-15, 40] as const;
 const LIMP_FRICTION = 0.03;
 // whatever still sticks up higher than this tips over
 const PROPPED_UP = 0.45;
+// as far up as this off the lowest of him is on the floor too
+const RESTING = 0.1;
+// his hips and feet this far above his shoulders, metres
+const ON_HIS_HEAD = 0.4;
 const TIPPING_FORCE = 60;
 // no muscles left in it, only stiffness
 const SEVERED_TORQUE = 1.5;
@@ -294,8 +298,15 @@ export class Ragdoll {
   slump(): void {
     this.slippery = true;
     for (const body of this.all()) rub(body, LIMP_FRICTION);
-    const heights = this.parts.map(body => body.getWorldCenter().y), top = Math.max(...heights), peak = this.parts[heights.indexOf(top)]!;
-    if (top - Math.min(...heights) > PROPPED_UP) peak.applyForceToCenter(new Vec2(TIPPING_FORCE * (Math.sign(peak.getWorldCenter().x - this.centre().x) || 1), 0), true);
+    const heights = this.parts.map(body => body.getWorldCenter().y), top = Math.max(...heights), low = Math.min(...heights), peak = this.parts[heights.indexOf(top)]!;
+    if (top - low < PROPPED_UP) return;
+    const { x } = this.centre(), onHead = (['torso', 'nearFoot', 'farFoot'] as const).every(name => this.own.includes(name) && this.end(name, 'end').y - this.end('torso', 'start').y > ON_HIS_HEAD);
+    if (!onHead) return peak.applyForceToCenter(new Vec2(TIPPING_FORCE * (Math.sign(peak.getWorldCenter().x - x) || 1), 0), true);
+    // his arms hold him up, so he goes over the nearer end of what he rests on, pushed as much the other way down there or he only slides
+    const ends = this.own.flatMap(name => [this.end(name, 'start'), this.end(name, 'end')]), lowest = Math.min(...ends.map(({ y }) => y));
+    const rests = ends.filter(({ y }) => y < lowest + RESTING).map(end => end.x), force = TIPPING_FORCE * (Math.max(...rests) - x < x - Math.min(...rests) ? 1 : -1);
+    peak.applyForceToCenter(new Vec2(force, 0), true);
+    this.parts[heights.indexOf(low)]!.applyForceToCenter(new Vec2(-force, 0), true);
   }
 
   // has his hold on the floor back
