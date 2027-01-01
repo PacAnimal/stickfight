@@ -1,12 +1,14 @@
 // The music, as a tracker would have it: four beats to a bar, four rows to a beat, a note or nothing in each. Every layer plays along all the time,
 // and how tense it is decides which of them are heard.
-export const TEMPO = 108, ROWS = 16;
+export const TEMPO = 108, FRANTIC = 152, ROWS = 16;
+// beats a minute. a mob is in a hurry
+export const tempoOf = (fury: number): number => TEMPO + (FRANTIC - TEMPO) * fury;
 
-export type Layer = 'drone' | 'horn' | 'sub' | 'bass' | 'strings' | 'brass' | 'guitar' | 'snares' | 'drums';
-export type Drum = 'kick' | 'snare' | 'tom' | 'crash';
-// rows is how long it lasts, and a muted one has the palm of a hand on the strings
-export interface Note { layer: Layer; pitch: number; rows: number; muted?: true }
-export interface Hit { layer: 'snares' | 'drums'; drum: Drum; volume: number }
+export type Layer = 'drone' | 'horn' | 'sub' | 'bass' | 'strings' | 'brass' | 'guitar' | 'solo' | 'snares' | 'drums' | 'frenzy';
+export type Drum = 'kick' | 'snare' | 'tom' | 'crash' | 'stomp' | 'crack';
+// rows is how long it lasts. a muted one has the palm of a hand on the strings, a late one begins that much of a row later, a bent one is pulled up to where it belongs, and a shaken one wavers
+export interface Note { layer: Layer; pitch: number; rows: number; muted?: true; late?: number; bent?: true; shaken?: true }
+export interface Hit { layer: 'snares' | 'drums' | 'frenzy'; drum: Drum; volume: number }
 
 type ChordName = 'Dm' | 'Bb' | 'Gm' | 'A' | 'F' | 'C';
 // what the low strings hold, and what goes with it while nothing happens: a horn far off, two ways, and a deep note now and then
@@ -39,8 +41,10 @@ export const SONG: Bar[] = [
 ];
 
 // how hard, a digit a row
-const BEAT: Record<Exclude<Drum, 'crash'>, string> = { kick: '9.....6.9.......', snare: '5.336.335.336.63', tom: '....7.......7.5.' };
+const BEAT: Record<'kick' | 'snare' | 'tom', string> = { kick: '9.....6.9.......', snare: '5.336.335.336.63', tom: '....7.......7.5.' };
 const FILL: typeof BEAT = { kick: '9.....6.9...9...', snare: '5.336.3344556789', tom: '....7...6.7.8.9.' };
+// and on top of that for a mob: two feet on two big drums, and a snare that is meant to hurt
+const FRENZY = { stomp: '9.779.779.779.77', crack: '....9.......9..5' }, HURRIED_FILL: typeof FRENZY = { stomp: '9777977797779777', crack: '....9...9.9.9999' };
 const PHRASE = 4;
 // root, fifth or octave
 const SAWS = '1.11511.1.118151';
@@ -50,6 +54,17 @@ const RIFFS = ['X.xxxxX.xxxxX.xx', 'X.xxxxX.xxX.X.xx', 'X.xxxxX.xxxxX.xx', 'X..X
 // the lowest string, tuned down
 const LOWEST = 33;
 const POWER_CHORD = [0, 7, 12];
+
+// The solo, a line for every bar of the song. Two notes with a slash between them share a row, ^ bends up to it and ~ shakes it
+const trill = (...pairs: string[]): string => pairs.map(pair => `${pair} ${pair}`).join(' ');
+export const SOLO: string[] = [
+  '^D5~ . . . . . F5 E5 D5 . C5 A4 C5 . D5 .', 'F5~ . . . . . D5 F5 A#5 . A5 F5 D5 . F5 .', 'G5/A#5 G5/D5 G5/A#5 G5/D5 G5/A#5 G5/D5 A#5 . A5/G5 F5/D5 G5/F5 D5/C5 D5/C5 A#4/G4 A#4 .', '^A5~ . . . . . . . G5 . F5 . E5 . C#5 .',
+  trill('D5/D5', 'F5/F5', 'A5/A5', 'F5/F5', 'E5/E5', 'D5/D5', 'C5/C5', 'A4/A4'), 'C5 . F5 . A5 . C6~ . . . . . A5 G5 F5 .', '^A#5~ . . . . . A5 G5 A5 . G5 F5 D5 . F5 G5', 'A4/C#5 E5/C#5 E5/G5 E5/G5 A5/G5 E5/C#5 E5/C#5 A4/C#5 E5/A5 C#6/A5 E5/A5 C#6/A5 ^A5~ . . .',
+  // always back to the same string
+  trill('D5/A4', 'F5/A4', 'E5/A4', 'D5/A4', 'C5/A4', 'D5/A4', 'E5/A4', 'F5/A4'), `${trill('A5/A4', 'G5/A4', 'F5/A4', 'E5/A4')} F5 . E5 . D5~ . . .`, '^D6~ . . . . . . . C6 . A5 . F5 . A5 .', 'A#5/A5 G5/E5 A5/G5 E5/C#5 G5/E5 C#5/A4 E5/C#5 A4/G4 A4~ . . . C#5 . E5 .',
+  'F5 . D5 F5 A#5~ . . . . . A5 A#5 C6 . A#5 .', 'G5~ . . . . . E5 G5 C6 . A#5 G5 E5 . G5 .', 'A5/C6 A5/F5 A5/C6 A5/F5 A5/C6 A5/F5 C6 . A5 G5 F5 . ^A5~ . . .', 'D6/C6 A5/F5 C6/A5 F5/D5 A5/F5 D5/C5 F5/D5 C5/A4 D5~ . . . F5 . A5 .',
+  '^D6~ . . . . . . . . . C6 A#5 A5 . F5 .', trill('G5/G5', 'A5/A5', 'A#5/A#5', 'A5/A5', 'G5/G5', 'F5/F5', 'D5/D5', 'A#4/A#4'), 'A4/C#5 E5/A5 C#5/E5 A5/C#6 E5/A5 C#6/E6 A5/C#6 E6/C#6 ^E6~ . . . . . . .', 'E6/D6 C#6/A#5 A5/G5 F5/E5 D5/C#5 A#4/A4 C#5/E5 G5/A5 ^A5~ . . . . . . .',
+];
 
 const STEPS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 // as a MIDI number
@@ -75,6 +90,13 @@ function riffAt(row: number, riff: string, chord: Chord): Note[] {
   return POWER_CHORD.map(up => ({ layer: 'guitar', pitch: root + up + Number(stroke === 'u'), rows: (next < 0 ? ROWS : next) - row }));
 }
 
+function soloAt(row: number, line: string): Note[] {
+  const rows = line.split(' '), stroke = rows[row]!;
+  if (stroke === '.') return [];
+  const next = rows.findIndex((other, i) => i > row && other !== '.'), lasts = (next < 0 ? ROWS : next) - row, names = stroke.split('/');
+  return names.map((name, i) => ({ layer: 'solo', pitch: pitchOf(name.replace(/[\^~]/g, '')), rows: lasts / names.length, ...(i > 0 && { late: i / names.length }), ...(name.startsWith('^') && { bent: true as const }), ...(name.endsWith('~') && { shaken: true as const }) }));
+}
+
 export function notesAt(at: number): Note[] {
   const row = at % ROWS, count = Math.floor(at / ROWS), { chord, bass, brass } = SONG[count % SONG.length]!, { notes, horn, sub } = CHORDS[chord];
   // the low strings saw away at the root and the fifth, and lean on every beat
@@ -82,25 +104,34 @@ export function notesAt(at: number): Note[] {
   return [
     ...(row === 0 ? notes.map((name): Note => ({ layer: 'drone', pitch: pitchOf(name), rows: ROWS })) : []),
     ...noteAt(row, horn[Math.floor(count / PHRASE) % 2]!, 'horn'), ...noteAt(row, sub, 'sub'), ...noteAt(row, bass, 'bass'), ...noteAt(row, brass, 'brass'),
-    ...riffAt(row, RIFFS[count % PHRASE]!, CHORDS[chord]),
+    ...soloAt(row, SOLO[count % SONG.length]!), ...riffAt(row, RIFFS[count % PHRASE]!, CHORDS[chord]),
     ...(saws === '.' ? [] : [{ layer: 'strings' as const, pitch: string, rows: 1 }]),
   ];
 }
 
 export function hitsAt(at: number): Hit[] {
-  const row = at % ROWS, beat = Math.floor(at / ROWS) % PHRASE === PHRASE - 1 ? FILL : BEAT;
-  return (Object.keys(beat) as (keyof typeof BEAT)[]).filter(drum => beat[drum][row] !== '.').map(drum => ({ layer: drum === 'snare' ? 'snares' : 'drums', drum, volume: Number(beat[drum][row]) / 9 }));
+  const row = at % ROWS, [beat, frenzy] = Math.floor(at / ROWS) % PHRASE === PHRASE - 1 ? [FILL, HURRIED_FILL] : [BEAT, FRENZY];
+  const frantic = (['stomp', 'crack'] as const).filter(drum => frenzy[drum][row] !== '.').map((drum): Hit => ({ layer: 'frenzy', drum, volume: Number(frenzy[drum][row]) / 9 }));
+  // a crash on every other bar
+  if (row === 0 && Math.floor(at / ROWS) % 2 === 0) frantic.push({ layer: 'frenzy', drum: 'crash', volume: 0.7 });
+  return [...frantic, ...(Object.keys(beat) as (keyof typeof BEAT)[]).filter(drum => beat[drum][row] !== '.').map((drum): Hit => ({ layer: drum === 'snare' ? 'snares' : 'drums', drum, volume: Number(beat[drum][row]) / 9 }))];
 }
 
 // from where to where on the way from calm (0) to a brawl (1) each layer comes in, or goes
-const HEARD: Record<Exclude<Layer, 'guitar'>, { from: number; to: number; least: number; most: number }> = {
+const HEARD: Record<Exclude<Layer, 'guitar' | 'solo' | 'frenzy'>, { from: number; to: number; least: number; most: number }> = {
   drone: { from: 0.2, to: 1, least: 1, most: 0.55 }, horn: { from: 0.1, to: 0.55, least: 1, most: 0 }, sub: { from: 0.1, to: 0.6, least: 1, most: 0 },
   snares: { from: 0.1, to: 0.85, least: 0, most: 1 }, bass: { from: 0.05, to: 0.6, least: 0, most: 1 }, strings: { from: 0.2, to: 0.75, least: 0, most: 1 }, drums: { from: 0.25, to: 0.8, least: 0, most: 1 }, brass: { from: 0.5, to: 0.95, least: 0, most: 1 },
 };
-export const LAYERS: Layer[] = [...Object.keys(HEARD) as (keyof typeof HEARD)[], 'guitar'];
-// the guitars do not care how tense it is, only whether there is a mob
+export const LAYERS: Layer[] = [...Object.keys(HEARD) as (keyof typeof HEARD)[], 'guitar', 'solo', 'frenzy'];
+// how much is left of those who make room for a mob
+const STEPS_BACK: Partial<Record<Layer, number>> = { brass: 0.35, drums: 0.12, snares: 0.5, bass: 0.65 };
+// at what fury the last is heard of those who only play for a mob, however tense it is: first the drums go, then the riff, and the solo sings on by itself
+const LEAVES: Record<Exclude<Layer, keyof typeof HEARD>, number> = { frenzy: 0.5, guitar: 0.25, solo: 0 };
 export function volumeOf(layer: Layer, tension: number, fury = 0): number {
-  if (layer === 'guitar') return fury;
+  if (layer === 'frenzy' || layer === 'guitar' || layer === 'solo') {
+    const gone = LEAVES[layer], left = Math.max(0, (fury - gone) / (1 - gone));
+    return left * left * (3 - 2 * left);
+  }
   const { from, to, least, most } = HEARD[layer];
-  return least + (most - least) * Math.min(1, Math.max(0, (tension - from) / (to - from)));
+  return (least + (most - least) * Math.min(1, Math.max(0, (tension - from) / (to - from)))) * (1 - (1 - (STEPS_BACK[layer] ?? 1)) * fury);
 }

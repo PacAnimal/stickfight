@@ -9,7 +9,7 @@ const ACTION_SECONDS = 5;
 const HOLDS_SECONDS = 6;
 const RISING_SECONDS = 1, FALLING_SECONDS = 8;
 // this many after him at once is when the guitars come in, and how long they stay and take to fade once there are fewer
-const MOB = { size: 5, holds: 3, fades: 4 };
+const MOB = { size: 5, holds: 3, fades: 16 };
 
 // How tense it is, from 0 with nobody about to 1 in the middle of a brawl. The music goes by it.
 export class Tension {

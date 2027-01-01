@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHORDS, hitsAt, LAYERS, notesAt, pitchOf, ROWS, SONG, volumeOf, type Layer } from '../../src/render/score.ts';
+import { CHORDS, hitsAt, LAYERS, notesAt, pitchOf, ROWS, SOLO, SONG, tempoOf, volumeOf, type Layer } from '../../src/render/score.ts';
 import { Tension } from '../../src/render/tension.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { STEP } from '../../src/sim/simulation.ts';
@@ -35,8 +35,8 @@ describe('the score', () => {
     expect(hitsAt(SONG.length * ROWS)).toEqual(hitsAt(0));
   });
 
-  it('is all low: no tune above the middle of the piano', () => {
-    for (let at = 0; at < SONG.length * ROWS; at++) for (const { pitch } of notesAt(at)) expect(pitch).toBeLessThanOrEqual(pitchOf('F4'));
+  it('is all low but for the solo: no other tune above the middle of the piano', () => {
+    for (let at = 0; at < SONG.length * ROWS; at++) for (const { pitch } of notesAt(at).filter(({ layer }) => layer !== 'solo')) expect(pitch).toBeLessThanOrEqual(pitchOf('F4'));
   });
 
   it('is quiet without anybody about, and all there in a brawl', () => {
@@ -47,9 +47,40 @@ describe('the score', () => {
     expect(heard(0.5)).toContain('bass');
   });
 
-  it('has guitars only for a mob, however tense it is', () => {
-    expect(volumeOf('guitar', 1)).toBe(0);
-    expect(volumeOf('guitar', 0.6, 1)).toBe(1);
+  it('has guitars only for a mob, however tense it is, and less brass under them', () => {
+    for (const layer of ['guitar', 'solo', 'frenzy'] as const) {
+      expect(volumeOf(layer, 1)).toBe(0);
+      expect(volumeOf(layer, 0.6, 1)).toBe(1);
+    }
+    expect(volumeOf('brass', 1, 1)).toBeLessThan(volumeOf('brass', 1) / 2);
+    expect(tempoOf(1)).toBeGreaterThan(tempoOf(0) + 30);
+  });
+
+  it('loses the drums first, then the riff, and the solo last', () => {
+    const left = (fury: number): number[] => (['frenzy', 'guitar', 'solo'] as const).map(layer => volumeOf(layer, 1, fury));
+    for (const fury of [0.9, 0.6, 0.4, 0.2]) {
+      const [drums, riff, solo] = left(fury) as [number, number, number];
+      expect(drums).toBeLessThanOrEqual(riff);
+      expect(riff).toBeLessThan(solo);
+    }
+    expect(left(0.4)[0]).toBe(0);
+    expect(left(0.2)[1]).toBe(0);
+  });
+
+  it('has a solo that fills every bar, one note at a time, in the key and high up', () => {
+    expect(SOLO).toHaveLength(SONG.length);
+    const KEY = ['D', 'E', 'F', 'G', 'A', 'A#', 'C', 'C#'].map(name => pitchOf(`${name}4`) % 12);
+    for (const [count, line] of SOLO.entries()) {
+      expect(line.split(' '), line).toHaveLength(ROWS);
+      let free = 0;
+      for (let row = 0; row < ROWS; row++) for (const { layer, pitch, rows, late = 0 } of notesAt(count * ROWS + row)) if (layer === 'solo') {
+        expect(row + late, line).toBeCloseTo(free);
+        free = row + late + rows;
+        expect(KEY).toContain(pitch % 12);
+        expect(pitch).toBeGreaterThan(pitchOf('F4'));
+      }
+      expect(free).toBeCloseTo(ROWS);
+    }
   });
 
   it('has guitars in every bar, with power chords on the root and chugs in between', () => {
@@ -135,7 +166,7 @@ describe('the tension', () => {
     wait(3);
     expect(tension.fury).toBeGreaterThan(0);
     expect(tension.fury).toBeLessThan(1);
-    wait(4);
+    wait(17);
     expect(tension.fury).toBe(0);
   });
 });
