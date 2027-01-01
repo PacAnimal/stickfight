@@ -193,6 +193,18 @@ describe('somebody who only knows the keys', () => {
     expect(turns).toBeLessThan(2);
   });
 
+  it('goes down a hole on his way, rather than turn back at the edge of it with his hips out over it', () => {
+    const sim = new Simulation({ level: true, seed: 3, stage: 'base', buildings: 0 }), hero = new Hero(), { ragdoll } = sim.stickman;
+    for (let x = 10; x < 200; x += 10) sim.level!.grow(x, -200);
+    const hole = sim.level!.ways.find(({ kind }) => kind === 'hole')!;
+    sim['explore'](hole.x);
+    ragdoll['shift'](hole.above.to + 0.15 - ragdoll.centre().x, hole.y + 1 - ragdoll.centre().y);
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    for (let i = 0; i < 1.5 / STEP; i++) sim.step(hero.press(sim));
+    expect(sim.stickman.feet().y).toBeLessThan(hole.low + 0.5);
+  });
+
   it('dives through a window that is on his way', () => {
     const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
     (sim as unknown as { posts: unknown[] }).posts = [];

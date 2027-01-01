@@ -112,7 +112,7 @@ export class Hero {
     const aimed = seen.find(one => one.sights && isGun(one.holding?.kind) && this.off(one, x) > DASHING.far && one.ragdoll.facing * (x - one.ragdoll.centre().x) > 0);
     if (aimed && stickman.grounded && !stickman.attack && !isGun(stickman.holding?.kind)) return this.because('ducks a shot', { ...NO_INPUT, down: true });
     if (stickman.action === 'down') return this.because('gets up', foe && gap < 1.5 ? { ...towards(foe.ragdoll.centre().x), heavyKick: tap } : { ...NO_INPUT, up: tap });
-    const floor = stickman.ragdoll.floor().height, onwards = (at: number): Input => {
+    const floor = stickman.ragdoll.stands(), onwards = (at: number): Input => {
       const side = at > x ? 1 : -1;
       return { ...towards(at), up: this.climbs(sim, side, x, floor), ...this.through(sim, side, x, floor, tap) };
     };
