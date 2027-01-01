@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../../src/sim/items.ts';
 import type { Playtester } from '../../src/sim/playtester.ts';
+import type { Stickman } from '../../src/sim/stickman.ts';
 import { alone } from './helpers.ts';
 
 const FLOOR = 3.3;
@@ -100,4 +101,25 @@ it.each([-0.15, 0, 0.15])('a crate that has ended up %f m from the middle of som
     for (const body of foe.ragdoll.all()) fastest = Math.max(fastest, body.getLinearVelocity().length());
   }
   expect(fastest).toBeLessThan(2);
+});
+
+it('somebody asleep close to a friend wakes up where he stood, with his gun in his hand', () => {
+  const player = alone(), { sim } = player, [one, other] = [4, 4.15].map(x => sim.sendIn({ x, fights: false, armed: 'shotgun' })) as [Stickman, Stickman], members = sim.crew.slice(-2);
+  player.wait(1);
+  for (const member of members) sim['rouse'](member, false);
+  const { x } = one.ragdoll.centre(), beside = other.ragdoll.centre().x;
+  for (const member of members) sim['rouse'](member, true);
+  expect(one.ragdoll.centre().x).toBe(x);
+  expect(other.ragdoll.centre().x).toBe(beside);
+});
+
+it('what somebody holds comes along as he wakes up next to a crate', () => {
+  const player = alone(), { sim } = player, foe = sim.sendIn({ x: 4, fights: false, armed: 'shotgun' }), member = sim.crew.at(-1)!;
+  player.wait(1);
+  sim['rouse'](member, false);
+  const { x } = foe.ragdoll.centre(), { x: gun } = foe.holding!.position();
+  sim['addCrate'](x, 0.25, 0.5);
+  sim['rouse'](member, true);
+  expect(Math.abs(foe.ragdoll.centre().x - x)).toBeGreaterThan(0.1);
+  expect(foe.holding!.position().x - gun).toBeCloseTo(foe.ragdoll.centre().x - x, 5);
 });

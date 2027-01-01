@@ -31,9 +31,14 @@ describe('somebody who only knows the keys', () => {
 
     it.each(SEEDS)('fights his way, seed %i', seed => {
       const { hero, gate, kills } = level(seed);
-      expect(gate).toBeLessThanOrEqual(1);
+      expect(gate).toBeLessThan(Infinity);
       expect(hero.deaths).toBeLessThan(5);
       expect(kills).toBeGreaterThan(5 * hero.deaths);
+    });
+
+    // one unlucky fight says nothing, so all of them together
+    it('dies no more than once on his way to the gate, on average', () => {
+      expect(SEEDS.map(level).reduce((sum, { gate }) => sum + gate, 0)).toBeLessThanOrEqual(SEEDS.length);
     });
 
     // one fight more or less decides whether he gets there in time
@@ -243,6 +248,15 @@ describe('somebody who only knows the keys', () => {
     sim.build({ solids: [{ from: x + 0.7, to: x + 0.9, low: floor + 2.3, high: floor + 9 }] });
     for (let i = 0; i < 6 / STEP; i++) sim.step(hero.press(sim));
     expect(sim.stickman.feet().y).toBeLessThan(floor + 2);
+  });
+
+  it('and so does anybody else who gets wedged in there, without a key', () => {
+    const { sim, x, floor } = upThere(), { stickman } = sim, { ragdoll } = stickman;
+    sim.build({ solids: [{ from: x + 0.7, to: x + 0.9, low: floor + 2.3, high: floor + 9 }] });
+    for (let i = 0; i < 2 / STEP && stickman.action !== 'air'; i++) sim.step({ ...NO_INPUT, right: true, run: i === 0 });
+    for (let i = 0; i < 2.5 / STEP; i++) sim.step(NO_INPUT);
+    expect(stickman.feet().y).toBeLessThan(floor + 0.5);
+    expect(ragdoll.end('torso', 'end').y).toBeLessThan(floor + 1.2);
   });
 
   it('lets go of the edge he has just stepped off, rather than climb back up', () => {

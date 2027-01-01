@@ -56,6 +56,8 @@ const LIMP_WAIST = [-15, 40] as const;
 const LIMP_FRICTION = 0.03;
 // whatever still sticks up higher than this tips over
 const PROPPED_UP = 0.45;
+// how high his hips are at most while he sits on the floor, and how far to either side of them it may be, metres
+const SEAT = { height: 0.12, aside: 0.2 };
 // as far up as this off the lowest of him is on the floor too
 const RESTING = 0.1;
 // his hips and feet this far above his shoulders, metres
@@ -341,10 +343,10 @@ export class Ragdoll {
     for (const body of Object.values(this.bodies)) body.setBullet(false);
   }
 
-  // in or out of the world. whatever has ended up where he stood meanwhile, he stands next to
-  rouse(awake: boolean): void {
+  // in or out of the world. whatever has ended up where he stood meanwhile, he stands next to, that far from it
+  rouse(awake: boolean): number {
     for (const body of this.all()) body.setActive(awake);
-    if (!awake || !this.blocked()) return;
+    if (!awake || !this.blocked()) return 0;
     const { height } = this.floor(), sides = Array.from({ length: 16 }, (_, i) => (i % 2 === 0 ? 1 : -1) * Math.ceil((i + 1) / 2) * 0.15);
     const clear = sides.find(aside => {
       if (this.walled(aside) || this.floorUnder(this.end('torso', 'end').x + aside, this.end('torso', 'end').y).height < height - STEPS_ABOVE) return false;
@@ -355,11 +357,12 @@ export class Ragdoll {
     });
     if (clear === undefined) this.giveWay();
     else this.shift(clear);
+    return clear ?? 0;
   }
 
-  // his feet may well stand on it
+  // his feet may well stand on it, and other people are in nobody's way
   private blocked(): boolean {
-    return this.own.some(name => !name.endsWith('Foot') && this.caught(name));
+    return this.own.some(name => !name.endsWith('Foot') && insideSomething(this.world, this.bodies[name], true));
   }
 
   // for good, and costs nothing from then on
@@ -928,6 +931,12 @@ export class Ragdoll {
     return this.carried ?? this.floorUnder(x, this.floor().height + STEPS_ABOVE).height;
   }
 
+  // on his behind, if only on the edge of something
+  sits(): boolean {
+    const { x, y } = this.end('torso', 'end');
+    return [-SEAT.aside, 0, SEAT.aside].some(aside => y - this.floorUnder(x + aside, y).height < SEAT.height);
+  }
+
   // the floor he stands on, also with his hips out over the edge of it
   stands(): number {
     return Math.max(this.floor().height, this.underFeet());
@@ -999,13 +1008,13 @@ function inGround(world: World, { x, y }: Point): boolean {
 }
 
 // overlapping anything solid other than the floor and the figure's own things
-export function insideSomething(world: World, body: Body): boolean {
+export function insideSomething(world: World, body: Body, butPeople = false): boolean {
   let inside = false;
   for (let own = body.getFixtureList(); own && !inside; own = own.getNext()) {
     const shape = own.getShape(), box = new AABB(), group = own.getFilterGroupIndex();
     shape.computeAABB(box, body.getTransform(), 0);
     world.queryAABB(box, other => {
-      if (other.isSensor() || other.getFilterGroupIndex() === group || (other.getFilterCategoryBits() & (GROUND_CATEGORY | LITTER_CATEGORY))) return true;
+      if (other.isSensor() || other.getFilterGroupIndex() === group || (butPeople && other.getFilterGroupIndex() < 0) || (other.getFilterCategoryBits() & (GROUND_CATEGORY | LITTER_CATEGORY))) return true;
       inside = testOverlap(shape, 0, other.getShape(), 0, body.getTransform(), other.getBody().getTransform());
       return !inside;
     });

@@ -300,7 +300,7 @@ export class Hero {
     if (this.stuck > NOWHERE) this.why += `, getting nowhere for ${this.stuck} steps`;
     const run = tap && sim.stickman.running !== Math.abs(to - x) > RUNS;
     // up, and failing that, back the other way to get round it
-    const tries = this.stuck > NOWHERE ? Math.floor(this.stuck / NOWHERE) % 3 : 0, back = tries === 2;
+    const tries = this.stuck > NOWHERE && sim.stickman.grounded ? Math.floor(this.stuck / NOWHERE) % 3 : 0, back = tries === 2;
     return { ...NO_INPUT, [side > 0 !== back ? 'right' : 'left']: true, ...this.through(sim, side, x, floor, tap), run, up: this.climbs(sim, side, x, floor) || (tries === 1 && this.stuck % 90 < 10) };
   }
 

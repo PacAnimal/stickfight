@@ -246,6 +246,8 @@ const TUMBLE_CHANCE = 0.4;
 // feet leave the ground for a few steps mid-stride, that is not falling
 // this slow for so long, and how he is pushed off the edge that is near enough to have done it
 const HOOKED = { speed: 0.45, seconds: 0.15, within: 2, push: 0.9 };
+// or wedged between two things, twitching but getting no further than this, metres. nobody in the air is
+const WEDGED = { metres: 0.12, seconds: 0.5 };
 const COYOTE_SECONDS = 0.1;
 const HOVER_TOLERANCE = 0.12;
 const RUNNING_HOVER = 0.35;
@@ -864,6 +866,7 @@ export class Stickman {
   private gushing = 0;
   private airborneTime = 0;
   private hooked = 0;
+  private wedged = { x: 0, y: 0, seconds: 0 };
   // the edge he is jumping for, hanging from or on his way over
   private hold: { ledge: Ledge; climb: Climb | Ascent | null; from: Point; tempo: number; fast?: boolean; touched?: Partial<Record<Holding, unknown>> } | null = null;
   // or, no higher than his chest, already on his way up
@@ -2128,7 +2131,15 @@ export class Stickman {
   // hangs still in the air by something that is no hold of his
   private unhook(dt: number, { ledges }: Surroundings): void {
     const { x, y } = this.ragdoll.velocity(), hips = this.ragdoll.end('torso', 'end');
-    this.hooked = this.action === 'air' && !this.sinks && Math.hypot(x, y) < HOOKED.speed && !this.hold && !this.attack?.duel && !this.attack?.strikes[0]!.move.hangs && this.airborneTime > 0 ? this.hooked + dt : 0;
+    const loose = this.action === 'air' && !this.sinks && !this.hold && !this.attack?.duel && !this.attack?.strikes[0]!.move.hangs && this.airborneTime > 0;
+    this.hooked = loose && Math.hypot(x, y) < HOOKED.speed ? this.hooked + dt : 0;
+    this.wedged = loose && Math.hypot(hips.x - this.wedged.x, hips.y - this.wedged.y) < WEDGED.metres ? { ...this.wedged, seconds: this.wedged.seconds + dt } : { x: hips.x, y: hips.y, seconds: 0 };
+    // goes limp, and drops out of it
+    if (this.wedged.seconds >= WEDGED.seconds) {
+      this.attack = null;
+      this.wedged.seconds = 0;
+      return this.fall();
+    }
     if (this.hooked < HOOKED.seconds) return;
     this.hooked = 0;
     const from = ledges.filter(ledge => Math.hypot(ledge.x - hips.x, ledge.y - hips.y) < HOOKED.within).sort((a, b) => Math.abs(a.x - hips.x) - Math.abs(b.x - hips.x))[0];
@@ -2189,6 +2200,7 @@ export class Stickman {
       if (next === 'crawl') this.stridePhase = 0;
       this.enter(next, 0.2, this.crouching);
     } else if (this.action === 'land' && this.actionTime < (this.kneels ? KNEEL_SECONDS : LAND_SECONDS)) {
+      if (this.ragdoll.sits()) this.fall();
       return;
     } else if (onFeet) {
       const next = (steer === 0 || this.kicking) && (this.lunging() || Math.abs(this.ragdoll.velocity().x) < STOPPING_SPEED) ? 'idle' : 'walk';
@@ -5129,10 +5141,11 @@ export class Stickman {
   // only ever pulls down.
   private brace(poseRise: number): void {
     // not onto a leg that is folded under him
-    if (this.footing || LEG_BONES.some(bone => this.ragdoll.gap(bone) > TANGLED_GAP)) return;
+    if ((this.footing && this.gait > 0) || LEG_BONES.some(bone => this.ragdoll.gap(bone) > TANGLED_GAP)) return;
     const low = this.ragdoll.end('torso', 'end').y - this.ragdoll.floor().height < STANDING_HIPS * 0.85;
     if (this.action === 'air' || !this.grounded || (this.gait > 0 && !low && !BRACED_AT_SPEED.includes(this.action))) return;
-    const excess = this.ragdoll.velocity().y - (this.action === 'idle' || this.action === 'walk' ? Math.min(poseRise, STANDING_UP) : poseRise);
+    // up onto a box is no business of the drawing's, as long as he does not take off
+    const excess = this.ragdoll.velocity().y - (this.footing ? STANDING_UP : this.action === 'idle' || this.action === 'walk' ? Math.min(poseRise, STANDING_UP) : poseRise);
     if (excess <= 0) return;
     const torso = this.ragdoll.bodies.torso, hopping = this.afoot && this.action !== 'hurt' && this.action !== 'gather' && !this.attack ? Math.max(0, excess - HOPPING_SPEED) : 0;
     torso.applyForce(new Vec2(0, -Math.min(BRACE_MAX_FORCE, this.ragdoll.mass * (BRACE_GAIN * excess + HOPPING_GAIN * hopping))), torso.getWorldCenter(), true);
@@ -5142,11 +5155,13 @@ export class Stickman {
   private lift(): void {
     const sits = this.attack?.duel ? beatOf(this.attack.duel).sits : (this.showing?.taunt.sinks || (this.patient && this.patient.time > MENDING.takes)) && hipClearance(this.target);
     if (sits) return this.holdHips(sits);
+    // up from his knees already, and fast enough
+    const rushes = this.gait === 0 && this.ragdoll.velocity().y > STANDING_UP;
     if (this.footing) {
       this.stayPut(this.footing);
-      return this.holdHips(this.footing.hips, 1, this.footing.height);
+      return rushes ? undefined : this.holdHips(this.footing.hips, 1, this.footing.height);
     }
-    if (this.dragging && this.gait === 0) return this.holdHips(hipHeight(this.target) + LIMB_RADIUS);
+    if (this.dragging && this.gait === 0) return rushes ? undefined : this.holdHips(hipHeight(this.target) + LIMB_RADIUS);
     // a blow never takes him down on his knees
     // and whatever comes up between his legs, a box tumbling about, lifts him off neither foot
     if (this.attack && this.action === 'idle' && this.grounded && !this.lame) return this.holdHips(hipHeight(this.target) + LIMB_RADIUS, STRIKING_SUPPORT, Math.min(this.ragdoll.floor().height, this.ragdoll.underFeet()));

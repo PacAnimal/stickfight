@@ -1785,8 +1785,10 @@ export class Simulation implements Surroundings {
 
   private rouse(member: Member, awake: boolean): void {
     member.asleep = !awake;
-    member.figure.ragdoll.rouse(awake);
-    member.figure.holding?.body.setActive(awake);
+    const moved = member.figure.ragdoll.rouse(awake), held = member.figure.holding?.body;
+    if (!held) return;
+    held.setActive(awake);
+    if (moved !== 0) place(held, new Vec2(held.getPosition().x + moved, held.getPosition().y), held.getAngle());
   }
 
   build({ grounds = [], platforms = [], ledges = [], ladders = [], stairs = [], lifts = [], belts = [], solids = [], walls = [], fittings = [], things = [], posts = [] }: Partial<Stretch>): void {
