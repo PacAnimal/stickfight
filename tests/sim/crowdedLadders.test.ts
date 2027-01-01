@@ -76,6 +76,22 @@ describe('one of them on a ladder', () => {
     expect(boot).toBeLessThan(0.5);
   });
 
+  it.each([-1, 1])('hurts nobody with a boot that comes down past him, %i', side => {
+    const player = house(1), { sim } = player, { stickman } = sim, [ladder] = sim.ladders;
+    stickman.ragdoll['shift'](X + 0.35 - stickman.ragdoll.centre().x, 0);
+    player.wait(0.3);
+    const foe = sim.sendIn({ x: X, y: 1.45, fights: false }), hips = 1.9;
+    foe.rung = { ladder: ladder!, hips, off: 0, speed: { x: 0, y: 0 }, steered: null, blow: { kind: 'stamp', time: 0.4, struck: new Set() }, sliding: 0, aim: null };
+    foe['enter']('ladder', 0);
+    // his boot is level with the head, but to the side of him
+    const beside = { x: stickman.ragdoll.centre().x + side * 0.38, y: stickman.ragdoll.end('head', 'end').y };
+    const end = foe.ragdoll.end.bind(foe.ragdoll);
+    foe.ragdoll.end = (name, at) => (name === 'nearFoot' || name === 'farFoot') && at === 'end' ? beside : end(name, at);
+    const hurt = stickman.health;
+    foe['fightOn'](foe.rung, 0, false, 0, FLOOR, 0, 1 / 120, sim);
+    expect(stickman.health).toBe(hurt);
+  });
+
   it.each(SEEDS)('comes up with a fist first, seed %i', seed => {
     expect(after(seed, 0, FLOOR)).toBeGreaterThan(0);
   });

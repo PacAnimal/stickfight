@@ -635,6 +635,11 @@ export class Ragdoll {
     return this.own.some(name => !/arm$/i.test(name) && Math.abs(this.bodies[name].getPosition().x - x) < distance);
   }
 
+  // how near any part of him comes to a point
+  nearestTo({ x, y }: Point): number {
+    return Math.min(...this.own.flatMap(name => [this.end(name, 'start'), this.end(name, 'end')]).map(end => Math.hypot(end.x - x, end.y - y)));
+  }
+
   isArm(body: Body): boolean {
     return this.own.some(name => /Arm|Forearm/.test(name) && this.bodies[name] === body);
   }

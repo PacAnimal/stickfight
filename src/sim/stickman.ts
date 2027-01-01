@@ -197,7 +197,7 @@ const RISING_PULL = { stiffness: 900, damping: 60, most: 320 };
 // hips this far above the foot of a ladder, and what he is stuck in is the floor above
 const THROUGH_THE_TOP = 1.3;
 // how high over the floor he has to be to come down on somebody, how near the top to come up through it, how fast, how far up a fist reaches a chin, and how far to the side it reaches
-const LADDER_FIGHT = { meets: 1.9, over: 1.9, under: 0.95, done: 0.3, bursts: 5.5, stamps: 4.6, chin: 0.9, reach: 0.4 };
+const LADDER_FIGHT = { meets: 1.9, over: 1.9, under: 0.95, done: 0.3, bursts: 5.5, stamps: 4.6, chin: 0.9, reach: 0.4, touch: 0.25 };
 // over is how high above the top of it he may stand, on a crate that ended up there
 const LADDER = { over: 0.6, reach: 0.4, stretch: 0.6, speed: 1.5, quick: 2.7, sliding: 6, gathers: 14, end: 0.2 };
 // with a gun in one hand: how long until it is up, between two shots, and how much nearer somebody on the other side has to be
@@ -2646,7 +2646,7 @@ export class Stickman {
       // whichever of the two is on his side of the ladder
       const at = limbs.map(limb => this.ragdoll.end(limb, 'end')).sort((a, b) => Math.abs(a.x - figure.ragdoll.centre().x) - Math.abs(b.x - figure.ragdoll.centre().x))[0]!, head = figure.ragdoll.end('head', 'end').y, feet = figure.ragdoll.floor().height;
       const met = kind === 'kick' ? blow.time > seconds * 0.4 && Math.abs(off(figure)) < KICKED_FROM && off(figure) * this.ragdoll.facing > 0 && at.y > feet && at.y < head + 0.2
-        : figure.ragdoll.within(LADDER_FIGHT.reach, at.x) && (kind === 'stamp' ? (meets(figure, -1) || waits(figure, ladder.from)) && at.y < head + 0.1
+        : figure.ragdoll.within(LADDER_FIGHT.reach, at.x) && (kind === 'stamp' ? (meets(figure, -1) || waits(figure, ladder.from)) && at.y < head + 0.1 && figure.ragdoll.nearestTo(at) < LADDER_FIGHT.touch
           : meets(figure, 1) ? at.y > figure.feet().y : waits(figure, ladder.to) && at.y > feet + LADDER_FIGHT.chin);
       if (!met || blow.struck.has(figure)) continue;
       blow.struck.add(figure);
