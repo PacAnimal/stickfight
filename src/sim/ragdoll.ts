@@ -567,7 +567,7 @@ export class Ragdoll {
     }
   }
 
-  // out of the ground the shortest way, and nothing of him is solid before it is out
+  // out of the ground the shortest way, on the side of a wall where his hips are, and nothing of him is solid before it is out
   private digOut(): boolean {
     const deep = this.deep();
     this.buried = deep.length > 0;
@@ -582,7 +582,8 @@ export class Ragdoll {
     const depths = Array.from({ length: DEEPEST_NUDGES }, (_, i) => (i + 1) * NUDGE);
     const clear = (names: BoneName[]): { way: readonly [number, number]; depth: number }[] => depths.flatMap(depth => ways.map(way => ({ way, depth }))).filter(({ way, depth }) => !names.some(name => this.sunk(name, way[0] * depth, way[1] * depth)));
     // with all of him, or he turns back halfway as the next limb goes in
-    const whole = clear(this.own), out = whole.length > 0 ? whole : clear(deep);
+    const through = ({ way: [x], depth }: { way: readonly [number, number]; depth: number }): boolean => x !== 0 && this.walled(x * depth);
+    const out = [clear(this.own), clear(deep)].map(all => all.filter(one => !through(one))).find(all => all.length > 0) ?? [];
     const { way: [x, y], depth } = out.find(({ way, depth }) => this.fits(way[0] * depth, way[1] * depth)) ?? out[0] ?? { way: [0, 1], depth: Infinity };
     this.shift(x * SLIP, y * SLIP);
     // nor does he fall any further in, or along inside it, but a foot that only just dips into the floor does not stop him

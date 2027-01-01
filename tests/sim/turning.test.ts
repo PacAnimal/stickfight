@@ -129,3 +129,19 @@ it.each([['from standing', 'wait 2', 'left 0.1, wait 0.5', 0.36], ['walking', 'r
   // the swing of the next stride takes over after that
   for (const frame of frames.slice(round - 6, round + 11)) expect(reach(frame)).toBeLessThan(furthest);
 });
+
+// half a metre of wall with neither floor nor anything else behind it, however far into a step he turns
+it.each([1, -1].flatMap(side => [0.12, 0.2].map(gap => [side, gap] as const)))('never comes out on the other side of a wall he turns round next to, on side %i, %f m off', (side, gap) => {
+  const [ahead, back]: Key[] = side > 0 ? ['right', 'left'] : ['left', 'right'], span = (a: number, b: number): { from: number; to: number } => ({ from: Math.min(a, b), to: Math.max(a, b) });
+  for (const gait of [[], ['run']] as Key[][]) for (let seconds = 0.3; seconds < 1.5; seconds += 0.025) {
+    const player = alone(), { sim } = player, { ragdoll } = sim.stickman;
+    player.wait(0.3);
+    player.hold([ahead!, ...gait], seconds);
+    const near = ragdoll.end('torso', 'end').x + side * gap;
+    sim.build({ platforms: [{ ...span(near - side * 12, near + side * 0.05), y: 6, thickness: 0.6 }], solids: [{ ...span(near, near + side * 0.5), low: 5.4, high: 10 }] });
+    ragdoll['shift'](0, 5.94);
+    player.hold([back!, 'lightPunch'], 0.05);
+    player.wait(1);
+    expect(side * (near - player.now.centre.x), `${gait.join()} ${seconds.toFixed(3)} s`).toBeGreaterThan(0);
+  }
+});
