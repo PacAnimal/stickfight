@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { armedShare, arsenal, DEBUTS, isOut } from '../../src/sim/arsenal.ts';
 import { ITEMS, type ItemKind } from '../../src/sim/items.ts';
+import { Fighter } from '../../src/sim/fighter.ts';
 import { Level } from '../../src/sim/level.ts';
 import type { Point } from '../../src/sim/ragdoll.ts';
 import { hardnessOf, levelOf } from '../../src/sim/temper.ts';
@@ -150,6 +151,20 @@ describe('an enemy with nothing in his hands', () => {
     });
     expect(took.length).toBeGreaterThan(4);
   });
+});
+
+it('an enemy up a step goes for a weapon lying at the foot of it', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim.build({ grounds: [{ from: 2.5, to: 3.5, y: 0.5 }] });
+  sim.stickman.ragdoll['shift'](-6 - sim.stickman.ragdoll.centre().x, 0);
+  const foe = sim.sendIn({ x: 3.2, y: 0.5, fights: false });
+  player.wait(0.8);
+  expect(foe.ragdoll.floor().height).toBeGreaterThan(0.4);
+  const bat = sim['lay']('bat', 2.3), mind = new Fighter(true);
+  player.wait(0.3);
+  // what he has made up his mind to fetch, he still means to fetch from up there
+  mind['fetching'] = { item: bat, time: 1, tempted: 0 };
+  expect(mind['fetch'](foe, sim.stickman, sim, STEP)).not.toBeNull();
 });
 
 describe('a round from a sniper rifle', () => {

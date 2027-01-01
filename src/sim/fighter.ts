@@ -430,7 +430,7 @@ export class Fighter {
   private fetch(self: Stickman, foe: Stickman, { loot }: Terrain, dt: number): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), gap = foe.ragdoll.centre().x - x, floor = self.ragdoll.floor().height;
     const off = (item: Item): number => item.position().x - x;
-    const { holding } = self, wanted = (item: Item): boolean => (!holding || this.prefers(item, holding, Math.abs(gap))) && !item.held && !item.shelved && !item.thrower && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < this.temper.fetches && item.position().y < y && item.position().y > floor - 0.1 && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
+    const { holding } = self, wanted = (item: Item): boolean => (!holding || this.prefers(item, holding, Math.abs(gap))) && !item.held && !item.shelved && !item.thrower && !item.spent && !this.beyond.has(item) && Math.abs(off(item)) < this.temper.fetches && item.position().y < y && item.position().y > floor - WALKABLE.step && !(off(item) * gap > 0 && Math.abs(off(item)) > Math.abs(gap) - UNSAFE_DISTANCE / 2);
     const free = !(holding && self.attack) && !self.armless && !self.clinging && self.action !== 'air' && (self.stooping || Math.abs(gap) > UNSAFE_DISTANCE);
     const item = !free ? undefined : this.fetching && wanted(this.fetching.item) ? this.fetching.item : loot.filter(wanted).sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)))[0];
     if (!item) {
