@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { Vec2 } from 'planck';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { BONE_NAMES, type BoneName } from '../../src/sim/skeleton.ts';
 import { MAX_HEALTH, type Stickman } from '../../src/sim/stickman.ts';
-import type { Item } from '../../src/sim/items.ts';
+import { Door, type Item } from '../../src/sim/items.ts';
 import { eventsOf, expectIntact } from './helpers.ts';
 
 function swordsman(seed = 1, health = 1000): { player: Playtester; foe: Stickman } {
@@ -200,4 +201,25 @@ it('what is cut off falls to the floor and stays there', () => {
   const { x } = arm.getPosition();
   player.wait(1);
   expect(Math.abs(arm.getPosition().x - x)).toBeLessThan(0.05);
+});
+
+it('lets go of a wall the arm he aims with has caught on', () => {
+  const player = new Playtester({ props: false }), { sim } = player, { ragdoll } = sim.stickman;
+  player.wait(0.5);
+  const arm = ragdoll.bodies.nearForearm, { x, y } = ragdoll.end('nearUpperArm', 'end');
+  // caught on the far side of the wall over an open door
+  sim['addDoor'](sim['ground'], x + 0.3, y - 0.8 - Door.height, y + 2);
+  sim.doors.at(-1)!.kickOpen();
+  arm.setPosition(new Vec2(x + 0.6, y));
+  // aiming, whatever he is doing
+  Object.defineProperty(ragdoll, 'swinging', { get: () => BONE_NAMES, set: () => {} });
+  let caught = 0;
+  for (let i = 0; i < 40; i++) {
+    // on his way up
+    for (const body of ragdoll.all()) if (body !== arm) body.setLinearVelocity(new Vec2(0, 3));
+    player.wait(1 / 120);
+    if (arm.getPosition().x > x + 0.3) caught++;
+  }
+  // back on his side of it at once, not dragged along after him
+  expect(caught / 120).toBeLessThan(0.05);
 });

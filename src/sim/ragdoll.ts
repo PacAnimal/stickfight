@@ -29,6 +29,8 @@ const FOOT_FRICTION = 1.1;
 const CRICKED_NECK = 15;
 const BONE_FRICTION = 0.4;
 export const TANGLED_GAP = 0.05;
+// how far a limb may be pulled out of its joint before what holds it back lets go
+const TORN_GAP = 0.1;
 const STRAINED_GAP = 0.06;
 // accelerations of his whole weight
 const PLANT_STIFFNESS = 260;
@@ -414,8 +416,9 @@ export class Ragdoll {
     const { x, y } = this.velocity(), flying = Math.hypot(x, y) > FLYING_SPEED;
     for (const name of this.own) {
       if (this.dropping || this.swinging.includes(name)) {
-        const caught = this.mask(name) === GROUND_CATEGORY && this.caught(name);
-        if (!caught) this.collide(name, EVERYTHING & ~FIGURE_CATEGORY);
+        // one pulled off him by what it has caught on lets go of it
+        const caught = this.mask(name) === GROUND_CATEGORY ? this.caught(name) : !flying && this.gap(name) > TORN_GAP;
+        this.collide(name, caught ? GROUND_CATEGORY : EVERYTHING & ~FIGURE_CATEGORY);
         continue;
       }
       if (this.loose && LEGS.includes(name)) {
