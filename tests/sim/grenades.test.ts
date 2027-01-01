@@ -211,6 +211,27 @@ describe('an enemy with grenades', () => {
     // a body's width and more
     expect(away).toBeGreaterThan(1);
   });
+
+  it.each([1, -1])('and a second one right after it does not send him after what the first took off, blown that way: %i', way => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const player = new Playtester({ props: false, seed }), foe = post(player, 4), { x } = foe.ragdoll.centre();
+      const apart = (): number[] => foe.ragdoll.lost.filter(bone => !foe.ragdoll.lost.includes(SKELETON[bone].parent as BoneName)).map(bone => {
+        const { parent, attach } = SKELETON[bone], stump = foe.ragdoll.end(parent!, attach), end = foe.ragdoll.end(bone, 'start');
+        return Math.hypot(stump.x - end.x, stump.y - end.y);
+      });
+      for (let i = 0; i < 2; i++) {
+        player.sim['explode']({ x: x - way * 0.3, y: 0.1 });
+        player.wait(1 / 120);
+      }
+      expect(apart().length).toBeGreaterThan(0);
+      const furthest = apart();
+      for (let i = 0; i < 0.22 * 120; i++) {
+        player.wait(1 / 120);
+        apart().forEach((away, n) => (furthest[n] = Math.max(furthest[n]!, away)));
+      }
+      for (const away of furthest) expect(away).toBeGreaterThan(0.3);
+    }
+  });
 });
 
 it('brings him back with a choir and some light', () => {

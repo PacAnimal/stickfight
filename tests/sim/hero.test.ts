@@ -311,3 +311,14 @@ it('blows and bullets do less to him in a level, but not in the arena', () => {
   expect(new Simulation({ level: true, seed: 1 }).stickman.feels).toBeLessThan(1);
   expect(new Simulation({}).stickman.feels).toBe(1);
 });
+
+it.each([1, -1])('hits whoever stands between him and a gun, rather than walking into him, on side %i', side => {
+  const sim = new Simulation({ props: false }), hero = new Hero(), near = sim.sendIn({ x: side * 0.7, fights: false, health: 1000 });
+  sim.sendIn({ x: side * 2.5, fights: false, armed: 'shotgun' });
+  let struck = false;
+  for (let i = 0; i < 1.5 / STEP; i++) {
+    sim.step(hero.press(sim));
+    struck ||= near.health < 1000;
+  }
+  expect(struck).toBe(true);
+});

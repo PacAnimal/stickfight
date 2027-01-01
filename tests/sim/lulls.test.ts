@@ -75,3 +75,24 @@ describe('bullet time', () => {
     expect(sim.stickman.slowed).toBe(false);
   });
 });
+
+it('does not count the time he was dead as lying about', () => {
+  const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim, watch = new LullWatch();
+  const lie = (seconds: number): void => {
+    for (let i = 0; i < seconds / STEP; i++) {
+      player.wait(STEP);
+      stickman.action = 'down';
+      watch.look(sim);
+    }
+  };
+  player.wait(0.2);
+  lie(1.2);
+  const { health } = stickman;
+  stickman.health = 0;
+  lie(2);
+  stickman.health = health;
+  lie(1.2);
+  stickman.action = 'idle';
+  watch.look(sim);
+  expect(say(watch.found)).toEqual([]);
+});

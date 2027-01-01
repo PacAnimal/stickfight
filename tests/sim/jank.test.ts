@@ -254,3 +254,17 @@ it.each([[2, false], [6, true]] as const)('climbing the same edge %i times in a 
   }
   expect(say(watch.found).some(line => line.includes('climbs the same edge'))).toBe(jank);
 });
+
+it.each([['by way of hanging from it', ['climb', 'hang', 'climb', 'idle'], 3], ['and knocked off it every time', ['climb', 'hang', 'down', 'idle'], 7]] as const)('climbing the same edge %s is no jank', (_, actions, times) => {
+  const player = new Playtester({ props: false, enemy: { x: 3, fights: false } }), { sim } = player, watch = new JankWatch();
+  player.wait(0.3);
+  for (let i = 0; i < times; i++) {
+    for (const action of actions) {
+      sim.enemy!.action = action;
+      watch.look(sim);
+    }
+    sim.enemy!.action = 'idle';
+    player.wait(0.5);
+  }
+  expect(say(watch.found).filter(line => line.includes('climbs the same edge'))).toEqual([]);
+});

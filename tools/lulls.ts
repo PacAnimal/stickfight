@@ -31,7 +31,11 @@ export class LullWatch {
 
   look(sim: Simulation): void {
     const hero = sim.stickman, awake = sim.crew.filter(({ asleep, figure }) => !asleep && !figure.dead);
-    for (const [figure, who] of [[hero, 'he'] as const, ...awake.map(({ figure }) => [figure, `enemy ${figure.number}`] as const)]) if (!figure.dead) this.body(sim, figure, who);
+    for (const [figure, who] of [[hero, 'he'] as const, ...awake.map(({ figure }) => [figure, `enemy ${figure.number}`] as const)]) {
+      if (!figure.dead) this.body(sim, figure, who);
+      // nobody waits for the dead, and he starts afresh when he is back
+      else for (const [key, lull] of this.since) if (lull.who === who) this.since.delete(key);
+    }
     const { x, y } = hero.ragdoll.centre();
     const near = awake.filter(({ figure, mind }) => mind?.alert && !figure.legless && Math.abs(figure.ragdoll.centre().x - x) < STANDS.within && Math.abs(figure.ragdoll.centre().y - y) < STANDS.level && sim.sees(figure, hero));
     const busy = (figure: Stickman): boolean => figure.attack !== null || figure.lobs || figure.sights !== null || figure.taunting || figure.stooping || figure.action === 'held' || Math.abs(figure.ragdoll.velocity().x) > STANDS.speed || Math.abs(figure.ragdoll.velocity().y) > STANDS.speed;

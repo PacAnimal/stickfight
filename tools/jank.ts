@@ -103,7 +103,10 @@ export class JankWatch {
 
   // up the same edge again and again, with nothing for him up there
   private climbs(sim: Simulation, figure: Stickman, who: string, before?: string): void {
-    if (figure.action !== 'climb' || before === 'climb') return;
+    // up there by way of hanging from it is one climb, and so is none that somebody knocks him off
+    const climbing = ['climb', 'hang'], was = Boolean(before && climbing.includes(before));
+    if (was && ['down', 'hurt'].includes(figure.action)) this.climbed.get(figure)?.pop();
+    if (figure.action !== 'climb' || was) return;
     const { x, y } = figure.ragdoll.centre(), lately = (this.climbed.get(figure) ?? []).filter(({ time }) => sim.time - time < CLIMBING.seconds);
     lately.push({ x, y, time: sim.time });
     this.climbed.set(figure, lately);

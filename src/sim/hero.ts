@@ -117,7 +117,9 @@ export class Hero {
     // a gun fires through the hole where the glass was, and nothing else gets past a barricade
     const within = seen.filter(one => isGun(stickman.holding?.kind) || !this.barricaded(sim, one));
     const gunman = !isGun(stickman.holding?.kind) && within.find(one => isGun(one.holding?.kind) && this.off(one, x) < GUNMAN);
-    const foe = gunman || within[0], gap = foe ? this.off(foe, x) : Infinity;
+    // through nobody on his way there
+    const between = gunman && within.find(one => one !== gunman && this.off(one, x) < REACH && (one.ragdoll.centre().x - x) * (gunman.ragdoll.centre().x - x) > 0);
+    const foe = between || gunman || within[0], gap = foe ? this.off(foe, x) : Infinity;
     // under the shot of whoever aims at him from out of reach, unless he can get there first
     const aimed = seen.find(one => one.sights && isGun(one.holding?.kind) && this.off(one, x) > DASHING.far && one.ragdoll.facing * (x - one.ragdoll.centre().x) > 0);
     if (aimed && stickman.grounded && !stickman.attack && !isGun(stickman.holding?.kind)) return this.because('ducks a shot', { ...NO_INPUT, down: true });
