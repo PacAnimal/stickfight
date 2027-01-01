@@ -74,6 +74,8 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - The camera has slack (`SLACK`), so breathing and swaying never move it
 - Up from the bunker the camera goes no further left than the inside of the wall round the base (`Level.behind`), so nothing of the way there shows
 - Limbs caught inside something after a turn feel only the floor until they are clear (`Ragdoll.untangle`)
+- `digOut` never takes him to the other side of a wall from his hips, and somebody who `sinks` through a floor is solid again below it (`sinksFrom`), or he falls out of the world
+- Somebody wedged in the air (`WEDGED`) or sitting as if on his feet (`misplaced`) goes limp (`fall`) and gets up again. Never move him out by letting him pass through things
 - Drawings are best effort: a limb that has landed stays on what it hit (`reachFor`), and a throw with a wall behind him pins him there
 - Variety comes from `Stickman.pick` and `roll`, seeded by `SimulationOptions.seed`. Real randomness belongs in the render layer, which picks the seed
 - Node runs the `.ts` files directly: imports need the `.ts` extension, and only erasable syntax works
@@ -114,6 +116,8 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - With both hands on a wall what he holds weighs next to nothing (`Item.weigh`), or turning it throws his arm about
 - Jumping at a high edge is one of `LEAPS`, for enemies too, and running off one sometimes tumbles (`TUMBLES`)
 - `Fighter.travel` takes enemies up and down after him, `unblock` gets them past whatever they have walked into without getting further (`HELD_UP`), and now and then makes a mess of it on purpose, less often the harder it is (`Temper.balks`). One with no way to him from where he is waits there (`stuck`) rather than walk into the wall
+- `walks` in `fighter.ts` says whether somebody can walk from one place to another, for enemies and `Hero` alike. An enemy only goes up a ledge that `leadsOn`: one he can walk on from to the next way up
+- Two enemies who squeeze past each other stay out of each other's way a moment longer (`Simulation.squeezing`), or they throw each other's arms about on a ladder
 - `DESCENTS` are for enemies coming down on him (`Stickman.descending`), by what they hold. `Fighter.plans` picks the key at the edge, `hunting` keeps him from somersaulting past, `lands` is how far in front of him he means to land (`homeIn`), and `halves` cuts him in two if it kills. A new one is one entry, tried in `descents.test.ts`
 - `PLUNGES` are superhero drops, for him only (`Stickman.plunges`): down, freshly pressed in any jump, is a knee in the floor, and a blow is one of the others once he has left a ledge at least `PLUNGING.drop` high. Nothing touches him until he is on his feet (`untouchable`). He steers for where most of them are (`landingSpots`), turns are tied to how far he has left to fall, and `lands` starts as he meets the floor or anything loose on it. A `Shock` says who gets what, and the first in a beat that suits somebody is his. `quake` is what it does to the room. A new one is one entry, tried in `plunges.test.ts`
 - Somebody with a gun and a clear view from another floor gets a turn too (`overlooks`), fires a few rounds (`Fighter.snipe`) and then comes himself. Enemies `asleep` wake up once they can see him (`ASLEEP.seen`)
