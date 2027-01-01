@@ -78,6 +78,21 @@ describe('nothing looks broken', () => {
   });
 });
 
+// a leg hanging down, or one sticking up
+it.each([[-0.8, false], [0.9, true]])('with a foot %f m over the floor he lies dead on, he is propped up: %s', (off, propped) => {
+  const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim, { ragdoll } = stickman, watch = new JankWatch();
+  player.wait(0.5);
+  stickman.hurt({ damage: 999, launch: [0, 0], spin: 0, knockdown: true }, 1, sim);
+  player.wait(2.5);
+  const end = ragdoll.end.bind(ragdoll), floor = ragdoll.floor().height;
+  ragdoll.end = (bone, which) => bone === 'farFoot' ? new Vec2(end(bone, which).x, floor + off) : end(bone, which);
+  for (let i = 0; i < 3 / STEP; i++) {
+    player.wait(STEP);
+    watch.look(sim);
+  }
+  expect(say(watch.found).some(line => line.includes('up in the air'))).toBe(propped);
+});
+
 // what is torn off and held up for him to see is not still on, however close to the stump it is held
 it('says nothing of an arm torn off and held next to where it was, in Lend me a hand', () => {
   const player = new Playtester({ props: false, seed: 2 }), { sim } = player, watch = new JankWatch(), duel = FIST_KILLS.find(({ name }) => name === 'Lend me a hand')!;

@@ -104,7 +104,8 @@ export class JankWatch {
       if (this.lasts(sim, `${who} neck`, upright && sim.time - this.struck(sim, figure) > WHIPLASH && Math.abs(bend) > TWISTED.bent) > TWISTED.seconds) this.report(sim, who, `has his neck bent ${bend.toFixed(0)} degrees`);
     }
     if (figure.dead && figure.action === 'down') {
-      const heights = attached(figure).flatMap(bone => [ragdoll.end(bone, 'start').y, ragdoll.end(bone, 'end').y]), high = Math.max(...heights) - Math.min(...heights), { x, y } = ragdoll.velocity();
+      // from the floor he lies on, with a leg down over the edge of it or not
+      const heights = attached(figure).flatMap(bone => [ragdoll.end(bone, 'start').y, ragdoll.end(bone, 'end').y]), high = Math.max(...heights) - Math.max(Math.min(...heights), ragdoll.floor().height), { x, y } = ragdoll.velocity();
       if (this.lasts(sim, `${who} ${figure.number} dead`, high > PROPPED.height && !sim.wallBehind(figure, 1) && !sim.wallBehind(figure, -1) && !this.draped(sim, figure) && Math.hypot(x, y) < PROPPED.speed) > PROPPED.seconds) this.report(sim, who, `is dead with some of him ${high.toFixed(2)} m up in the air`);
     }
     this.stuck(sim, figure, who);
