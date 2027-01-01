@@ -19,20 +19,21 @@ export interface GetUp {
 }
 
 // drawings that go over the head keep counting past 180 degrees
-// the classic: knees to his chest, and the legs throw the rest of him onto his feet
-const [CURLED, SNAPPED, THROWN, ARCHED, SQUAT, RISING] = [
-  pose(97, 74, [128, 236, 300], [122, 226, 290], [120, 210], [112, 200]), pose(108, 76, [158, 152, 216], [150, 144, 206], [170, 200], [160, 190]),
-  { ...pose(112, 96, [116, 98, 160], [108, 88, 150], [160, 150], [150, 140]), fold: -26 }, { ...pose(84, 88, [66, 8, 84], [56, -4, 76], [150, 140], [140, 128]), fold: -34 },
-  pose(36, 20, [66, -34, 88], [58, -40, 86], [92, 104], [84, 96]), pose(4, 0, [42, -26, 88], [16, -36, 84], [50, 80], [20, 60]),
+// the classic: rolled up on his shoulders with his knees in his face and his hands by his ears, and the legs throw the rest of him onto his feet
+const [GATHERED, CURLED, COILED, SNAPPED, THROWN, ARCHED, SQUAT, RISING] = [
+  pose(102, 72, [186, 62, 140], [178, 54, 130], [170, 250], [162, 242]), pose(136, 98, [262, 138, 220], [254, 130, 210], [214, 318], [206, 310]),
+  pose(150, 110, [284, 160, 240], [277, 153, 232], [222, 330], [214, 322]), { ...pose(140, 104, [186, 180, 236], [180, 174, 228], [232, 312], [224, 304]), fold: -16 },
+  { ...pose(112, 92, [110, 88, 150], [103, 80, 142], [236, 250], [228, 242]), fold: -32 }, { ...pose(70, 72, [32, -42, 50], [25, -50, 42], [170, 184], [160, 174]), fold: -34 },
+  pose(30, 12, [70, -36, 88], [62, -42, 86], [84, 100], [76, 92]), pose(4, 0, [42, -26, 88], [16, -36, 84], [40, 70], [14, 52]),
 ];
-const KIP_UP: GetUp = {
-  drawings: [CURLED, SNAPPED, THROWN, ARCHED, SQUAT, RISING], lifts: [0, 0.04, 0.3, 0.3, 0, 0], agile: true,
-  seconds: 0.68, travel: 0.4,
+export const KIP_UP: GetUp = {
+  drawings: [GATHERED, CURLED, COILED, COILED, SNAPPED, THROWN, ARCHED, SQUAT, RISING], lifts: [0, 0, 0, 0, 0.05, 0.34, 0.24, 0, 0], agile: true,
+  seconds: 0.88, travel: 0.4,
 };
 // the same, with both feet in somebody on the way
 export const KIP_KICK: GetUp = {
-  drawings: [CURLED, SNAPPED, THROWN, THROWN, ARCHED, SQUAT, RISING], lifts: [0, 0.06, 0.42, 0.46, 0.34, 0, 0], agile: true,
-  seconds: 0.8, travel: 0.55, kicks: { from: 0.2, to: 0.62 },
+  drawings: [GATHERED, CURLED, COILED, COILED, SNAPPED, THROWN, THROWN, ARCHED, SQUAT, RISING], lifts: [0, 0, 0, 0, 0.1, 0.44, 0.46, 0.3, 0, 0], agile: true,
+  seconds: 0.96, travel: 0.55, kicks: { from: 0.38, to: 0.72 },
 };
 // for somebody standing by his head: up on his hands, and both heels come over into his face
 export const KICK_OVER: GetUp = {

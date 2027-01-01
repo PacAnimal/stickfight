@@ -65,8 +65,8 @@ const SWAY = 0.25;
 // what each weapon is worth to him with somebody far away, and with him close
 const WORTH: Record<'far' | 'near', Record<ItemKind, number>> = { far: { sniper: 5, assault: 4, rifle: 3, gun: 2, shotgun: 1, sword: 0, bat: 0, extinguisher: 0 }, near: { shotgun: 1, bat: 1, sniper: 0, assault: 0, rifle: 0, gun: 0, sword: 0, extinguisher: 0 } };
 const FAR = 3.2;
-// from how far off he throws something heavy
-const LOBBING = { nearest: 1.2, farthest: 4 };
+// too near to throw something heavy
+const LOBBING = 1.2;
 // some hardly ever swap, others nearly always do, and some need longer to make up their minds
 const WILLING = { least: 0.25, most: 0.9 };
 const DECIDING_SECONDS = { least: 0.15, most: 0.9 };
@@ -131,14 +131,14 @@ const HOLE_ACROSS = 1.8;
 const TAKE_OFF = { from: 1.5, speed: 1.9, steps: 240 };
 // steps low enough to walk up, and how closely he looks
 const WALKABLE = { step: 0.5, every: 0.28, farthest: 9 };
-// how many put a boot in the last door between them, and in any other
-const DOOR_KICKERS = { last: 0.75, others: 0.12 };
+// how many put a boot in a door that is not the last one between them
+const DOOR_KICKERS = 0.12;
 const DIVING_DISTANCE = 2.8;
 // breaking into a cabinet: how far off, how much nearer to it than the other one he has to be, how near makes him fight instead, and how long he keeps at it
 // how many of them take a fire extinguisher off the wall when they have nothing else
 const GRABBING = 0.6;
 const RAIDING = { within: 8, lead: 2.5, fights: 1.8, reach: 0.5, gives: 9 };
-const BOMBING = { nearest: 3.2, farthest: 11, cooks: { least: 0.5, most: 1.5 }, rests: 2.5 };
+const BOMBING = { nearest: 3.2, cooks: { least: 0.5, most: 1.5 }, rests: 2.5 };
 // up a ladder before he goes there himself: how many do, how near the top of it the other one has to be, and when it is safe up there
 const CLEARING = { chance: 0.85, within: 6, cooks: { least: 0.7, most: 1.3 }, settles: 0.4 };
 // noticing a grenade on the floor: how many run, and how many throw themselves down when so much is left of the fuse
@@ -156,6 +156,8 @@ export class Fighter {
   private floored = 0;
   // once every time he is down
   private stomped = false;
+  // has had him in plain view
+  private met = false;
   private swaggered = false;
   private readonly minds = new WeakMap<Cart, boolean>();
   // seconds he has pointed his pistol at him, and where to
@@ -286,7 +288,7 @@ export class Fighter {
     const { x } = self.ragdoll.centre(), { height } = self.ragdoll.floor(), door = terrain.doors.find(d => !d.open && !d.barred && Math.abs(d.y - height) < 1 && (d.x - x) * way > 0 && Math.abs(d.x - x) < DOOR_DISTANCE);
     if (!door) return input;
     const [first, next] = this.shutDoors(self, foe, terrain);
-    return terrain.ledges.length > 0 && this.manners < (first === door && !next ? DOOR_KICKERS.last : DOOR_KICKERS.others) ? { ...NO_INPUT, heavyKick: !self.attack } : { ...NO_INPUT, interact: !this.pressed };
+    return terrain.ledges.length > 0 && this.manners < (first === door && !next ? this.temper.kicksIn : DOOR_KICKERS) ? { ...NO_INPUT, heavyKick: !self.attack } : { ...NO_INPUT, interact: !this.pressed };
   }
 
   private decide(self: Stickman, foe: Stickman, terrain: Terrain, dt: number, turn: boolean): Input {
@@ -305,6 +307,10 @@ export class Fighter {
     else if (!elsewhere || !isGun(self.holding?.kind) || self.holding!.spent || terrain.sees(self, foe) || (this.making && (this.making.time += dt) > MAKING_FOR)) this.making = null;
     const window = seen ?? this.making;
     this.alert ||= self.health < self.fullHealth || (!shut && Math.abs(gap) < (window ? notices + WATCHES_FURTHER : scoped ? Math.max(notices, SCOPED.distance) : indoors ? notices : NOTICE_DISTANCE) && (!indoors || window !== null || terrain.sees(self, foe)));
+    if (this.alert && !this.met && !shut && terrain.sees(self, foe)) {
+      this.met = true;
+      this.rest = Math.max(this.rest, this.temper.stares);
+    }
     if (self.action === 'down') return this.getUp(self, dt);
     if (foe.action !== 'down') this.stomped = false;
     if (this.alert && turn && !shut && !self.helpless && self.above(foe) && !foe.dead && !this.stomped) return this.stomp(self, foe, gap);
@@ -344,7 +350,7 @@ export class Fighter {
     if (shut?.barred && !clear) return input;
     if (isGun(self.holding?.kind) && !self.holding!.spent && clear && self.ragdoll.facing === side && Math.abs(gap) < (scoped ? SCOPED.distance : SHOOTING_DISTANCE)) return this.gunplay(self, foe, terrain, Math.abs(gap), aimed, dt, turn);
     if (shut?.barred) return input;
-    if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING.nearest && Math.abs(gap) < LOBBING.farthest) return { ...input, heavyPunch: true };
+    if (self.holding?.kind === 'extinguisher' && turn && !shut && this.rest <= 0 && self.ragdoll.facing === side && !self.attack && Math.abs(gap) > LOBBING && Math.abs(gap) < this.temper.throws.heavy) return { ...input, heavyPunch: true };
     if (!shut && !self.attack && this.cart(self, x, gap, side, terrain)) return { ...input, heavyKick: true };
     if (self.running !== (this.runs && Math.abs(gap) > RUN_UP)) input.run = true;
     if (shut || Math.abs(gap) > (turn ? REACH : CIRCLING_DISTANCE + ELBOW_ROOM * Math.max(0, terrain.ahead(self) - 1)) || (self.ragdoll.facing !== side && Math.abs(gap) > ON_TOP)) input[side > 0 ? 'right' : 'left'] = !(indoors && this.upstream(self, foe, terrain));
@@ -358,9 +364,10 @@ export class Fighter {
     return input;
   }
 
-  // a wall right ahead that nobody could climb
+  // a wall right ahead that nobody could climb, which a door he can open is not
   private stuck(self: Stickman, side: number, terrain: Terrain): boolean {
     const { x } = self.ragdoll.centre(), { height } = self.ragdoll.floor(), ahead = x + side * AGAINST_THE_WALL;
+    if (terrain.doors.some(door => !door.open && !door.barred && Math.abs(door.y - height) < 1 && (door.x - x) * side > 0 && (door.x - x) * side < AGAINST_THE_WALL)) return false;
     return [0.4, HIGHEST_JUMP - 0.3].every(up => !terrain.open({ x, y: height + up }, { x: ahead, y: height + up }));
   }
 
@@ -396,7 +403,7 @@ export class Fighter {
   // holds on to it for a while before he throws it
   private bomb(self: Stickman, foe: Stickman, terrain: Terrain, gap: number, shut: boolean): Input | null {
     if (self.lobs) return { ...NO_INPUT, grenade: (self.cooking ?? Infinity) < this.cooks, up: this.clearing !== null && this.clearing.wait > 0 };
-    if (self.grenades === 0 || self.clinging || shut || this.rest > 0 || self.attack || foe.dead || self.ragdoll.facing !== Math.sign(gap) || Math.abs(gap) < BOMBING.nearest || Math.abs(gap) > BOMBING.farthest || !terrain.sees(self, foe)) return null;
+    if (self.grenades === 0 || self.clinging || shut || this.rest > 0 || self.attack || foe.dead || self.ragdoll.facing !== Math.sign(gap) || Math.abs(gap) < BOMBING.nearest || Math.abs(gap) > this.temper.throws.grenade || !terrain.sees(self, foe)) return null;
     this.cooks = this.between(BOMBING.cooks);
     this.rest = this.cooks + BOMBING.rests * this.temper.caution;
     return { ...NO_INPUT, grenade: true };

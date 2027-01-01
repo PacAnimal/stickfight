@@ -515,10 +515,10 @@ const SHARD_FADE_SECONDS = 0.5;
 const DEEPEST = 30;
 
 // what is left of an arrow, a crate, or whatever else was in the way
-export function shards(event: SimEvent, time: number, floors: number | readonly number[] = 0, lasts = SHATTER_SECONDS): Shard[] {
+export function shards(event: SimEvent, time: number, floors: number | readonly number[] = 0, lasts = SHATTER_SECONDS, sinks: readonly Sink[] = []): Shard[] {
   const whole = time > lasts ? null : broken(event);
   return whole?.pieces.map((corners, n) => {
-    const floor = typeof floors === 'number' ? floors : floors[n]!, { cx, cy, vx, vy, from } = thrown(whole, n);
+    const { cx, cy, vx, vy, from } = thrown(whole, n), first = typeof floors === 'number' ? floors : floors[n]!, floor = sunkTo(first, from.x + vx * airborne(vy, from.y - first), time, sinks);
     const flown = Math.min(time, airborne(vy, from.y - floor)), angle = flown * ((n * 3 % 7) - 3) * 4, flat = flown < time ? 0.2 : 1;
     const at = { x: from.x + vx * flown, y: from.y + vy * flown - GRAVITY * flown * flown / 2 };
     const outline = corners.map(([x, y]) => ({ x: at.x + (x! - cx) * Math.cos(angle) - (y! - cy) * Math.sin(angle), y: Math.max(floor, at.y + flat * ((x! - cx) * Math.sin(angle) + (y! - cy) * Math.cos(angle))) }));
@@ -543,6 +543,14 @@ export function landings(event: SimEvent, floor: number, { open, floorAt }: { op
     return lowest;
   }) ?? [];
   return { floors, lasts: SHATTER_SECONDS + longest };
+}
+
+// A big crate that broke under what lay on it: where its top was, what is below that, and when, in the time of whatever lay there
+export interface Sink { from: number; to: number; top: number; floor: number; since: number }
+
+// how high the floor is that something at x came down on, which goes down as fast as things fall
+export function sunkTo(floor: number, x: number, time: number, sinks: readonly Sink[]): number {
+  return sinks.reduce((at, { from, to, top, floor: below, since }) => (time > since && x > from && x < to && Math.abs(at - top) < 0.05 ? Math.max(below, top - GRAVITY * (time - since) * (time - since) / 2) : at), floor);
 }
 
 export interface Shard { outline: Point[]; opacity: number; colour: number }

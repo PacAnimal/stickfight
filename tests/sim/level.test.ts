@@ -262,3 +262,43 @@ describe('up in the elevator from the bunker', () => {
     expect(level.interiors.filter(({ from, to, y }) => Math.abs(y - up) < 0.1 && from < level.base! && to > level.base!)).toEqual([]);
   });
 });
+
+describe('whoever waits for him', () => {
+  it.each(['street', 'bunker', 'base'] as const)('is never on a box, in one or squeezed in behind one, in the %s', stage => {
+    let met = 0;
+    for (const seed of SEEDS.slice(0, 8)) {
+      const level = new Level(seed, undefined, stage), all = blank();
+      for (let i = 0; i < 40; i++) {
+        const more = level.grow(level['x'] + 20, -3 * i);
+        if (more) for (const key of ['things', 'posts', 'solids'] as const) (all[key] as unknown[]).push(...more[key]);
+      }
+      const crates = all.things.filter(thing => thing.kind === 'crate'), doors = all.things.filter(({ kind }) => kind === 'door');
+      for (const { x, y } of all.posts) {
+        const at = `seed ${seed}, ${x.toFixed(1)}, ${y.toFixed(1)}`, beside = (size: number, middle: number): number => Math.abs(middle - x) - size / 2;
+        met++;
+        expect(crates.filter(crate => Math.abs(crate.y + crate.size - y) < 0.02 && beside(crate.size, crate.x) < 0.2), `on top, ${at}`).toEqual([]);
+        const near = crates.filter(crate => crate.y < y + 1.75 && crate.y + crate.size > y + 0.05);
+        expect(near.filter(crate => beside(crate.size, crate.x) < 0.25), `inside, ${at}`).toEqual([]);
+        for (const crate of near) {
+          const way = Math.sign(x - crate.x), behind = [...level.walls.filter(wall => wall.y < y + 1 && wall.top > y + 0.5), ...doors.filter(door => Math.abs(door.y - y) < 0.5)].map(wall => way * (wall.x - x)).filter(off => off > 0);
+          expect(beside(crate.size, crate.x) + Math.min(...behind), `behind one, ${at}`).toBeGreaterThan(1.2);
+        }
+        for (const slab of level.platforms) if (x > slab.from && x < slab.to && slab.y - slab.thickness > y + 0.1) expect(slab.y - slab.thickness - y, at).toBeGreaterThanOrEqual(STANDING_ROOM - 0.01);
+      }
+    }
+    expect(met).toBeGreaterThan(100);
+  });
+});
+
+it('puts no big crate in front of anything on the wall that he opens', () => {
+  let lockers = 0;
+  for (const seed of SEEDS) {
+    const { things, fittings } = grown(seed), cargo = things.filter(thing => thing.kind === 'crate' && thing.size > 0.5) as { x: number; y: number; size: number }[];
+    for (const { kind, x, y } of fittings.filter(one => ['gunCabinet', 'grenadeCabinet', 'medicineCabinet', 'healthKit'].includes(one.kind))) {
+      const width = kind === 'healthKit' ? HEALTH_KIT.width : DECOR[kind as 'gunCabinet'].width;
+      lockers++;
+      expect(cargo.filter(crate => Math.abs(crate.y - y) < 0.01 && Math.abs(crate.x - x) < (crate.size + width) / 2), `seed ${seed}, ${kind} at ${x.toFixed(1)}`).toEqual([]);
+    }
+  }
+  expect(lockers).toBeGreaterThan(50);
+});

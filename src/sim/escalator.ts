@@ -49,6 +49,10 @@ export class Escalator {
     return this.pace * ESCALATOR.speed;
   }
 
+  moves(body: Body): boolean {
+    return body === this.steps;
+  }
+
   halt(): void {
     this.halted = true;
   }

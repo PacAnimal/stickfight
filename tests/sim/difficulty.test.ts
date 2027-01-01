@@ -36,6 +36,15 @@ describe('the further he gets', () => {
     expect(mostAwake(1)).toBeGreaterThan(mostAwake(0));
   });
 
+  it('the further they throw, the less they stare, and the more doors they kick in', () => {
+    const [early, late] = [temperAt(0), temperAt(1)] as const;
+    expect(early.throws.heavy).toBeLessThan(2.5);
+    for (const what of ['heavy', 'grenade'] as const) expect(late.throws[what]).toBeGreaterThan(2 * early.throws[what]);
+    expect(early.stares).toBeGreaterThan(1);
+    expect(late.stares).toBe(0);
+    expect(late.kicksIn).toBeGreaterThan(3 * early.kicksIn);
+  });
+
   it('the more of them run', () => {
     const share = (buildings: number): number => {
       const posts = SEEDS.flatMap(seed => {
@@ -130,4 +139,38 @@ describe('with several doors in between', () => {
     expect(at(2)).toBeGreaterThan(8);
     expect(at(4) + at(6)).toBeLessThan(at(2));
   });
+});
+
+describe('somebody with a fire extinguisher', () => {
+  const thrownFrom = (hard: number, seed: number): { gap: number; after: number } | null => {
+    const player = new Playtester({ props: false, seed }), { sim } = player, foe = sim.sendIn({ x: 7, armed: 'extinguisher', hard });
+    for (let i = 0; i < 120 * 8; i++) {
+      player.wait(1 / 120);
+      if (foe.attack?.strikes[0]?.move.hurls) return { gap: foe.ragdoll.centre().x - player.now.centre.x, after: player.now.time };
+    }
+    return null;
+  };
+
+  it('comes nearer before he throws it early in the game, and throws it from afar late', () => {
+    const early = SEEDS.flatMap(seed => thrownFrom(hardnessOf(2), seed) ?? []), late = SEEDS.flatMap(seed => thrownFrom(1, seed) ?? []);
+    expect(early.length).toBeGreaterThan(0);
+    for (const { gap } of early) expect(gap).toBeLessThan(2.6);
+    expect(Math.max(...late.map(({ gap }) => gap))).toBeGreaterThan(4);
+  });
+});
+
+it('whoever comes through a door early in the game gives him a moment to see who it is', () => {
+  for (const seed of SEEDS) {
+    const player = new Playtester({ props: false, seed }), { sim } = player;
+    sim.build({ ledges: [{ x: 30, y: 9, side: 1, wall: false }], things: [{ kind: 'door', x: 2, y: 0, loose: false }] });
+    const foe = sim.sendIn({ x: 3.5, armed: 'extinguisher', hard: hardnessOf(2) });
+    let opened: number | null = null, struck: number | null = null;
+    for (let i = 0; i < 120 * 12 && struck === null; i++) {
+      player.wait(1 / 120);
+      if (sim.doors[0]!.open) opened ??= player.now.time;
+      if (opened !== null && player.now.time > opened + 0.5 && foe.attack) struck = player.now.time;
+    }
+    expect(opened, `seed ${seed}`).not.toBeNull();
+    expect((struck ?? Infinity) - opened!, `seed ${seed}`).toBeGreaterThan(1.1);
+  }
 });

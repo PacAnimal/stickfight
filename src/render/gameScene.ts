@@ -5,7 +5,7 @@ import { blessing, glow, lit } from './blessing.ts';
 import { explosion, EXPLOSION_SECONDS, OLIVE } from './explosion.ts';
 import { Demo, SCENES, type Scene } from '../sim/demo.ts';
 import { Playthrough } from '../sim/playthrough.ts';
-import { LEVEL_START, START_WALL, type Interior } from '../sim/level.ts';
+import { CRATE, LEVEL_START, START_WALL, type Interior } from '../sim/level.ts';
 import { Simulation, STEP, WALL_TOP, type Prop, type Rect } from '../sim/simulation.ts';
 import { difficultyOf } from '../sim/temper.ts';
 import { Door, isGun, type Item } from '../sim/items.ts';
@@ -29,7 +29,7 @@ import { Brush, type Paint } from './brush.ts';
 import { carArt, elevatorArt, elevatorLights, floorsOf, insideCar, leavesArt, shaftArt } from './elevator.ts';
 import { escalatorFront, escalatorShape } from './escalator.ts';
 import { cartArt } from './shopping.ts';
-import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, enemyColour, effectLines, enemies, faded, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, grenadeShape, itemShapes, keepsakeShape, LABEL_OFFSET, landings, muzzleFlash, propShape, shards, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule } from './shapes.ts';
+import { arrowShape, belongings, BLOOD_SECONDS, bloodSpecks, boneColour, buriedShape, casingShapes, crateArt, dustSpecks, EFFECT_SECONDS, enemyColour, effectLines, enemies, faded, figureShape, FOAM_SECONDS, foamPuffs, hitStar, itemColour, grenadeShape, itemShapes, keepsakeShape, LABEL_OFFSET, landings, muzzleFlash, propShape, shards, skeletonShape, slabShape, SMOKE_SECONDS, smokeWisps, STRAINED_COLOUR, sunkTo, swooshes, terrainShapes, WANTED_COLOUR, unburiedShape, type Capsule, type Sink } from './shapes.ts';
 
 const PIXELS_PER_METRE = 100;
 // of a floor with a ladder through it
@@ -147,7 +147,7 @@ export class GameScene extends Phaser.Scene {
   private depths = new Map<Stickman, number>();
   // on his feet since then
   private risen: number | null = null;
-  private effects: { event: SimEvent; born: number; floor: number; floors: number[]; lasts: number }[] = [];
+  private effects: { event: SimEvent; born: number; floor: number; floors: number[]; lasts: number; sinks: Sink[] }[] = [];
   private readonly heard: string[] = [];
 
   constructor() {
@@ -305,8 +305,9 @@ export class GameScene extends Phaser.Scene {
     const { stickman } = this.sim;
     if (!stickman.dead && !stickman.helpless && stickman.action !== 'rise') this.risen ??= this.sim.time;
     for (const event of this.sim.events) {
+      if (event.kind === 'smash' && event.size > CRATE) this.sink(event);
       const floor = Math.max(this.sim.floorAt(event.x, event.y + 0.2), event.y - VIEW_HEIGHT_METRES);
-      this.effects.push({ event, born: this.sim.time, floor, ...landings(event, floor, { open: (from, to) => this.sim.open(from, to), floorAt: (x, y) => this.sim.floorAt(x, y) }) });
+      this.effects.push({ event, born: this.sim.time, floor, ...landings(event, floor, { open: (from, to) => this.sim.open(from, to), floorAt: (x, y) => this.sim.floorAt(x, y) }), sinks: [] });
       this.playSound(event);
       if (event.kind === 'revived') {
         this.blessed = this.sim.time;
@@ -320,6 +321,12 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.show?.done) this.play(null);
     if (this.demo?.done) this.roll(this.nextDemo(this.demo));
+  }
+
+  // whatever lay on a big crate goes down with it
+  private sink({ x, y, size }: { x: number; y: number; size: number }): void {
+    const from = x - size / 2, to = x + size / 2, top = y + size / 2, floor = this.sim.floorAt(x, y);
+    for (const { born, sinks } of this.effects) sinks.push({ from, to, top, floor, since: this.sim.time - born });
   }
 
   private playSound(event: SimEvent): void {
@@ -407,6 +414,20 @@ export class GameScene extends Phaser.Scene {
     }
     this.drawFurniture();
     this.pen.lineStyle(2, 0x000000);
+    const dark = this.roomsInView().filter(room => room.dark), hidden = (at: Point): boolean => dark.some(room => inTheDark(room, this.sim.lamps, at));
+    // he sees his own weapons in the dark, and whatever lies about, but not what somebody else is holding
+    const stands = (item: Item, holder?: Stickman): boolean => (holder ? holder === stickman : !item.propped) && hidden(item.position()), lurks = (item: Item, holder?: Stickman): boolean => holder !== undefined && holder !== stickman && hidden(item.position());
+    // blinks before it goes
+    const drawn = itemShapes(this.sim).filter(({ item }) => Math.floor(item.fading * 10) % 2 === 0), drawItems = (front: boolean, rider: Stickman | null = null, which: (item: Item, holder?: Stickman) => boolean = () => true): void => {
+      for (const { item, parts, inFront } of drawn) {
+        const holder = this.sim.figures().find(({ holding }) => holding === item);
+        if (inFront === front && (holder?.riding ? holder : null) === rider && which(item, holder)) for (const [i, part] of parts.entries()) this.polygon(holder ? part.map(point => holder.riding ? insideCar(holder.riding, this.sunk(holder, point)) : this.sunk(holder, point)) : part, itemColour(item, i, stands(item, holder) ? DARK.him : undefined));
+      }
+    };
+    // on the wall or against it, so behind whatever stands on the floor
+    drawItems(false, null, ({ propped }) => propped);
+    for (const thing of this.sim.decor) if (this.inView(thing.x, 2)) this.paint(cabinetDoor(thing));
+    this.pen.lineStyle(2, 0x000000);
     for (const door of doors) {
       const half = Door.thickness / 2, low = door.y + Door.height, high = door.y + door.top;
       this.polygon([{ x: door.x - half, y: low }, { x: door.x - half, y: high }, { x: door.x + half, y: high }, { x: door.x + half, y: low }], 0xffffff);
@@ -427,18 +448,7 @@ export class GameScene extends Phaser.Scene {
     for (const slab of slabs) this.polygon(slab, EARTH);
     for (const elevator of this.sim.elevators) if (this.inView(elevator.lift.x, 2)) this.paint(shaftArt(elevator, this.sim.level?.interiors));
     this.pen.lineStyle(2, 0x000000);
-    const dark = this.roomsInView().filter(room => room.dark), hidden = (at: Point): boolean => dark.some(room => inTheDark(room, this.sim.lamps, at));
-    // he sees his own weapons in the dark, and whatever lies about, but not what somebody else is holding
-    const stands = (item: Item, holder?: Stickman): boolean => (holder ? holder === stickman : !item.propped) && hidden(item.position()), lurks = (item: Item, holder?: Stickman): boolean => holder !== undefined && holder !== stickman && hidden(item.position());
-    // blinks before it goes
-    const drawn = itemShapes(this.sim).filter(({ item }) => Math.floor(item.fading * 10) % 2 === 0), drawItems = (front: boolean, rider: Stickman | null = null, which: (item: Item, holder?: Stickman) => boolean = () => true): void => {
-      for (const { item, parts, inFront } of drawn) {
-        const holder = this.sim.figures().find(({ holding }) => holding === item);
-        if (inFront === front && (holder?.riding ? holder : null) === rider && which(item, holder)) for (const [i, part] of parts.entries()) this.polygon(holder ? part.map(point => holder.riding ? insideCar(holder.riding, this.sunk(holder, point)) : this.sunk(holder, point)) : part, itemColour(item, i, stands(item, holder) ? DARK.him : undefined));
-      }
-    };
-    drawItems(false);
-    for (const thing of this.sim.decor) if (this.inView(thing.x, 2)) this.paint(cabinetDoor(thing));
+    drawItems(false, null, ({ propped }) => !propped);
     this.pen.lineStyle(2, 0x000000);
     for (const casing of casingShapes(this.sim)) this.polygon(casing, 0x000000);
     const light = glow(this.sim.time - this.blessed, this.risen === null ? null : this.sim.time - this.risen), drawHim = (bones: Capsule[]): void => {
@@ -657,15 +667,15 @@ export class GameScene extends Phaser.Scene {
 
   private drawEffects(): void {
     this.effects = this.effects.filter(({ event, born, lasts }) => this.sim.time - born < (['shatter', 'smash', 'wreck', 'chip', 'door'].includes(event.kind) ? lasts : event.kind === 'smoke' ? SMOKE_SECONDS : event.kind === 'explosion' ? EXPLOSION_SECONDS : event.kind === 'foam' ? FOAM_SECONDS : event.kind === 'shed' ? SHEDDING_SECONDS[event.what] : BLOOD_SECONDS));
-    for (const { event, born, floor, floors, lasts } of this.effects) {
-      const time = this.sim.time - born, age = time / EFFECT_SECONDS;
+    for (const { event, born, floor: first, floors, lasts, sinks } of this.effects) {
+      const time = this.sim.time - born, age = time / EFFECT_SECONDS, floor = sunkTo(first, event.x, time, sinks);
       for (const speck of bloodSpecks(event, time, floor)) this.capsule(speck, 0xd00000);
       for (const speck of dustSpecks(event, time, floor)) this.capsule(speck, 0xbbbbbb);
       for (const { puff, opacity } of smokeWisps(event, time)) this.capsule(puff, 0x999999, opacity);
       for (const { puff, opacity } of foamPuffs(event, time)) this.capsule(puff, 0xdfe6ea, opacity);
       this.paint(shedding(event, time, floor));
       this.paint(explosion(event, time));
-      for (const { outline, opacity, colour } of shards(event, time, floors, lasts)) {
+      for (const { outline, opacity, colour } of shards(event, time, floors, lasts, sinks)) {
         this.pen.fillStyle(colour, opacity).lineStyle(1.5, colour === 0 ? 0xffffff : 0x000000, opacity);
         this.fill(outline);
         this.pen.strokePoints(outline.map(toPixels), true, true);

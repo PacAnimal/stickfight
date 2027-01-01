@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { landings, shards, SHATTER_SECONDS } from '../../src/render/shapes.ts';
+import { landings, shards, SHATTER_SECONDS, sunkTo } from '../../src/render/shapes.ts';
 import type { Simulation } from '../../src/sim/simulation.ts';
 import { alone } from './helpers.ts';
 
@@ -40,4 +40,16 @@ it('is there to see for as long after it lands as anywhere else', () => {
 it('does not fall through a wall to whatever is behind it', () => {
   const sim = upstairs(), blocked = { open: () => false, floorAt: (x: number, y: number) => sim.floorAt(x, y) };
   expect(new Set(landings(pane(1), UPSTAIRS, blocked).floors)).toEqual(new Set([UPSTAIRS]));
+});
+
+it('what is left of a small box comes down with the big one it lay on', () => {
+  const top = 1, box = { kind: 'smash', x: 0, y: top + 0.25, size: 0.5, angle: 0, direction: 1, strength: 3 } as const, sink = { from: -0.5, to: 0.5, top, floor: 0, since: 1.2 };
+  const at = { open: () => true, floorAt: (x: number) => (Math.abs(x) < 0.5 ? top : 0) }, { floors, lasts } = landings(box, top, at);
+  const lowest = (time: number): number[] => shards(box, time, floors, lasts, [sink]).map(({ outline }) => Math.min(...outline.map(({ y }) => y)));
+  const before = lowest(1.2), lay = before.filter(y => y > top - 0.05).length;
+  expect(lay).toBeGreaterThan(0);
+  // not all at once
+  expect(lowest(1.3).filter(y => y > 0.5)).toHaveLength(lay);
+  for (const y of lowest(1.8)) expect(y).toBeLessThan(0.1);
+  expect(sunkTo(top, 2, 9, [sink])).toBe(top);
 });

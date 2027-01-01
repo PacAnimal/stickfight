@@ -1,7 +1,7 @@
 import { Vec2 } from 'planck';
 import { place } from '../../src/sim/ragdoll.ts';
 import { describe, expect, it } from 'vitest';
-import { GET_UPS } from '../../src/sim/getUps.ts';
+import { GET_UPS, KIP_UP } from '../../src/sim/getUps.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import type { BoneName } from '../../src/sim/skeleton.ts';
 import { STEP } from '../../src/sim/simulation.ts';
@@ -373,4 +373,27 @@ it.each(['idle', 'walk', 'duck'] as const)('whoever sits on the floor when he sh
     down ||= stickman.action === 'down';
   }
   expect(down).toBe(true);
+});
+
+it('kips up off his shoulders: curled up with both legs in the air, and then up onto his feet', () => {
+  let kipped = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const player = floored(1, seed), { stickman } = player.sim, { ragdoll } = stickman;
+    player.hold('up', 0.05);
+    if (stickman['getUp'].drawings !== KIP_UP.drawings) continue;
+    kipped++;
+    let curled = -1, flew = -1;
+    for (let i = 0; stickman.action === 'rise' && i < 200; i++) {
+      const shoulders = ragdoll.end('torso', 'start').y, hips = ragdoll.end('torso', 'end').y, feet = Math.min(ragdoll.end('nearFoot', 'end').y, ragdoll.end('farFoot', 'end').y), { nearThigh, nearShin } = ragdoll.pose();
+      if (shoulders < 0.35 && hips > shoulders && feet > shoulders + 0.3 && Math.abs(nearThigh - nearShin) > 60) curled = i;
+      // both feet and his shoulders off the floor at once
+      if (shoulders > 0.45 && feet > 0.15 && hips > 0.4) flew = i;
+      player.wait(STEP);
+    }
+    expect(curled, `seed ${seed}`).toBeGreaterThan(-1);
+    expect(flew, `seed ${seed}`).toBeGreaterThan(curled);
+    player.wait(1);
+    expectStanding(player.now);
+  }
+  expect(kipped).toBeGreaterThan(0);
 });

@@ -291,7 +291,7 @@ export class Simulation implements Surroundings {
     // people are held apart by their bodies. arms and legs that got tangled would tear, or lift one of them
     this.world.on('pre-solve', contact => {
       const [a, b] = [contact.getFixtureA(), contact.getFixtureB()];
-      if ((a.getUserData() === LIMB && b.getUserData() === LIMB) || this.entangled(contact) || this.lifts(contact) || this.pries(contact) || this.rollsOver(contact) || this.throughGlass(contact)) contact.setEnabled(false);
+      if ((a.getUserData() === LIMB && b.getUserData() === LIMB) || this.entangled(contact) || this.lifts(contact) || this.pries(contact) || this.rollsOver(contact) || this.throughGlass(contact) || this.clearsStep(contact)) contact.setEnabled(false);
     });
   }
 
@@ -302,6 +302,14 @@ export class Simulation implements Surroundings {
       const duel = attack?.duel, foe = duel?.foe.ragdoll;
       return duel?.plan.gory && foe && ((ragdoll.has(a) && foe.has(b)) || (ragdoll.has(b) && foe.has(a)));
     });
+  }
+
+  // a foot on its way to somebody further up or down the stairs does not catch on a step
+  private clearsStep(contact: Contact): boolean {
+    const [a, b] = [contact.getFixtureA(), contact.getFixtureB()], step = a.getUserData() === STEPS ? a : b.getUserData() === STEPS ? b : null;
+    if (!step) return false;
+    const limb = (step === a ? b : a).getBody();
+    return this.figures().some(({ ragdoll, kicksOver }) => kicksOver && KICKING_LEG.some(bone => ragdoll.bodies[bone] === limb));
   }
 
   // wheels take the slope, not the steps
@@ -1121,6 +1129,8 @@ export class Simulation implements Surroundings {
     // a long swing that starts above the door is still meant for the door
     const under = target === this.ground && isClub(weapon) && this.doors.find(({ open, x, y, top }) => !open && Math.abs(at.x - x) < Door.thickness && at.y > y && at.y < y + top);
     if (under) return this.hit(attacker, strike, limb, under.body, { x: at.x, y: under.y + Door.height * 0.8 }, speed, new Vec2(1, 0));
+    // nor is a step in front of somebody further up or down the stairs
+    if (attacker.uneven !== 0 && (target === this.ground || this.escalators.some(escalator => escalator.moves(target)))) return;
     // the floor under a kick is not a target
     if (!material || (!target.isDynamic() && Math.abs(normal.x) < 0.5)) return;
     const victim = this.figures().find(figure => figure.ragdoll.has(target));
@@ -1970,6 +1980,7 @@ type Crate = Extract<Prop, { kind: 'crate' }>;
 type Ball = Extract<Prop, { kind: 'ball' }>;
 const breaks = (prop: Prop): prop is Breakable => prop.kind === 'crate' || prop.kind === 'pane';
 const point = ({ x, y }: Vec2Value): Point => ({ x, y });
+const KICKING_LEG = ['nearThigh', 'nearShin', 'nearFoot'] as const;
 const ARMS = ['nearUpperArm', 'nearForearm', 'farUpperArm', 'farForearm'] as const;
 
 // a head is a head, whatever he was aiming at. the hips and the thighs are much the same place

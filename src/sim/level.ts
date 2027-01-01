@@ -75,6 +75,7 @@ const STEP = { rise: 0.18, run: 0.3 };
 const HIGH_WALL: [least: number, most: number] = [3.5, 5.6];
 // how much room there is round a ladder, and round a door
 const ROUND_LADDER = 0.75;
+const OPENED: Fitting['kind'][] = ['gunCabinet', 'grenadeCabinet', 'medicineCabinet', 'healthKit'];
 const ONE_PER_ROOM: DecorKind[] = ['clock', 'tallClock', 'globe', 'statue', 'fusebox', 'vending', 'warning', 'extinguisher', 'printer'];
 // where somebody plays basketball
 const COURTS: Theme[] = ['lounge', 'barracks', 'carpark', 'bare'];
@@ -90,6 +91,8 @@ const WITH_GRENADES = 0.35;
 const LOCKED_UP: ItemKind[] = ['gun', 'shotgun', 'rifle', 'assault'];
 const INDOORS = 0.9;
 const ELBOW_ROOM = 0.4;
+// Where nobody is put: this near a crate, or between one and something else with less room than that. and how far he is moved at most, looking every so often
+const WAITING = { beside: 0.45, room: 1.3, doorway: 0.5, apart: 0.5, farthest: 8, every: 0.1 };
 // how many of them run at him, more of them the harder it is
 const RUNNERS = { least: 0.2, more: 0.65 };
 // walls lower than this are not worth climbing
@@ -213,6 +216,7 @@ export class Level {
     stairsUp: () => this.stairs(1), stairsDown: () => this.stairs(-1), ladderUp: () => this.highWall(1), ladderDown: () => this.highWall(-1),
   };
   private open: Ground = { from: LEVEL_START, to: LEVEL_START, y: 0 };
+  private nearby: Thing[] = [];
   private cargo: { from: number; to: number; y: number; top: number }[] = [];
   private stretch = blank();
   private wanted: number;
@@ -275,7 +279,7 @@ export class Level {
       const { stretch } = this;
       this.stretch = blank();
       this.solids.push(...stretch.solids);
-      return stretch.platforms.length > 0 ? stretch : null;
+      return stretch.platforms.length > 0 ? this.settled(stretch) : null;
     }
     const { stretch } = this;
     if (stretch.grounds.length === 0) return null;
@@ -283,7 +287,47 @@ export class Level {
     // whatever stands on the open floor waits for it
     const waits = ({ x }: { x: number }): boolean => x > this.open.from, ready = (at: { x: number }): boolean => !waits(at);
     this.stretch = { ...blank(), things: stretch.things.filter(waits), posts: stretch.posts.filter(waits) };
-    return { ...stretch, things: stretch.things.filter(ready), posts: stretch.posts.filter(ready) };
+    return this.settled({ ...stretch, things: stretch.things.filter(ready), posts: stretch.posts.filter(ready) });
+  }
+
+  // nobody waits on top of a crate, inside one, or squeezed in behind it. whoever has nowhere else to stand does not come
+  private settled(stretch: Stretch): Stretch {
+    // also those on either side of where this stretch ends
+    const things = [...this.nearby, ...stretch.things, ...this.stretch.things], crates = things.filter(thing => thing.kind === 'crate'), doors = things.filter(({ kind }) => kind === 'door' || kind === 'pane' || kind === 'window'), posts: Post[] = [];
+    const over = ({ x, size }: { x: number; size: number }, at: number): number => Math.abs(at - x) - size / 2;
+    for (const post of stretch.posts) {
+      let { y } = post;
+      for (let under; (under = crates.find(crate => Math.abs(crate.y + crate.size - y) < 0.02 && over(crate, post.x) < ELBOW_ROOM)); y = under.y);
+      const boxes = crates.filter(crate => crate.y < y + STANDING_ROOM && crate.y + crate.size > y + 0.05);
+      const walls = [...this.walls.filter(wall => wall.y < y + 1 && wall.top > y + 0.5), ...doors.filter(door => Math.abs(door.y - y) < 0.5)].map(({ x }) => ({ from: x, to: x }));
+      const blocks = [...walls, ...this.solids.filter(({ low, high }) => low < y + 1 && high > y + 0.3), ...this.grounds.filter(ground => ground.y > y + 0.3), ...[...this.flights, ...this.belts].filter(({ low, high }) => low < y + STANDING_ROOM && high > y + 0.1)];
+      const floors = [...this.grounds, ...this.platforms].filter(floor => Math.abs(floor.y - y) < 0.02), roofs = this.platforms.filter(slab => slab.y > y + 0.1 && slab.y - slab.thickness < y + STANDING_ROOM);
+      const room = (x: number, way: 1 | -1, among: Span[]): number => Math.min(...among.map(({ from, to }) => way > 0 ? from - x : x - to).filter(off => off > -0.01));
+      const fits = (x: number): boolean => {
+        if (boxes.some(box => over(box, x) < WAITING.beside) || roofs.some(({ from, to }) => x > from - 0.2 && x < to + 0.2)) return false;
+        const sides = boxes.map(({ x: middle, size }) => ({ from: middle - size / 2, to: middle + size / 2 }));
+        return ([1, -1] as const).every(way => room(x, way, sides) + Math.min(room(x, -way as 1 | -1, sides), room(x, -way as 1 | -1, blocks)) >= WAITING.room);
+      };
+      if (y === post.y && fits(post.x)) {
+        posts.push(post);
+        continue;
+      }
+      // both ways along the floor, as far as he could have walked
+      const open = (x: number): boolean => floors.some(({ from, to }) => x > from + 0.3 && x < to - 0.3) && (this.site !== null || x < this.open.from) && !blocks.some(({ from, to }) => x > from - WAITING.doorway && x < to + WAITING.doorway);
+      const free = (x: number): boolean => open(x) && fits(x) && !posts.some(other => Math.abs(other.y - y) < 1 && Math.abs(other.x - x) < WAITING.apart);
+      const inside = (x: number): boolean => blocks.some(({ from, to }) => (from < x) !== (from < post.x) || (x > from && x < to));
+      const spots = ([1, -1] as const).flatMap(way => {
+        for (let off = 0; off < WAITING.farthest; off += WAITING.every) {
+          const x = post.x + way * off;
+          if (inside(x) || !floors.some(({ from, to }) => x > from && x < to)) return [];
+          if (free(x)) return [x];
+        }
+        return [];
+      });
+      if (spots.length > 0) posts.push({ ...post, x: spots.reduce((best, x) => (Math.abs(x - post.x) < Math.abs(best - post.x) ? x : best)), y });
+    }
+    this.nearby = things.slice(-60);
+    return { ...stretch, posts };
   }
 
   // where the way on is down instead of to the right
@@ -1040,8 +1084,8 @@ export class Level {
   }
 
   // no crate that somebody could climb, but not stand on. whatever was on it goes to the floor
-  private clearUnder(from: number, to: number, y: number, high: number): void {
-    const tight = this.cargo.filter(crate => crate.y === y && crate.to > from && crate.from < to && high - crate.top < STANDING_ROOM);
+  private clearUnder(from: number, to: number, y: number, high: number, room = STANDING_ROOM): void {
+    const tight = this.cargo.filter(crate => crate.y === y && crate.to > from && crate.from < to && high - crate.top < room);
     if (tight.length === 0) return;
     const under = (x: number): boolean => tight.some(crate => x > crate.from - ELBOW_ROOM && x < crate.to + ELBOW_ROOM), lowered = <T extends { x: number; y: number }>(one: T): T => (one.y > y && one.y < high && under(one.x) ? { ...one, y } : one);
     this.cargo = this.cargo.filter(crate => !tight.includes(crate));
@@ -1221,6 +1265,11 @@ export class Level {
     const ball = this.decorate(from, to, y, spans, theme, height, off);
     const walls = [spot(from), ...spans.filter(span => span.to > from && span.from < to), spot(to)].sort((a, b) => a.from - b.from), [left, right] = walls.slice(1).map((next, i) => [walls[i]!.to + INDOORS, next.from - INDOORS] as const).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0]!;
     if (right - left > 2.2 && this.roll() < 0.7) this.litter(left, right, true, y);
+    // whatever he opens is not behind a crate he cannot move
+    for (const { kind, x } of this.stretch.fittings.filter(one => one.y === y && one.x > from && one.x < to && OPENED.includes(one.kind))) {
+      const half = (kind === 'healthKit' ? HEALTH_KIT.width : DECOR[kind as DecorKind].width) / 2 + CRATE / 2;
+      this.clearUnder(x - half, x + half, y, y + CEILING, CEILING);
+    }
     if (ball !== null) this.thing('ball', ball, y);
     // somebody plays baseball
     const bat = this.clear(this.between(left, Math.max(left, right)), y);
