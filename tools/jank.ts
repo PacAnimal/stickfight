@@ -1,7 +1,7 @@
 import { Vec2 } from 'planck';
 import { KATA_SHOTS } from '../src/sim/attacks.ts';
 import { ITEMS, type Item } from '../src/sim/items.ts';
-import type { Point } from '../src/sim/ragdoll.ts';
+import { overlaps, type Point } from '../src/sim/ragdoll.ts';
 import { STEP, type Simulation } from '../src/sim/simulation.ts';
 import { BONE_NAMES, SKELETON, type BoneName } from '../src/sim/skeleton.ts';
 import type { Stickman } from '../src/sim/stickman.ts';
@@ -173,6 +173,12 @@ export class JankWatch {
     return Math.hypot(beyond, y);
   }
 
+  // what he holds, or the arm he holds it in, on whatever part of somebody was hit, however far from the middle of it
+  private onHim({ crew, stickman }: Simulation, club: Item, at: Point): boolean {
+    const [hit] = crew.flatMap(({ figure }) => figure.ragdoll.all()).sort((a, b) => distance(a.getPosition(), at) - distance(b.getPosition(), at));
+    return hit !== undefined && [club.body, stickman.ragdoll.bodies.nearForearm].some(edge => overlaps(edge, hit));
+  }
+
   private meets(blade: Item | null, at: Point | undefined): boolean {
     const local = at && blade ? blade.body.getLocalPoint(at) : null;
     return local !== null && Math.abs(local.x) <= 0.55 && Math.abs(local.y) <= NECK;
@@ -204,7 +210,7 @@ export class JankWatch {
       const closing = event.kind === 'hit' && event.combo === duel?.plan.name;
       if (event.kind === 'hit' && duel && !closing && (event.weapon === null || club) && hero.action !== 'hurt') {
         const near = club ? this.off(club, event) : reach(hero, event);
-        if (near > REACH && !others.some(other => (other.attack?.kind ?? 'heavyKick') === event.attack && reach(other, event) < REACH)) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
+        if (near > REACH && !(club && this.onHim(sim, club, event)) && !others.some(other => (other.attack?.kind ?? 'heavyKick') === event.attack && reach(other, event) < REACH)) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
       }
       if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel && !duel.plan.gory) {
         const met = event.bone === 'torso' ? this.parted || this.meets(hero.holding, event) : this.meets(hero.holding, this.before.get(duel.foe)?.neck);

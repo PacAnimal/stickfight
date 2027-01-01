@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Vec2 } from 'planck';
 import { BAT_KILLS, COUPS_DE_GRACE, EXTINGUISHER_KILLS, FIST_KILLS, FLOOR_STABS, PISTOL_KILLS, RIFLE_KILLS, SHOTGUN_KILLS, SKEWERS, SWORD_CLEAVES, SWORD_KILLS, type Duel } from '../../src/sim/duels.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
+import { place } from '../../src/sim/ragdoll.ts';
 import { Playtester, type Key } from '../../src/sim/playtester.ts';
 import { Showdown } from '../../src/sim/showdown.ts';
 import { describe as say, JankWatch } from '../../tools/jank.ts';
@@ -91,6 +92,23 @@ it.each([[-0.8, false], [0.9, true]])('with a foot %f m over the floor he lies d
     watch.look(sim);
   }
   expect(say(watch.found).some(line => line.includes('up in the air'))).toBe(propped);
+});
+
+it.each([['on his shoulder', false], ['nowhere near him', true]] as const)('a blow with the extinguisher %s is too far from the middle of him: %s', (_, jank) => {
+  const player = new Playtester({ props: false, enemy: { x: 0.9, fights: false } }), { sim } = player, { stickman } = sim, watch = new JankWatch();
+  stickman.take(sim['lay']('extinguisher', 0));
+  player.wait(0.5);
+  player.play('lightPunch 0.05');
+  while (stickman.attack?.phase !== 'strike') player.wait(STEP);
+  const { torso } = sim.enemy!.ragdoll.bodies, club = stickman.holding!.body, { x, y } = torso.getPosition(), on = jank ? 1 : 0;
+  // the arm along the top of his torso, and the rest of it over him
+  place(stickman.ragdoll.bodies.nearForearm, new Vec2(x - 0.1, y + 0.2 + on), 90 * Math.PI / 180);
+  place(club, new Vec2(x, y + 0.45 + on), 0);
+  // as it turns into the one that kills him
+  watch['duel'] = { plan: EXTINGUISHER_KILLS[0]!, foe: sim.enemy! } as never;
+  sim.events = [{ kind: 'hit', attack: 'lightPunch', weapon: 'extinguisher', material: 'flesh', thrown: false, x, y, strength: 5 }];
+  watch.look(sim);
+  expect(say(watch.found).some(line => line.includes('m away'))).toBe(jank);
 });
 
 it('says nothing of somebody lying dead with his hips just past the edge of a floor', () => {
