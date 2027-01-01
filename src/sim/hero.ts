@@ -14,8 +14,8 @@ const HURT = 60, WORTH_IT = 9;
 const TEMPTING = 3;
 // steps a laser holds still before he knows what comes next
 const WARNED = 12;
-// how near a grenade makes him run, and how far from one he has run from he stops
-const FLEES = { from: 3, clear: 5 };
+// how near a grenade makes him run, how far from one he has run from he stops, and how near somebody keeps him from cowering in a corner
+const FLEES = { from: 3, clear: 5, corner: 1.5 };
 const BLOWS = ['lightPunch', 'lightPunch', 'heavyPunch', 'lightKick', 'heavyKick', 'heavyPunch'] as const;
 // now and then instead, with nobody else that near: a throw, from the crouch, and over him from the air. one in so many blows
 const TRICKS = { alone: 3, every: 4, crouched: ['lightKick', 'heavyKick', 'lightPunch', 'heavyPunch'] as const };
@@ -112,6 +112,8 @@ export class Hero {
     const aimed = seen.find(one => one.sights && isGun(one.holding?.kind) && this.off(one, x) > DASHING.far && one.ragdoll.facing * (x - one.ragdoll.centre().x) > 0);
     if (aimed && stickman.grounded && !stickman.attack && !isGun(stickman.holding?.kind)) return this.because('ducks a shot', { ...NO_INPUT, down: true });
     if (stickman.action === 'down') return this.because('gets up', foe && gap < 1.5 ? { ...towards(foe.ragdoll.centre().x), heavyKick: tap } : { ...NO_INPUT, up: tap });
+    // with a wall at his back there is nowhere further to run, and only worse places to go
+    if (live && stickman.grounded && gap > FLEES.corner) return this.because('takes cover from a grenade', { ...NO_INPUT, down: true });
     const floor = stickman.ragdoll.stands(), onwards = (at: number): Input => {
       const side = at > x ? 1 : -1;
       return { ...towards(at), up: this.climbs(sim, side, x, floor), ...this.through(sim, side, x, floor, tap) };

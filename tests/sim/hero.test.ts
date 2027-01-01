@@ -167,6 +167,26 @@ describe('somebody who only knows the keys', () => {
     expect(into).toBe(0);
   });
 
+  it('takes cover in the corner a grenade has driven him into, rather than go back and forth in it', () => {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    // the way on is to the right, past the grenade
+    const floor = stickman.ragdoll.floor().height, { x } = stickman.ragdoll.centre();
+    sim.build({ walls: [{ x: x - 1.2, y: floor, top: floor + 4 }] });
+    const grenade = new Grenade(sim.world, { x: x + 1.5, y: floor + 0.1 });
+    grenade.live = true;
+    sim.grenades.push(grenade);
+    let back = 0;
+    for (let i = 0; i < 2 / STEP; i++) {
+      const keys = hero.press(sim);
+      if (keys.right) back++;
+      sim.step(keys);
+    }
+    expect(back).toBe(0);
+    expect(hero.why).toBe('takes cover from a grenade');
+  });
+
   it('gets well away from a grenade with somebody to fight beyond it, rather than back and forth at the edge of it', () => {
     const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
     (sim as unknown as { posts: unknown[] }).posts = [];
