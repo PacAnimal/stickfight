@@ -330,6 +330,27 @@ export class Ragdoll {
     for (const body of Object.values(this.bodies)) body.setBullet(false);
   }
 
+  // in or out of the world. whatever has ended up where he stood meanwhile, he stands next to
+  rouse(awake: boolean): void {
+    for (const body of this.all()) body.setActive(awake);
+    if (!awake || !this.blocked()) return;
+    const { height } = this.floor(), sides = Array.from({ length: 16 }, (_, i) => (i % 2 === 0 ? 1 : -1) * Math.ceil((i + 1) / 2) * 0.15);
+    const clear = sides.find(aside => {
+      if (this.walled(aside) || this.floorUnder(this.end('torso', 'end').x + aside, this.end('torso', 'end').y).height < height - STEPS_ABOVE) return false;
+      this.shift(aside);
+      const free = !this.blocked();
+      this.shift(-aside);
+      return free;
+    });
+    if (clear === undefined) this.giveWay();
+    else this.shift(clear);
+  }
+
+  // his feet may well stand on it
+  private blocked(): boolean {
+    return this.own.some(name => !name.endsWith('Foot') && this.caught(name));
+  }
+
   // for good, and costs nothing from then on
   freeze(): void {
     for (const body of this.all()) {

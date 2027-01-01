@@ -587,6 +587,8 @@ const JAMMED_SECONDS = 0.4;
 
 // down and space this close together are one thing, whichever came first
 const HANDLING_SECONDS = 0.18;
+// how high his hips are at least once he has got up, metres
+const UP_AGAIN = 0.25;
 // how far his hand gets, and how long he goes after something before he gives up
 const STOOPING_REACH = 0.8;
 const REACHING_SECONDS = 1.6, REACHING = { blocked: 0.5, closer: 0.05 };
@@ -1916,6 +1918,11 @@ export class Stickman {
       this.kickUp(around);
       this.ragdoll.tense(this.getUp.agile ? 1 : Math.min(1, LIMP + this.actionTime / TENSE_SECONDS));
       if (this.actionTime >= this.getUp.seconds) {
+        // it went wrong and he is still lying there
+        if (this.ragdoll.end('torso', 'end').y - this.ragdoll.floor().height < UP_AGAIN) {
+          this.fall();
+          return false;
+        }
         this.ragdoll.unlie();
         this.unwind();
         this.enter('idle', 0.2);

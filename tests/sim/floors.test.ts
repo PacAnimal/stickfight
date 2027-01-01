@@ -86,3 +86,18 @@ it.each([-1, 1])('has nobody with no way down turn round and round on the floor 
   }
   expect(turns).toBeLessThan(3);
 });
+
+it.each([-0.15, 0, 0.15])('a crate that has ended up %f m from the middle of somebody asleep does not knock him about as he wakes up', aside => {
+  const player = alone(), { sim } = player, foe = sim.sendIn({ x: 4, fights: false }), member = sim.crew.at(-1)!;
+  player.wait(1);
+  sim['rouse'](member, false);
+  sim['addCrate'](foe.ragdoll.centre().x + aside, 0.25, 0.5);
+  player.wait(0.5);
+  sim['rouse'](member, true);
+  let fastest = 0;
+  for (let i = 0; i < 0.3 * 120; i++) {
+    player.wait(1 / 120);
+    for (const body of foe.ragdoll.all()) fastest = Math.max(fastest, body.getLinearVelocity().length());
+  }
+  expect(fastest).toBeLessThan(2);
+});

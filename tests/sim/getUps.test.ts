@@ -270,3 +270,21 @@ it.each([[0.6, 1, 0.1, 2], [0.6, -1, 0.6, -2], [0.3, -1, 0.3, 0]])('a dead man b
   // tipping over from where he leans on it, and no more
   expect(furthest).toBeLessThan(0.5);
 });
+
+it('whoever is still lying there when he should be up stays down and tries again, rather than be lifted off the floor', () => {
+  const { sim } = new Playtester({ props: false }), foe = sim.sendIn({ x: 3, fights: false });
+  for (let i = 0; i < 1 / STEP; i++) sim.step(NO_INPUT);
+  foe['fall']();
+  for (let i = 0; i < 1 / STEP; i++) sim.step(NO_INPUT);
+  foe['startGetUp'](NO_INPUT, sim);
+  // it goes wrong
+  while (foe['actionTime'] < foe['getUp'].seconds - 2 * STEP && foe.action === 'rise') {
+    for (const body of foe.ragdoll.all()) body.setLinearVelocity(new Vec2(0, -1));
+    sim.step(NO_INPUT);
+  }
+  for (let i = 0; i < 4; i++) sim.step(NO_INPUT);
+  expect(foe.action).toBe('down');
+  for (let i = 0; i < 6 / STEP; i++) sim.step(NO_INPUT);
+  expect(foe.action).toBe('idle');
+  expect(foe.ragdoll.end('torso', 'end').y).toBeGreaterThan(0.6);
+});

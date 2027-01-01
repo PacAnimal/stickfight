@@ -1785,7 +1785,7 @@ export class Simulation implements Surroundings {
 
   private rouse(member: Member, awake: boolean): void {
     member.asleep = !awake;
-    for (const body of member.figure.ragdoll.all()) body.setActive(awake);
+    member.figure.ragdoll.rouse(awake);
     member.figure.holding?.body.setActive(awake);
   }
 
