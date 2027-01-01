@@ -319,6 +319,17 @@ it.each([1, -1] as const)('whoever lands balanced on his head and his arms goes 
   expect(slid).toBeLessThan(0.45);
 });
 
+// on his behind there, both legs out in front of him
+function seat({ ragdoll }: Stickman, x: number, y: number): void {
+  const hips = ragdoll.end('torso', 'end'), over = x - hips.x, drop = y + 0.08 - hips.y;
+  for (const body of ragdoll.all()) {
+    const bone = (Object.keys(ragdoll.bodies) as BoneName[]).find(name => ragdoll.bodies[name] === body), along = bone?.endsWith('Thigh') ? 0.18 : bone?.endsWith('Shin') ? 0.55 : bone?.endsWith('Foot') ? 0.8 : null;
+    const at = body.getPosition();
+    if (along === null) place(body, new Vec2(at.x + over, at.y + drop), body.getAngle());
+    else place(body, new Vec2(x + along, y + 0.08), Math.PI / 2);
+  }
+}
+
 it.each([['the floor', 0], ['the edge of something', 2]] as const)('whoever lands on his behind on %s is down, and does not shoot up onto his feet', (_, y) => {
   const { sim } = new Playtester({ props: false }), edge = 3;
   if (y > 0) sim.build({ platforms: [{ from: -4, to: edge, y, thickness: 0.24 }] });
@@ -326,14 +337,8 @@ it.each([['the floor', 0], ['the edge of something', 2]] as const)('whoever land
   for (let i = 0; i < 1.5 / STEP; i++) sim.step(NO_INPUT);
   if (ragdoll.facing < 0) ragdoll.turn();
   foe['enter']('land', 0);
-  // both legs out in front of him, over the edge if there is one
-  const hips = ragdoll.end('torso', 'end'), over = edge + 0.1 - hips.x, drop = y + 0.08 - hips.y;
-  for (const body of ragdoll.all()) {
-    const bone = (Object.keys(ragdoll.bodies) as BoneName[]).find(name => ragdoll.bodies[name] === body), along = bone?.endsWith('Thigh') ? 0.18 : bone?.endsWith('Shin') ? 0.55 : bone?.endsWith('Foot') ? 0.8 : null;
-    const at = body.getPosition();
-    if (along === null) place(body, new Vec2(at.x + over, at.y + drop), body.getAngle());
-    else place(body, new Vec2(edge + 0.1 + along, y + 0.08), Math.PI / 2);
-  }
+  // over the edge, if there is one
+  seat(foe, edge + 0.1, y);
   sim.step(NO_INPUT);
   sim.step(NO_INPUT);
   expect(foe.action).toBe('down');
@@ -351,4 +356,21 @@ it.each([['on the floor', 0, false], ['one foot on something low', 0.12, false],
     expect(ragdoll.velocity().y).toBeLessThan(2.6);
   }
   expect(ragdoll.end('torso', 'end').y).toBeGreaterThan(0.7);
+});
+
+it.each(['idle', 'walk', 'duck'] as const)('whoever sits on the floor when he should %s gets up from there', action => {
+  const player = new Playtester({ props: false }), { stickman } = player.sim, { ragdoll } = stickman;
+  player.wait(0.5);
+  stickman['enter'](action, 0);
+  let down = false;
+  for (let i = 0; i < 0.6 / STEP; i++) {
+    // held there by whatever he has got tangled up with
+    if (!down) {
+      for (const body of ragdoll.all()) body.setLinearVelocity(new Vec2(0, 0));
+      seat(stickman, 0, 0);
+    }
+    player.sim.step({ ...NO_INPUT, right: action === 'walk', down: action === 'duck' });
+    down ||= stickman.action === 'down';
+  }
+  expect(down).toBe(true);
 });

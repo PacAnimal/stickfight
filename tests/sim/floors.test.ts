@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../../src/sim/items.ts';
-import type { Playtester } from '../../src/sim/playtester.ts';
-import type { Stickman } from '../../src/sim/stickman.ts';
+import { Playtester } from '../../src/sim/playtester.ts';
+import { STEP } from '../../src/sim/simulation.ts';
+import { NO_INPUT, type Stickman } from '../../src/sim/stickman.ts';
 import { alone } from './helpers.ts';
 
 const FLOOR = 3.3;
@@ -122,4 +123,39 @@ it('what somebody holds comes along as he wakes up next to a crate', () => {
   sim['rouse'](member, true);
   expect(Math.abs(foe.ragdoll.centre().x - x)).toBeGreaterThan(0.1);
   expect(foe.holding!.position().x - gun).toBeCloseTo(foe.ragdoll.centre().x - x, 5);
+});
+
+// the ledge is higher than where he is, but there is no way on from it
+it('an enemy takes the ladder up, rather than climb a ledge that leads nowhere', () => {
+  const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim;
+  sim.build({ platforms: [{ from: 1, to: 3, y: 2.4, thickness: 0.24 }, { from: -6, to: 12, y: 6, thickness: 0.24 }], ladders: [{ x: 10, from: 0, to: 6 }], ledges: [{ x: 1, y: 2.4, side: 1, wall: false }, { x: 3, y: 2.4, side: -1, wall: false }] });
+  stickman.ragdoll['shift'](0, 6);
+  const foe = sim.sendIn({ x: 5 });
+  let climbs = 0, before = foe.action;
+  for (let i = 0; i < 15 / STEP && foe.feet().y < 5.9; i++) {
+    sim.step(NO_INPUT);
+    stickman.health = 100;
+    if (foe.action === 'climb' && before !== 'climb') climbs++;
+    before = foe.action;
+  }
+  expect(foe.feet().y).toBeGreaterThan(5.8);
+  expect(climbs).toBe(0);
+});
+
+it('an enemy who jumps while squeezing past another does not throw his arms about', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  const [one, other] = [sim.sendIn({ x: 4, fights: false }), sim.sendIn({ x: 7, fights: false })], arm = other.ragdoll.bodies.nearForearm;
+  player.wait(0.5);
+  one.ragdoll['shift'](other.ragdoll.centre().x - one.ragdoll.centre().x, -0.35);
+  for (const figure of [one, other]) figure['enter']('walk', 0);
+  player.wait(STEP);
+  one['enter']('air', 0);
+  one.ragdoll.addVelocity(0, 4.6 - one.ragdoll.velocity().y);
+  let furthest = 0;
+  for (let i = 0; i < 0.3 / STEP; i++) {
+    const { x, y } = arm.getPosition(), was = { x, y };
+    player.wait(STEP);
+    furthest = Math.max(furthest, Math.hypot(arm.getPosition().x - was.x, arm.getPosition().y - was.y));
+  }
+  expect(furthest).toBeLessThan(0.25);
 });

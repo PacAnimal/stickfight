@@ -248,7 +248,11 @@ const TUMBLE_CHANCE = 0.4;
 const HOOKED = { speed: 0.45, seconds: 0.15, within: 2, push: 0.9 };
 // or wedged between two things, twitching but getting no further than this, metres. nobody in the air is
 const WEDGED = { metres: 0.12, seconds: 0.5 };
+// he is down once he has sat for this long while doing any of these, seconds
+const SITS_AT_MOST = 0.25;
+const ON_HIS_FEET: Action[] = ['idle', 'walk', 'duck', 'crawl'];
 const COYOTE_SECONDS = 0.1;
+const TAKING_OFF = 0.02;
 const HOVER_TOLERANCE = 0.12;
 const RUNNING_HOVER = 0.35;
 // the arm needs a moment to level the gun
@@ -866,6 +870,7 @@ export class Stickman {
   private gushing = 0;
   private airborneTime = 0;
   private hooked = 0;
+  private seated = 0;
   private wedged = { x: 0, y: 0, seconds: 0 };
   // the edge he is jumping for, hanging from or on his way over
   private hold: { ledge: Ledge; climb: Climb | Ascent | null; from: Point; tempo: number; fast?: boolean; touched?: Partial<Record<Holding, unknown>> } | null = null;
@@ -1038,6 +1043,10 @@ export class Stickman {
   // on his feet and nobody's business but his own
   get solid(): boolean {
     return this.upright && !this.dead && !this.attack?.duel && !this.riding;
+  }
+
+  get takingOff(): boolean {
+    return this.action === 'air' && this.actionTime < TAKING_OFF;
   }
 
   // with his weight on his own feet, whatever he is up to, or whirling, or he would end up perched on somebody
@@ -1638,6 +1647,7 @@ export class Stickman {
     if (this.rung) return this.scale(input, steer, interactPressed && !caught, kickPressed, struck === 'lightPunch', dt, around);
     if (this.clinging) return this.cling(input, dt, around);
     this.unhook(dt, around);
+    this.sitsThere(dt);
     // he gets up off his heels to see to a kit, whatever he holds
     this.advanceAction(this.errand(steer), jumpPressed && !this.tossing, (input.down && !this.patient) || (this.reaching !== null && !this.reaching.high), around);
     this.sinceDown = input.down ? 0 : this.sinceDown + dt;
@@ -2128,6 +2138,20 @@ export class Stickman {
     return { kind, strikes: [], phase: 'windUp', time: 0, mirrored: false, fired: 0, kicks: 1, pressing: 0, mark: null, settling: 0, snapping: null, foe: null, hanging: 0, nextShot: 0, turns: 0, duel: null, touched: new Set() };
   }
 
+  // on his behind, in the middle of something he can only do on his feet
+  get misplaced(): boolean {
+    const meant = this.attack?.duel || this.patient || this.stooping || this.showing?.taunt.sinks || this.legless;
+    return !this.dead && !meant && ON_HIS_FEET.includes(this.action) && this.ragdoll.sits();
+  }
+
+  private sitsThere(dt: number): void {
+    this.seated = this.misplaced ? this.seated + dt : 0;
+    if (this.seated < SITS_AT_MOST) return;
+    this.seated = 0;
+    this.attack = null;
+    this.fall();
+  }
+
   // hangs still in the air by something that is no hold of his
   private unhook(dt: number, { ledges }: Surroundings): void {
     const { x, y } = this.ragdoll.velocity(), hips = this.ragdoll.end('torso', 'end');
@@ -2148,7 +2172,8 @@ export class Stickman {
 
   private advanceAction(steer: number, jumpPressed: boolean, down: boolean, around: Surroundings): void {
     const onFeet = this.action !== 'air' && this.action !== 'gather';
-    if (this.attack?.duel) return;
+    // let go of a moment ago, and limp until he gets up
+    if (this.attack?.duel || this.action === 'down') return;
     if (this.action === 'air') {
       if (this.sinks) return;
       if (this.passesThrough()) return;

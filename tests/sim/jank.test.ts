@@ -242,3 +242,15 @@ it.each([['swings along', false], ['is stuck', true]] as const)('an arm that %s 
   expect(tugs).toBe(true);
   expect(say(watch.found).some(line => line.includes('arm where it should be'))).toBe(stuck);
 });
+
+it.each([[2, false], [6, true]] as const)('climbing the same edge %i times in a row is jank: %s', (times, jank) => {
+  const player = new Playtester({ props: false, enemy: { x: 3, fights: false } }), { sim } = player, watch = new JankWatch();
+  player.wait(0.3);
+  for (let i = 0; i < times; i++) for (const action of ['climb', 'idle'] as const) {
+    sim.enemy!.action = action;
+    watch.look(sim);
+    sim.enemy!.action = 'idle';
+    player.wait(0.5);
+  }
+  expect(say(watch.found).some(line => line.includes('climbs the same edge'))).toBe(jank);
+});

@@ -19,6 +19,10 @@ const JUMPED = 0.3;
 // an arm that only trails the drawing by up to `trails` seconds is on its way
 const OFF_TARGET = { degrees: 15, seconds: 0.35, trails: 0.15 };
 const REACH = 0.35;
+// seconds
+const SITTING = 0.5;
+// metres between two goes at one edge
+const CLIMBING = { times: 5, seconds: 45, near: 1.5 };
 // the blade moves on while the head comes off
 const NECK = 0.3;
 const BEHIND = { reach: 0.7, seconds: 0.1, empty: 3.5 };
@@ -71,6 +75,7 @@ export class JankWatch {
   // the blade has been through his middle
   private parted = false;
   private readonly jumped = new Map<Stickman, number>();
+  private readonly climbed = new Map<Stickman, { x: number; y: number; time: number }[]>();
   // where his arm has been meant to be lately, in degrees from his torso
   private readonly meant = new Map<Stickman, number[]>();
   // the angle his blade went in at
@@ -92,6 +97,15 @@ export class JankWatch {
       const { ragdoll } = figure;
       this.before.set(figure, { facing: ragdoll.facing, action: figure.action, neck: ragdoll.end('torso', 'start'), health: figure.health, struck: this.struck(sim, figure), fastest: Math.max(...attached(figure).map(bone => Vec2.lengthOf(ragdoll.bodies[bone].getLinearVelocity()))), bones: new Map(attached(figure).map(bone => [bone, { ...ragdoll.bodies[bone].getPosition() }])) });
     }
+  }
+
+  // up the same edge again and again, with nothing for him up there
+  private climbs(sim: Simulation, figure: Stickman, who: string, before?: string): void {
+    if (figure.action !== 'climb' || before === 'climb') return;
+    const { x, y } = figure.ragdoll.centre(), lately = (this.climbed.get(figure) ?? []).filter(({ time }) => sim.time - time < CLIMBING.seconds);
+    lately.push({ x, y, time: sim.time });
+    this.climbed.set(figure, lately);
+    if (lately.filter(at => distance(at, { x, y }) < CLIMBING.near).length >= CLIMBING.times) this.report(sim, who, `climbs the same edge for the ${CLIMBING.times}th time in ${CLIMBING.seconds} s`);
   }
 
   private body(sim: Simulation, figure: Stickman, who: string): void {
@@ -121,6 +135,9 @@ export class JankWatch {
     const { x: across, y: rising } = ragdoll.velocity(), drifts = Math.hypot(across, rising);
     if (this.lasts(sim, `${who} ${figure.number} hung`, figure.action === 'air' && !figure.attack && drifts < HUNG_UP.speed) > HUNG_UP.seconds) this.report(sim, who, 'hangs in the air by nothing');
     if (this.lasts(sim, `${who} ${figure.number} glides`, figure.action === 'down' && (!figure.dead || figure.ragdoll.centre().y - figure.ragdoll.floor().height < LYING) && Math.abs(across) > GLIDING.slowest && drifts < GLIDING.fastest) > GLIDING.seconds) this.report(sim, who, 'glides along the floor');
+    if (this.lasts(sim, `${who} ${figure.number} sits`, figure.misplaced) > SITTING) this.report(sim, who, `sits on the floor as if he were on his feet, ${figure.action}`);
+    if (this.lasts(sim, `${who} ${figure.number} limp`, !figure.dead && ragdoll.limp && ['idle', 'walk', 'duck', 'crawl', 'climb', 'ladder'].includes(figure.action)) > SITTING) this.report(sim, who, `is limp, and still does this: ${figure.action}`);
+    this.climbs(sim, figure, who, before?.action);
     if (jumps(sim, figure)) this.jumped.set(figure, sim.time);
     if (figure.action === 'air' && !(sim.time - (this.jumped.get(figure) ?? -Infinity) < SPRUNG.seconds) && !['air', 'hang', 'climb', 'ladder'].includes(before?.action ?? 'air') && ragdoll.velocity().y > SPRUNG.speed && Math.abs(ragdoll.velocity().x) < SPRUNG.running) this.report(sim, who, 'springs off the floor without jumping');
     const { attack } = figure, is = ragdoll.pose(), meant = [...this.meant.get(figure) ?? [], target.nearForearm - target.torso].slice(-Math.round(OFF_TARGET.trails / STEP));

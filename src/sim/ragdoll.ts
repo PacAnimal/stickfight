@@ -282,8 +282,15 @@ export class Ragdoll {
     if (turns !== 0) for (const body of this.parts) place(body, body.getPosition(), body.getAngle() - turns);
   }
 
+  private tension = 1;
+
+  get limp(): boolean {
+    return this.tension < 0.25;
+  }
+
   // 1 is all his strength, near 0 he hangs loose
   tense(strength: number): void {
+    this.tension = strength;
     for (const name of this.own) if (name !== 'torso') this.joints[name].setMaxMotorTorque(SKELETON[name].maxTorque * strength);
     this.waistJoint?.setMaxMotorTorque(WAIST_TORQUE * strength);
   }

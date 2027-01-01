@@ -240,6 +240,8 @@ export class Simulation implements Surroundings {
   private posts: Post[] = [];
   readonly ground: Body;
   private readonly frozen = new Set<Stickman>();
+  // which two are squeezing past each other, and in which step they last did
+  private readonly squeezing = new Map<string, number>();
   private readonly seed: number;
   private deadSeconds = 0;
   private readonly died = new WeakMap<Stickman, number>();
@@ -340,11 +342,20 @@ export class Simulation implements Surroundings {
     // whoever skids to turn round passes the arms of the other enemies, and they his
     const arm = (fixture: Fixture): boolean => this.figures().some(({ ragdoll }) => ARMS.some(bone => ragdoll.bodies[bone] === fixture.getBody()));
     if ((arm(a) || arm(b)) && this.crew.some(({ figure: { action, ragdoll } }) => action === 'skid' && [a, b].some(fixture => ragdoll.has(fixture.getBody()))) && ![a, b].some(fixture => this.stickman.ragdoll.has(fixture.getBody()))) return true;
-    if (![a, b].every(fixture => this.figures().some(({ ragdoll, afoot }) => afoot && ragdoll.has(fixture.getBody())))) return false;
+    const [one, other] = [on(a), on(b)], him = one === this.stickman || other === this.stickman;
+    if (!one?.afoot || !other?.afoot) return !him && one !== undefined && other !== undefined && this.squeezes(one, other);
     // whoever walks squeezes past the other enemies, or he takes them along
-    if (this.crew.some(({ figure: { action, ragdoll } }) => action === 'walk' && [a, b].some(fixture => ragdoll.has(fixture.getBody()))) && ![a, b].some(fixture => this.stickman.ragdoll.has(fixture.getBody()))) return true;
+    if (!him && (one.action === 'walk' || other.action === 'walk')) return true;
     contact.setFriction(0);
     return Math.abs(contact.getWorldManifold(null)?.normal.y ?? 0) >= LIFTING_SLOPE;
+  }
+
+  // off the ground in the middle of another enemy, he gets clear of him before they feel each other
+  private squeezes(one: Stickman, other: Stickman): boolean {
+    const pair = [one.number, other.number].sort((a, b) => a - b).join();
+    const passes = one.takingOff || other.takingOff || (this.squeezing.get(pair) ?? -Infinity) >= this.steps - 1;
+    if (passes) this.squeezing.set(pair, this.steps);
+    return passes;
   }
 
   // the end of the world, also for a limb that only feels the floor
