@@ -534,11 +534,12 @@ export class Fighter {
     // straight into a wall
     const wall = near.find(({ x: edge, y: height, side: faces, wall: solid }) => solid && faces === side && side * (edge - x) > 0 && side * (at.x - edge) > 0 && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP);
     const above = his - mine > OTHER_FLOOR, below = mine - his > OTHER_FLOOR;
-    // with a floor to jump from
-    const reaches = (ledge: Ledge, from: number): boolean => ledge.y - from > OTHER_FLOOR && ledge.y - from < HIGHEST_JUMP && Math.abs(terrain.floorAt(ledge.x - ledge.side * RUN_UP_TO_WALL, from + 1) - from) < WALKABLE.step;
-    // up there is a way further up, or he would only come down again
-    const leadsOn = (height: number): boolean => his - height < OTHER_FLOOR || near.some(next => reaches(next, height))
-      || terrain.ladders.some(({ x: stands, from, to }) => Math.abs(stands - x) < LOOKING_ROUND && Math.abs(from - height) < 0.2 && to > height);
+    // up there he can walk to a way further up, wherever he is now, or he would only come down again
+    const leadsOn = ({ x: edge, y: height, side: faces }: Ledge): boolean => {
+      const gets = (to: number): boolean => walks(edge + faces * 0.1, to, height + 1, height, terrain);
+      return his - height < OTHER_FLOOR || terrain.ledges.some(next => next.y - height > OTHER_FLOOR && next.y - height < HIGHEST_JUMP && gets(next.x - next.side * RUN_UP_TO_WALL))
+        || terrain.ladders.some(({ x: stands, from, to }) => Math.abs(from - height) < 0.2 && to > height && gets(stands));
+    };
     // on one already, the rest of the way, or near the top he turns back down it
     const riding = !above && !below ? this.ridingOn(x, mine, his, at.x, y, terrain) : null;
     if (riding !== null) return towards(riding);
@@ -549,10 +550,10 @@ export class Fighter {
       if (moving !== null && Math.abs(moving - x) < Math.abs((ladder?.x ?? Infinity) - x) + 4) return towards(moving);
       // waits for him at the end of it
       if (ladder && foe.rung?.ladder === ladder) return null;
-      const jump = near.some(({ x: edge, y: height }) => Math.abs(edge - x) < Math.abs((ladder?.x ?? Infinity) - x) && (above ? height - his < OTHER_FLOOR && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP && leadsOn(height) : Math.abs(height - mine) < 0.2));
+      const jump = near.some(ledge => Math.abs(ledge.x - x) < Math.abs((ladder?.x ?? Infinity) - x) && (above ? ledge.y - his < OTHER_FLOOR && ledge.y - mine > OTHER_FLOOR && ledge.y - mine < HIGHEST_JUMP && leadsOn(ledge) : Math.abs(ledge.y - mine) < 0.2));
       if (ladder && !jump) return (above && Math.abs(ladder.x - at.x) < CLEARING.within ? this.clearTheWay(self, ladder, x) : null) ?? (Math.abs(ladder.x - x) > AT_LADDER ? towards(ladder.x) : { ...NO_INPUT, interact: !this.pressed });
     }
-    const up = wall ?? (above ? near.filter(ledge => ledge.y - mine < HIGHEST_JUMP && (Math.abs(ledge.y - his) < 0.2 || (ledge.y < his && ledge.y - mine > OTHER_FLOOR && !ledge.wall && leadsOn(ledge.y)))).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] : undefined);
+    const up = wall ?? (above ? near.filter(ledge => ledge.y - mine < HIGHEST_JUMP && (Math.abs(ledge.y - his) < 0.2 || (ledge.y < his && ledge.y - mine > OTHER_FLOOR && !ledge.wall && leadsOn(ledge)))).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] : undefined);
     if (up) {
       const start = up.x - up.side * RUN_UP_TO_WALL, off = up.side * (up.x - x);
       if (off < 0.1 || off > RUN_UP_TO_WALL + 0.15) return towards(start);

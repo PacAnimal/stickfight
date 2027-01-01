@@ -178,6 +178,28 @@ it('an enemy does not go up to a ledge he can only get further up from by steppi
   expect(climbs).toBe(0);
 });
 
+// the step up from a shelf as high as the one beside him, nine metres from where he makes up his mind
+it('an enemy does not take one shelf for the way on from another, and change his mind about it at every step', () => {
+  for (let far = 7; far < 10; far += 0.5) {
+    const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim, shelf = (from: number, to: number, y: number) => [{ x: from, y, side: 1 as const, wall: false }, { x: to, y, side: -1 as const, wall: false }];
+    sim.build({
+      platforms: [{ from: 1, to: 3, y: 2.15, thickness: 0.24 }, { from: -far - 3, to: -far, y: 2.3, thickness: 0.24 }, { from: -far - 4, to: -far - 1.5, y: 4.7, thickness: 0.24 }, { from: -20, to: 20, y: 7.3, thickness: 0.24 }],
+      ladders: [{ x: -3.5, from: 0, to: 7.3 }], ledges: [...shelf(1, 3, 2.15), ...shelf(-far - 3, -far, 2.3), ...shelf(-far - 4, -far - 1.5, 4.7)],
+    });
+    stickman.ragdoll['shift'](8, 7.3);
+    const foe = sim.sendIn({ x: 0.3 });
+    let turns = 0, before = foe.ragdoll.facing;
+    for (let i = 0; i < 12 / STEP && foe.feet().y < 7.2; i++) {
+      sim.step(NO_INPUT);
+      stickman.health = 100;
+      if (foe.ragdoll.facing !== before) turns++;
+      before = foe.ragdoll.facing;
+    }
+    expect(foe.feet().y, `${far} m`).toBeGreaterThan(7.1);
+    expect(turns).toBeLessThan(4);
+  }
+});
+
 it('an enemy goes all the way over a wall, also when who he is after is lower down behind it', () => {
   const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim;
   sim.build({ grounds: [{ from: 2, to: 12, y: 1 }, { from: 2, to: 2.6, y: 3.2 }], ledges: [{ x: 2.6, y: 3.2, side: -1, wall: true }] });
