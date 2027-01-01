@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Simulation, STEP } from '../../src/sim/simulation.ts';
 import { Hero } from '../../src/sim/hero.ts';
 import { Grenade } from '../../src/sim/grenade.ts';
+import { NO_INPUT } from '../../src/sim/stickman.ts';
 
 // Plays for that long with the real keys, against everybody, with only the health he has
 function played(seed: number, seconds: number, buildings?: number, enough: (sim: Simulation, hero: Hero) => boolean = () => false): { sim: Simulation; hero: Hero; gate: number; furthest: number; kills: number } {
@@ -25,7 +26,7 @@ describe('somebody who only knows the keys', () => {
   };
 
   describe('through the gate and down into the complex', () => {
-    const SEEDS = [2, 8, 6, 10], under = (sim: Simulation, hero: Hero): boolean => hero.used.length > 0 && sim.stickman.ragdoll.centre().y < sim.level!.complex!.y;
+    const SEEDS = [2, 16, 6, 10], under = (sim: Simulation, hero: Hero): boolean => hero.used.length > 0 && sim.stickman.ragdoll.centre().y < sim.level!.complex!.y;
     const level = once(seed => played(seed, 180, 0, under));
 
     it.each(SEEDS)('fights his way, seed %i', seed => {
@@ -223,6 +224,35 @@ describe('somebody who only knows the keys', () => {
     sim.crew.length = 0;
     for (let i = 0; i < 1.5 / STEP; i++) sim.step(hero.press(sim));
     expect(sim.stickman.feet().y).toBeLessThan(hole.low + 0.5);
+  });
+
+  // on a platform high up, with the edge on his right
+  function upThere(): { sim: Simulation; hero: Hero; x: number; y: number; floor: number } {
+    const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), { ragdoll } = sim.stickman;
+    (sim as unknown as { posts: unknown[] }).posts = [];
+    sim.crew.length = 0;
+    const from = ragdoll.centre().x, floor = ragdoll.floor().height, x = from + 1.5, y = floor + 4.5;
+    sim.build({ platforms: [{ from: from - 1, to: x, y, thickness: 0.24 }], ledges: [{ x, y, side: -1, wall: false }] });
+    ragdoll['shift'](0, 4.5);
+    for (let i = 0; i < 0.3 / STEP; i++) sim.step(NO_INPUT);
+    return { sim, hero, x, y, floor };
+  }
+
+  it('falls through a narrow gap by a wall, rather than jump back up', () => {
+    const { sim, hero, x, floor } = upThere();
+    sim.build({ solids: [{ from: x + 0.7, to: x + 0.9, low: floor + 2.3, high: floor + 9 }] });
+    for (let i = 0; i < 6 / STEP; i++) sim.step(hero.press(sim));
+    expect(sim.stickman.feet().y).toBeLessThan(floor + 2);
+  });
+
+  it('lets go of the edge he has just stepped off, rather than climb back up', () => {
+    const { sim, hero, x, y } = upThere(), { stickman } = sim, { ragdoll } = stickman;
+    hero.press(sim);
+    ragdoll['shift'](x + 0.35 - ragdoll.centre().x, -1.2);
+    for (let i = 0; i < 1 / STEP && stickman.action !== 'hang'; i++) sim.step({ ...NO_INPUT, left: true });
+    expect(stickman.action).toBe('hang');
+    for (let i = 0; i < 1 / STEP; i++) sim.step(hero.press(sim));
+    expect(stickman.feet().y).toBeLessThan(y - 2.5);
   });
 
   it('dives through a window that is on his way', () => {

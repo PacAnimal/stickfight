@@ -1952,6 +1952,11 @@ export class Stickman {
     return false;
   }
 
+  // what he hangs from
+  get edge(): Ledge | null {
+    return this.hold?.ledge ?? null;
+  }
+
   // from 0 to 1
   private roll(): number {
     this.dice = this.dice * 16807 % 2147483647;
