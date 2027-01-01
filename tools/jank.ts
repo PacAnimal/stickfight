@@ -21,6 +21,8 @@ const OFF_TARGET = { degrees: 15, seconds: 0.35, trails: 0.15 };
 const REACH = 0.35;
 // seconds
 const SITTING = 0.5;
+// nothing in a level is deep enough to fall this fast, m/s
+const FALLEN_OUT = 30;
 // metres between two goes at one edge
 const CLIMBING = { times: 5, seconds: 45, near: 1.5 };
 // the blade moves on while the head comes off
@@ -137,6 +139,7 @@ export class JankWatch {
     if (this.lasts(sim, `${who} ${figure.number} glides`, figure.action === 'down' && (!figure.dead || figure.ragdoll.centre().y - figure.ragdoll.floor().height < LYING) && Math.abs(across) > GLIDING.slowest && drifts < GLIDING.fastest) > GLIDING.seconds) this.report(sim, who, 'glides along the floor');
     if (this.lasts(sim, `${who} ${figure.number} sits`, figure.misplaced) > SITTING) this.report(sim, who, `sits on the floor as if he were on his feet, ${figure.action}`);
     if (this.lasts(sim, `${who} ${figure.number} limp`, !figure.dead && ragdoll.limp && ['idle', 'walk', 'duck', 'crawl', 'climb', 'ladder'].includes(figure.action)) > SITTING) this.report(sim, who, `is limp, and still does this: ${figure.action}`);
+    if (this.lasts(sim, `${who} ${figure.number} gone`, ragdoll.velocity().y < -FALLEN_OUT) > 0) this.report(sim, who, 'falls out of the world');
     this.climbs(sim, figure, who, before?.action);
     if (jumps(sim, figure)) this.jumped.set(figure, sim.time);
     if (figure.action === 'air' && !(sim.time - (this.jumped.get(figure) ?? -Infinity) < SPRUNG.seconds) && !['air', 'hang', 'climb', 'ladder'].includes(before?.action ?? 'air') && ragdoll.velocity().y > SPRUNG.speed && Math.abs(ragdoll.velocity().x) < SPRUNG.running) this.report(sim, who, 'springs off the floor without jumping');
@@ -234,7 +237,9 @@ export class JankWatch {
         const near = club ? this.off(club, event) : reach(hero, event);
         if (near > REACH && !(club && this.onHim(sim, club, event)) && !others.some(other => (other.attack?.kind ?? 'heavyKick') === event.attack && reach(other, event) < REACH)) this.report(sim, 'he', `lands a ${event.attack} from ${near.toFixed(2)} m away`);
       }
-      if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && duel && !duel.plan.gory) {
+      // and not somebody else, in an explosion
+      const his = event.kind === 'sever' && (event.bone === 'torso' || duel?.foe.ragdoll.lost.includes('head'));
+      if (event.kind === 'sever' && (event.bone === 'head' || event.bone === 'torso') && his && duel && !duel.plan.gory) {
         const met = event.bone === 'torso' ? this.parted || this.meets(hero.holding, event) : this.meets(hero.holding, this.before.get(duel.foe)?.neck);
         if (!met) this.report(sim, 'he', `takes a ${event.bone === 'head' ? 'head off' : 'man in two'} without the blade being there`);
       }

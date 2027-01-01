@@ -503,7 +503,9 @@ export class Fighter {
 
   private travel(self: Stickman, foe: Stickman, terrain: Terrain): Input | null {
     const { x, y } = self.ragdoll.end('torso', 'end'), at = foe.ragdoll.end('torso', 'end'), mine = terrain.floorAt(x, y), his = terrain.floorAt(at.x, at.y), side = at.x > x ? 1 : -1;
-    if (self.clinging && !self.rung) return his < y - OTHER_FLOOR ? { ...NO_INPUT, down: true } : { ...NO_INPUT, up: true };
+    // over a wall between them, however low he is on the other side of it
+    const between = self.edge?.wall && self.edge.side === side && side * (at.x - self.edge.x) > 0;
+    if (self.clinging && !self.rung) return his < y - OTHER_FLOOR && !between ? { ...NO_INPUT, down: true } : { ...NO_INPUT, up: true };
     const towards = (goal: number): Input => ({ ...NO_INPUT, [goal > x ? 'right' : 'left']: true });
     // measured from the edge he jumps off, or he loses sight of it as he backs up for a run
     const brink = terrain.ledges.filter(ledge => side * (ledge.x - x) > -0.1 && side * (at.x - ledge.x) > 0 && Math.abs(ledge.x - x) < LOOKING_ROUND && Math.abs(ledge.y - mine) < 0.2).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
@@ -532,8 +534,10 @@ export class Fighter {
     // straight into a wall
     const wall = near.find(({ x: edge, y: height, side: faces, wall: solid }) => solid && faces === side && side * (edge - x) > 0 && side * (at.x - edge) > 0 && height - mine > OTHER_FLOOR && height - mine < HIGHEST_JUMP);
     const above = his - mine > OTHER_FLOOR, below = mine - his > OTHER_FLOOR;
+    // with a floor to jump from
+    const reaches = (ledge: Ledge, from: number): boolean => ledge.y - from > OTHER_FLOOR && ledge.y - from < HIGHEST_JUMP && Math.abs(terrain.floorAt(ledge.x - ledge.side * RUN_UP_TO_WALL, from + 1) - from) < WALKABLE.step;
     // up there is a way further up, or he would only come down again
-    const leadsOn = (height: number): boolean => his - height < OTHER_FLOOR || near.some(({ y: next }) => next - height > OTHER_FLOOR && next - height < HIGHEST_JUMP)
+    const leadsOn = (height: number): boolean => his - height < OTHER_FLOOR || near.some(next => reaches(next, height))
       || terrain.ladders.some(({ x: stands, from, to }) => Math.abs(stands - x) < LOOKING_ROUND && Math.abs(from - height) < 0.2 && to > height);
     // on one already, the rest of the way, or near the top he turns back down it
     const riding = !above && !below ? this.ridingOn(x, mine, his, at.x, y, terrain) : null;

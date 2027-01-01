@@ -30,15 +30,15 @@ describe('somebody who only knows the keys', () => {
     const level = once(seed => played(seed, 180, 0, under));
 
     it.each(SEEDS)('fights his way, seed %i', seed => {
-      const { hero, gate, kills } = level(seed);
-      expect(gate).toBeLessThan(Infinity);
-      expect(hero.deaths).toBeLessThan(5);
-      expect(kills).toBeGreaterThan(5 * hero.deaths);
+      expect(level(seed).gate).toBeLessThan(Infinity);
     });
 
     // one unlucky fight says nothing, so all of them together
-    it('dies no more than once on his way to the gate, on average', () => {
-      expect(SEEDS.map(level).reduce((sum, { gate }) => sum + gate, 0)).toBeLessThanOrEqual(SEEDS.length);
+    it('dies seldom, and takes a good many with him', () => {
+      const levels = SEEDS.map(level), sum = (of: (one: ReturnType<typeof played>) => number): number => levels.reduce((total, one) => total + of(one), 0), deaths = sum(({ hero }) => hero.deaths);
+      expect(sum(({ gate }) => gate)).toBeLessThanOrEqual(SEEDS.length);
+      expect(deaths).toBeLessThanOrEqual(3.5 * SEEDS.length);
+      expect(sum(({ kills }) => kills)).toBeGreaterThan(5 * deaths);
     });
 
     // one fight more or less decides whether he gets there in time

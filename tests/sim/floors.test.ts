@@ -1,3 +1,4 @@
+import type { Contact } from 'planck';
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
@@ -158,4 +159,47 @@ it('an enemy who jumps while squeezing past another does not throw his arms abou
     furthest = Math.max(furthest, Math.hypot(arm.getPosition().x - was.x, arm.getPosition().y - was.y));
   }
   expect(furthest).toBeLessThan(0.25);
+});
+
+// one edge straight above the other, and nowhere to jump for the upper one from
+it('an enemy does not go up to a ledge he can only get further up from by stepping off it', () => {
+  const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim, edges = [2.15, 4.6].flatMap(y => [{ x: 1, y, side: 1 as const, wall: false }, { x: 3, y, side: -1 as const, wall: false }]);
+  sim.build({ platforms: [{ from: 1, to: 3, y: 2.15, thickness: 0.24 }, { from: 1, to: 3, y: 4.6, thickness: 0.24 }, { from: -6, to: 12, y: 7.3, thickness: 0.24 }], ladders: [{ x: 10, from: 0, to: 7.3 }], ledges: edges });
+  stickman.ragdoll['shift'](0, 7.3);
+  const foe = sim.sendIn({ x: 5 });
+  let climbs = 0, before = foe.action;
+  for (let i = 0; i < 15 / STEP && foe.feet().y < 7.2; i++) {
+    sim.step(NO_INPUT);
+    stickman.health = 100;
+    if (foe.action === 'climb' && before !== 'climb') climbs++;
+    before = foe.action;
+  }
+  expect(foe.feet().y).toBeGreaterThan(7.1);
+  expect(climbs).toBe(0);
+});
+
+it('an enemy goes all the way over a wall, also when who he is after is lower down behind it', () => {
+  const player = new Playtester({ props: false }), { sim } = player, { stickman } = sim;
+  sim.build({ grounds: [{ from: 2, to: 12, y: 1 }, { from: 2, to: 2.6, y: 3.2 }], ledges: [{ x: 2.6, y: 3.2, side: -1, wall: true }] });
+  const foe = sim.sendIn({ x: 7, y: 2 });
+  let climbs = 0, before = foe.action;
+  for (let i = 0; i < 12 / STEP && foe.ragdoll.centre().x > 1.8; i++) {
+    sim.step(NO_INPUT);
+    stickman.health = 100;
+    if (foe.action === 'climb' && before !== 'climb') climbs++;
+    before = foe.action;
+  }
+  expect(foe.ragdoll.centre().x).toBeLessThan(1.9);
+  expect(climbs).toBeLessThanOrEqual(1);
+});
+
+it.each([[true, true], [false, false]])('two enemies feel nothing of each other on a ladder if they were squeezing past each other a moment ago: %s', (squeezing, passes) => {
+  const player = new Playtester({ props: false }), { sim } = player, two = [sim.sendIn({ x: 4, fights: false }), sim.sendIn({ x: 7, fights: false })] as const;
+  player.wait(0.5);
+  const [a, b] = two.map(({ ragdoll }) => ragdoll.bodies.torso.getFixtureList()!), contact = { getFixtureA: () => a, getFixtureB: () => b, setFriction: () => {}, getWorldManifold: () => null } as unknown as Contact;
+  if (squeezing) two[0].action = 'walk';
+  sim['lifts'](contact);
+  sim['steps']++;
+  two[0].action = 'ladder';
+  expect(sim['lifts'](contact)).toBe(passes);
 });

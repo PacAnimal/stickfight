@@ -116,6 +116,8 @@ const CRASHING = { floor: { safe: 5, harm: 0.7 }, wall: { safe: 3.2, harm: 0.8 }
 // approach is each one's own share of the closing speed
 interface Touch { a: Body; b: Body; speed: number; approach: [a: number, b: number]; normal: Vec2; at: Vec2 }
 
+const pairOf = (...two: [Stickman, Stickman]): string => two.map(({ number }) => number).sort((a, b) => a - b).join();
+
 // how much of a push points up
 const LIFTING_SLOPE = 0.3;
 // a crate takes one heavy blow, two light ones or a few bullets. somebody thrown at it goes through
@@ -345,14 +347,17 @@ export class Simulation implements Surroundings {
     const [one, other] = [on(a), on(b)], him = one === this.stickman || other === this.stickman;
     if (!one?.afoot || !other?.afoot) return !him && one !== undefined && other !== undefined && this.squeezes(one, other);
     // whoever walks squeezes past the other enemies, or he takes them along
-    if (!him && (one.action === 'walk' || other.action === 'walk')) return true;
+    if (!him && (one.action === 'walk' || other.action === 'walk')) {
+      this.squeezing.set(pairOf(one, other), this.steps);
+      return true;
+    }
     contact.setFriction(0);
     return Math.abs(contact.getWorldManifold(null)?.normal.y ?? 0) >= LIFTING_SLOPE;
   }
 
   // off the ground in the middle of another enemy, he gets clear of him before they feel each other
   private squeezes(one: Stickman, other: Stickman): boolean {
-    const pair = [one.number, other.number].sort((a, b) => a - b).join();
+    const pair = pairOf(one, other);
     const passes = one.takingOff || other.takingOff || (this.squeezing.get(pair) ?? -Infinity) >= this.steps - 1;
     if (passes) this.squeezing.set(pair, this.steps);
     return passes;
