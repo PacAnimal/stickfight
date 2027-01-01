@@ -220,3 +220,25 @@ it('begins no finishing move he is far too close for', () => {
   const plan = sim.stickman.duelWith(foe, sim.stickman['strikeWith']('heavyPunch'), true, 3);
   expect(plan === null || plan.beats[0]!.gap - Math.abs(foe.ragdoll.centre().x - sim.stickman.ragdoll.centre().x) < 0.35).toBe(true);
 });
+
+// he tugs at the blade, and the arm swings a little behind the drawing
+it.each([['swings along', false], ['is stuck', true]] as const)('an arm that %s in Stuck fast cannot get where it should be: %s', (_, stuck) => {
+  const player = new Playtester({ props: false, seed: 2 }), { sim } = player, { stickman } = sim, { ragdoll } = stickman, watch = new JankWatch(), duel = SKEWERS.find(({ name }) => name === 'Stuck fast')!;
+  player.wait(0.2);
+  stickman.take(sim['lay']('sword', 0));
+  sim.sendIn({ x: 0.95, fights: false, health: 500 });
+  player.play('right 0.02, wait 0.35');
+  stickman.duelWith = () => duel;
+  player.hold('lightPunch', 0.02);
+  const pose = ragdoll.pose.bind(ragdoll);
+  let tugs = false;
+  for (let i = 0; i < 2 / STEP; i++) {
+    player.wait(STEP);
+    tugs ||= stickman.attack?.duel?.plan === duel;
+    if (stuck) ragdoll.pose = () => ({ ...pose(), nearForearm: pose().torso - 60 });
+    watch.look(sim);
+    ragdoll.pose = pose;
+  }
+  expect(tugs).toBe(true);
+  expect(say(watch.found).some(line => line.includes('arm where it should be'))).toBe(stuck);
+});

@@ -16,7 +16,8 @@ const TORN = 0.12;
 const PICTURE = 1 / 60;
 // further than this, and than his speed explains
 const JUMPED = 0.3;
-const OFF_TARGET = { degrees: 15, seconds: 0.35 };
+// an arm that only trails the drawing by up to `trails` seconds is on its way
+const OFF_TARGET = { degrees: 15, seconds: 0.35, trails: 0.15 };
 const REACH = 0.35;
 // the blade moves on while the head comes off
 const NECK = 0.3;
@@ -70,6 +71,8 @@ export class JankWatch {
   // the blade has been through his middle
   private parted = false;
   private readonly jumped = new Map<Stickman, number>();
+  // where his arm has been meant to be lately, in degrees from his torso
+  private readonly meant = new Map<Stickman, number[]>();
   // the angle his blade went in at
   private readonly entered = new Map<Stickman, number>();
   private readonly pieces: { figure: Stickman; bone: BoneName; time: number; away: number }[] = [];
@@ -120,8 +123,10 @@ export class JankWatch {
     if (this.lasts(sim, `${who} ${figure.number} glides`, figure.action === 'down' && (!figure.dead || figure.ragdoll.centre().y - figure.ragdoll.floor().height < LYING) && Math.abs(across) > GLIDING.slowest && drifts < GLIDING.fastest) > GLIDING.seconds) this.report(sim, who, 'glides along the floor');
     if (jumps(sim, figure)) this.jumped.set(figure, sim.time);
     if (figure.action === 'air' && !(sim.time - (this.jumped.get(figure) ?? -Infinity) < SPRUNG.seconds) && !['air', 'hang', 'climb', 'ladder'].includes(before?.action ?? 'air') && ragdoll.velocity().y > SPRUNG.speed && Math.abs(ragdoll.velocity().x) < SPRUNG.running) this.report(sim, who, 'springs off the floor without jumping');
-    const { attack } = figure, is = ragdoll.pose(), off = Math.abs(is.nearForearm - is.torso - target.nearForearm + target.torso);
-    if (this.lasts(sim, `${who} arm`, Boolean(attack?.duel) && off > OFF_TARGET.degrees) > OFF_TARGET.seconds) this.report(sim, who, `cannot get his arm where it should be, ${off.toFixed(0)} degrees off`);
+    const { attack } = figure, is = ragdoll.pose(), meant = [...this.meant.get(figure) ?? [], target.nearForearm - target.torso].slice(-Math.round(OFF_TARGET.trails / STEP));
+    this.meant.set(figure, meant);
+    const off = Math.min(...meant.map(angle => Math.abs(is.nearForearm - is.torso - angle)));
+    if (this.lasts(sim, `${who} ${figure.number} arm`, Boolean(attack?.duel) && off > OFF_TARGET.degrees) > OFF_TARGET.seconds) this.report(sim, who, `cannot get his arm where it should be, ${off.toFixed(0)} degrees off`);
     if (attack?.strikes[0]?.move.kata && attack.phase === 'strike' && attack.time > 0.1 && Math.abs(ragdoll.pose().nearForearm) < HANGING) this.report(sim, who, 'swings the gun through between two shots like a pendulum');
   }
 
