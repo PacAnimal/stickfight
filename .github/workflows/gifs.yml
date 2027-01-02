@@ -1,23 +1,30 @@
 name: GIFs
 
-# films the pictures in README.md and puts them on the branch assets, which has nothing else and no history
+# films the pictures in README.md after every green build of main, and puts them on the branch assets, which has nothing else and no history
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: [Test and deploy]
     branches: [main]
-    paths: [tools/gifs.ts]
+    types: [completed]
 
 permissions:
   contents: write
 
-concurrency: gifs
+# a newer build takes over from one still filming
+concurrency:
+  group: gifs
+  cancel-in-progress: true
 
 jobs:
   film:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 26
