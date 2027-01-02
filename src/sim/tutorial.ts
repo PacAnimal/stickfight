@@ -8,7 +8,7 @@ export type Lesson = 'move' | 'jump' | 'fight' | 'grenade' | 'pills' | 'noise';
 const LESSONS: Record<Lesson, string[]> = {
   move: ['Use ← → to move'],
   jump: ['Press ↑ to jump'],
-  fight: ['A  S to punch', 'D  F to kick'],
+  fight: ['A quick punch', 'S heavy punch', 'D fast kick', 'F heavy kick'],
   grenade: ['Hold G to pull the pin', 'let go to throw'],
   pills: ['Press B to take a painkiller'],
   noise: ['Noise Meter', 'Making noise alerts enemies'],

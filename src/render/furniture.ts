@@ -551,8 +551,8 @@ export function cabinetDoor(decor: Decor): Paint[] {
 }
 
 // on the wall, on the floor, or open with the lid up. empty, there is nothing in it to see
-export function kitArt({ at, open, left }: HealthKit): Paint[] {
-  const half = HEALTH_KIT.width / 2, { height } = HEALTH_KIT, brush = new Brush(at), GREEN = 0x2f9e5a;
+export function kitArt({ at, open, left, angle }: HealthKit): Paint[] {
+  const half = HEALTH_KIT.width / 2, { height } = HEALTH_KIT, brush = new Brush(at, angle), GREEN = 0x2f9e5a;
   const cross = (y: number, size: number): Brush => brush.box(-size / 3, y - size, size / 3, y + size, WHITE, null).box(-size, y - size / 3, size, y + size / 3, WHITE, null);
   if (!open) {
     brush.box(-half, 0, half, height, GREEN).box(-0.06, height, 0.06, height + 0.03, 0x444444, null);

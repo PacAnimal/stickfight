@@ -31,6 +31,10 @@ A stick figure beat-'em-up with ragdoll physics. You fight your way through an e
 </tr>
 </table>
 
+## Gameplay
+
+The start of a level, played by the built-in bot.
+
 ![The start of a level](https://raw.githubusercontent.com/PacAnimal/stickfight/assets/level.gif)
 
 ## Controls
@@ -40,8 +44,10 @@ A stick figure beat-'em-up with ragdoll physics. You fight your way through an e
 | <kbd>←</kbd> <kbd>→</kbd> | Move (<kbd>Shift</kbd> toggles running) |
 | <kbd>↑</kbd> | Jump, climb |
 | <kbd>↓</kbd> | Crouch, slide when running |
-| <kbd>A</kbd> <kbd>S</kbd> | Light / heavy punch |
-| <kbd>D</kbd> <kbd>F</kbd> | Light / heavy kick |
+| <kbd>A</kbd> | Quick punch |
+| <kbd>S</kbd> | Heavy punch |
+| <kbd>D</kbd> | Fast kick |
+| <kbd>F</kbd> | Heavy kick |
 | <kbd>Space</kbd> | Grab, throw, open |
 | <kbd>↓</kbd> + <kbd>Space</kbd> | Pick up / drop |
 | <kbd>G</kbd> | Grenade (hold, let go to throw) |

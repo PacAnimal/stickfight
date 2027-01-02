@@ -175,6 +175,8 @@ export const LASER = { along: 0.4, under: -0.01 };
 const ASLEEP = { height: 1.9, seen: 5, away: 9, meets: 6 };
 // how near a blow has to be
 const KNOCKED_DOWN = 0.3;
+// what a grenade does to a first aid kit near it, in newton seconds
+const KIT_BLOWN = { across: 1.2, up: 1.6 };
 // counts more to go up a floor than along it
 const UPSTAIRS = 1.4;
 const distanceTo = (one: Point, other: Point): number => Math.abs(one.x - other.x) + UPSTAIRS * Math.abs(one.y - other.y);
@@ -1419,7 +1421,8 @@ export class Simulation implements Surroundings {
   // a blow or a bullet only knocks one down
   private stepKits(): void {
     for (const kit of this.kits) {
-      const landed = kit.step(STEP);
+      const landed = kit.step();
+      kit.settled((x, y) => this.floorAt(x, y, true));
       if (landed > 0) this.emit({ kind: 'thud', ...kit.at, strength: landed, material: 'steel' });
       const middle = { x: kit.at.x, y: kit.at.y + HEALTH_KIT.height / 2 };
       if (kit.hangs && (this.events.some(event => event.kind === 'hit' && kit.near(event, KNOCKED_DOWN)) || [...this.rounds()].some(({ from, to }) => crosses(from, to, middle, HEALTH_KIT.width / 2, HEALTH_KIT.height / 2)))) kit.hangs = false;
@@ -1549,7 +1552,10 @@ export class Simulation implements Surroundings {
       if (off(lamp.bulb) < BLAST.reach && this.open(from, lamp.bulb)) this.popLamp(lamp, lamp.bulb.x - at.x);
       else lamp.push(2 * way(lamp.bulb.x));
     }
-    for (const kit of this.kits) if (off(kit.at) < BLAST.reach) kit.hangs = false;
+    for (const kit of this.kits) if (off(kit.at) < BLAST.reach) {
+      kit.hangs = false;
+      kit.push(way(kit.at.x) * KIT_BLOWN.across, KIT_BLOWN.up);
+    }
     for (const door of this.doors) if (!door.open && !door.fallen && Math.abs(door.x - at.x) < BLAST.wrecks && at.y > door.y - 0.2 && at.y < door.y + Door.height) {
       this.unbar(door);
       this.kickIn(door, null, way(door.x), { y: at.y, strength: 8, blasted: true });
@@ -1918,7 +1924,7 @@ export class Simulation implements Surroundings {
         const room = this.level?.interiors.find(({ from, to, top }) => x > from && x < to && top === y);
         this.lamps.push(new Lamp(x, y, room?.y ?? y - 3, !dark, room?.style));
       }
-      else if (kind === 'healthKit') this.kits.push(new HealthKit(x, y));
+      else if (kind === 'healthKit') this.kits.push(new HealthKit(x, y, this.world));
       else {
         const thing = new Decor(kind, x, y, serialOf(x, y));
         this.decor.push(thing);

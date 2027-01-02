@@ -119,7 +119,18 @@ describe('somebody who only knows the keys', () => {
     expect([...done]).toEqual(expect.arrayContaining(['air', 'slide', 'plunge']));
   });
 
-  it('cooks a grenade and throws it through the glass of a door at whoever is behind it', () => {
+  it('comes down on nobody who is on his way up the edge he jumps off', () => {
+    // seed 3 brings one up the edge at 17 as he jumps off it at 25 seconds
+    const sim = new Simulation({ level: true, seed: 3 }), hero = new Hero();
+    const plunged: string[] = [];
+    for (let i = 0; i < 27 / STEP; i++) {
+      sim.step(hero.press(sim));
+      if (hero.why === 'comes down on them') plunged.push(sim.crew.filter(({ figure }) => !figure.dead && Math.abs(figure.ragdoll.centre().x - sim.stickman.ragdoll.centre().x) < 4).map(({ figure }) => figure.action).join());
+    }
+    expect(plunged.every(actions => actions.split(',').some(action => action !== 'hang' && action !== 'climb'))).toBe(true);
+  });
+
+    it('cooks a grenade and throws it through the glass of a door at whoever is behind it', () => {
     const sim = new Simulation({ level: true, seed: 1 }), hero = new Hero(), stickman = sim.stickman;
     (sim as unknown as { posts: unknown[] }).posts = [];
     sim.crew.length = 0;

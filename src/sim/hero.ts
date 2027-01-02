@@ -111,7 +111,9 @@ export class Hero {
     if (stickman.action === 'hang') return this.because('hangs', { ...NO_INPUT, [drops || left ? 'down' : 'up']: tap });
     const plunge = this.plunge(sim, x, y);
     if (plunge) return this.because('comes down on them', plunge);
-    const foes = sim.crew.filter(({ figure, asleep }) => !asleep && !figure.dead && Math.abs(figure.ragdoll.centre().y - y) < 1.4).map(({ figure }) => figure).sort((a, b) => this.off(a, x) - this.off(b, x));
+    // whoever is on his way up the edge he is coming down from is nobody to swing at on the way past
+    const passed = (figure: Stickman): boolean => stickman.action === 'air' && figure.clinging && figure.ragdoll.centre().y < y;
+    const foes = sim.crew.filter(({ figure, asleep }) => !asleep && !figure.dead && !passed(figure) && Math.abs(figure.ragdoll.centre().y - y) < 1.4).map(({ figure }) => figure).sort((a, b) => this.off(a, x) - this.off(b, x));
     // a gun near enough to rush before whoever is nearest
     const standing = foes.filter(({ action }) => action !== 'down'), seen = standing.filter(one => sim.sees(stickman, one));
     // a gun fires through the hole where the glass was, and nothing else gets past a barricade
@@ -215,10 +217,10 @@ export class Hero {
     return { ...NO_INPUT, ...press(BLOWS[blow % BLOWS.length]!) };
   }
 
-  // off something high onto them, knee or fist first
+  // off something high onto them, knee or fist first, at whoever is down on the floor and not on his way up after him
   private plunge({ stickman, crew }: Simulation, x: number, y: number): Input | null {
     if (stickman.action !== 'air' || stickman.ragdoll.velocity().y > 0 || this.stood - stickman.ragdoll.floor().height < PLUNGE.drop) return null;
-    const below = crew.some(({ figure, asleep }) => !asleep && !figure.dead && figure.ragdoll.centre().y < y - 1 && Math.abs(figure.ragdoll.centre().x - x) < PLUNGE.aside);
+    const below = crew.some(({ figure, asleep }) => !asleep && !figure.dead && !figure.clinging && figure.grounded && figure.ragdoll.centre().y < y - 1 && Math.abs(figure.ragdoll.centre().x - x) < PLUNGE.aside);
     if (!below || this.plunged === this.stood) return null;
     this.plunged = this.stood;
     return { ...NO_INPUT, [PLUNGES[this.blows++ % PLUNGES.length]!]: true };

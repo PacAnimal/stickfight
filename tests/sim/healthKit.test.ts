@@ -127,7 +127,7 @@ describe('a health kit', () => {
     hangDummy(player, 0.95);
     const frames = player.play('heavyPunch 0.05, wait 1.5');
     expect(kitOf(player).hangs).toBe(false);
-    expect(kitOf(player).at.y).toBe(0);
+    expect(kitOf(player).at.y).toBeCloseTo(0, 1);
     expect(kitOf(player).left).toBe(HEALS);
     expect(eventsOf(frames, 'thud').length).toBeGreaterThan(0);
     player.play('interact 0.05, wait 6');
@@ -156,5 +156,80 @@ describe('a health kit', () => {
     }
     expect(kits / rooms).toBeGreaterThan(0.1);
     expect(kits / rooms).toBeLessThan(0.5);
+  });
+
+  describe('off the wall', () => {
+    const over = (thing: 'crate' | 'ball', dropped = true): Playtester => {
+      const player = new Playtester({ props: false });
+      player.sim.build({ fittings: [{ kind: 'healthKit', x: 0.6, y: 0 }], things: [thing === 'crate' ? { kind: 'crate', x: 0.6, y: 0, size: 0.5 } : { kind: thing, x: 0.6, y: 0 }] });
+      player.wait(0.5);
+      if (dropped) kitOf(player).hangs = false;
+      player.wait(2);
+      return player;
+    };
+    const topOf = ({ sim }: Playtester, kind: string): number => {
+      const { body } = sim.props.find(prop => prop.kind === kind)!;
+      let top = -Infinity;
+      for (let fixture = body.getFixtureList(); fixture; fixture = fixture.getNext()) top = Math.max(top, fixture.getAABB(0).upperBound.y);
+      return top;
+    };
+
+    it('comes to rest on a small crate, not inside it', () => {
+      const player = over('crate'), kit = kitOf(player);
+      expect(kit.at.y).toBeGreaterThan(topOf(player, 'crate') - 0.05);
+      expect(kit.at.y).toBeLessThan(topOf(player, 'crate') + 0.1);
+    });
+
+    it('falls off a crate that is knocked away from under it', () => {
+      const player = over('crate'), { sim } = player, { body } = sim.props.find(prop => prop.kind === 'crate')!;
+      body.setLinearVelocity(body.getLinearVelocity().clone().add({ x: 6, y: 0 } as never));
+      player.wait(2);
+      expect(kitOf(player).at.y).toBeLessThan(0.1);
+    });
+
+    it('is a body that things knock about, and that bullets and blasts move', () => {
+      const player = over('crate', false), kit = kitOf(player);
+      kit.hangs = false;
+      player.wait(0.05);
+      expect(kit.body).not.toBeNull();
+      expect(kit.body!.getLinearVelocity().y).toBeLessThan(0);
+    });
+
+    it('is opened where it lies, on a crate, and nobody falls through the floor for it', () => {
+      const player = over('crate'), { sim } = player, floor = sim.stickman.ragdoll.floor().height;
+      sim.stickman.health = 30;
+      const lowest: number[] = [];
+      for (let i = 0; i < 8 * 120; i++) {
+        if (i === 0) player.hold('interact', 0.05);
+        else player.wait(1 / 120);
+        lowest.push(sim.stickman.ragdoll.centre().y);
+      }
+      expect(Math.min(...lowest)).toBeGreaterThan(floor + 0.3);
+      expect(sim.stickman.health).toBeCloseTo(30 + HEALS, 0);
+      expectStanding(player.now);
+    });
+
+    // one foot or both up on a crate, with the kit on the floor in front of it, behind it or beyond it
+    it.each([[0.7, 1.2], [0.7, 0.2], [0.7, 0.9], [0.5, 0.75], [0.9, 1.15]])('is seen to from a crate at %f, with the kit at %f, and nobody sinks into anything', (crate, at) => {
+      const player = new Playtester({ props: false }), { sim } = player;
+      sim.build({ fittings: [{ kind: 'healthKit', x: at, y: 0 }], things: [{ kind: 'crate', x: crate, y: 0, size: 0.5 }] });
+      player.wait(0.5);
+      kitOf(player).hangs = false;
+      player.wait(1);
+      player.hold('right', 0.9);
+      player.wait(0.8);
+      sim.stickman.health = 30;
+      const feet = (): number => Math.min(...(['nearFoot', 'farFoot'] as const).map(foot => sim.stickman.ragdoll.bodies[foot].getPosition().y));
+      let lowest = Infinity;
+      player.hold('interact', 0.05);
+      for (let i = 0; i < 8 * 120; i++) {
+        player.wait(1 / 120);
+        lowest = Math.min(lowest, feet());
+      }
+      expect(lowest).toBeGreaterThan(0);
+      expect(sim.stickman.health).toBeCloseTo(30 + HEALS, 0);
+      expect(kitOf(player).at.y).toBeGreaterThan(-0.05);
+      expectStanding(player.now);
+    });
   });
 });

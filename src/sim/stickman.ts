@@ -650,7 +650,7 @@ const SMASHES = {
   boot: [DRAWN_BACK, DRAWN_BACK, KICKED_IN, KICKED_IN],
 };
 // a health kit: off the wall, down on the floor and open, and once he has rustled about in it so many points of health a second
-const MENDING = { takes: 0.3, lowers: 0.45, opens: 0.65, rustles: 0.45, heals: 18, rummages: 1.4, ahead: 0.44, within: 0.5, gettingThere: 2 };
+const MENDING = { takes: 0.3, lowers: 0.45, opens: 0.65, rustles: 0.45, heals: 18, rummages: 1.4, ahead: 0.44, within: 0.5, gettingThere: 2, reaches: 1.3 };
 
 // balance: a spring on the torso, standing in for the inner ear
 const BALANCE_STIFFNESS = 4000;
@@ -3686,7 +3686,8 @@ export class Stickman {
   private kneelBy({ kits }: Surroundings, fallen = false): boolean {
     if (this.guard || this.attack || this.armless || this.health >= MAX_HEALTH) return false;
     const { x } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), away = ({ at }: HealthKit): number => Math.abs(at.x - x);
-    const kit = kits.filter(one => one.left > 0 && (!fallen || !one.hangs) && away(one) < TAKING_REACH + (one.hangs ? 0 : MENDING.ahead) && Math.abs(one.floor - height) < 0.5).sort((a, b) => away(a) - away(b))[0];
+    // on the wall, on the floor, or on something he can reach from it, and not under it
+    const kit = kits.filter(one => one.left > 0 && (!fallen || !one.hangs) && away(one) < TAKING_REACH + (one.hangs ? 0 : MENDING.ahead) && one.floor - height > -0.5 && one.floor - height < MENDING.reaches).sort((a, b) => away(a) - away(b))[0];
     if (!kit) return false;
     this.showing = null;
     this.patient = { kit, from: kit.at, to: kit.at, time: 0, walked: 0 };
@@ -3712,9 +3713,11 @@ export class Stickman {
       if (this.towardsItem() !== 0 || this.turning || this.action !== 'idle') return;
       const { x, y } = this.ragdoll.end('torso', 'end'), { height } = this.ragdoll.floor(), to = x + this.ragdoll.facing * ahead;
       patient.from = kit.at;
-      patient.to = !kit.hangs ? kit.at : { x: Math.abs(around.floorAt(to, y) - height) < 0.1 ? to : x, y: height };
+      // one on his own floor he opens where it is, anything else he takes down to it
+      const lying = !kit.hangs && Math.abs(kit.floor - height) < 0.1;
+      patient.to = lying ? kit.at : { x: Math.abs(around.floorAt(to, y) - height) < 0.1 ? to : x, y: height };
       kit.floor = height;
-      if (!kit.hangs) patient.time = takes;
+      if (lying) patient.time = takes;
     }
     const before = patient.time, at = patient.time += dt, passes = (moment: number): boolean => before < moment && at >= moment;
     if (at >= takes) kit.hangs = false;
