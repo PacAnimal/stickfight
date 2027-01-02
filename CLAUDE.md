@@ -7,6 +7,7 @@ A browser game starring a stick figure. Phaser 4 draws, planck (Box2D) simulates
 - `npm run dev`: http://localhost:8091, reloads on every save, so save working code only
 - `npm run test:all`: lint, typecheck, headless tests, browser tests. Must pass before a commit
 - Every push to `main` runs `test:all` on GitHub and, if it passes, puts the game on GitHub Pages (`.github/workflows/deploy.yml`). It is served from a subfolder there, so paths to files must be relative
+- A release: raise `version` in `package.json`, and once `main` is green push a tag `v<version>`. `.github/workflows/release.yml` builds it and publishes the zip
 - `npm run playtest -- "right 1, down+lightKick 0.1, wait 1" --name x --fps 12 [--no-props] [--enemy 1] [--skeletons]`: plays a script without a browser and writes `playtest-output/x.{png,svg,json}`. Look at the PNG after changing any movement. `--skeletons` adds bones, joint angles and, dashed, the pose the muscles are after; red is a joint past its limit. Shift+W shows the same in the game
 
 ## Layout
