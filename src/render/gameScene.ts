@@ -93,6 +93,8 @@ export interface GameHandle {
   readonly noise: number;
   // with ?manual the clock only moves through here
   advance(seconds: number): Promise<void>;
+  // plays this much as the player would see it, slow motion and all, and returns the picture. from then on the clock only moves through here
+  film(seconds: number): string;
   toScreen(point: Point): Point;
   // names of the sounds started so far
   heard: string[];
@@ -121,10 +123,10 @@ export class GameScene extends Phaser.Scene {
   private readonly options = new URLSearchParams(window.location.search);
   private readonly manual = this.options.has('manual');
   private coming: Scene[] = [];
-  // what plays behind the title, until somebody presses space. any option goes straight to the game
-  private demo: Demo | null = window.location.search ? null : this.nextDemo(null);
-  private sim = this.demo?.sim ?? this.newGame();
-  private show: Playthrough | null = null;
+  // what plays behind the title, until somebody presses space. any option goes straight to the game, but for the three that tools/gifs.ts films with
+  private demo: Demo | null = window.location.search ? this.wantedDemo() : this.nextDemo(null);
+  private show: Playthrough | null = this.options.has('show') ? new Playthrough(Number(this.options.get('show'))) : null;
+  private sim = this.demo?.sim ?? this.show?.sim ?? this.newGame();
   private view: View = this.demo ? this.stage() : opening(this.sim);
   private slack = SLACK.still;
   // what the film camera is moving towards
@@ -155,6 +157,7 @@ export class GameScene extends Phaser.Scene {
   private risen: number | null = null;
   private effects: { event: SimEvent; born: number; floor: number; floors: number[]; lasts: number; sinks: Sink[] }[] = [];
   private readonly heard: string[] = [];
+  private filmed = performance.now();
 
   constructor() {
     super('game');
@@ -182,6 +185,12 @@ export class GameScene extends Phaser.Scene {
     return new Demo(scene, Phaser.Math.RND.pick(scene.seeds));
   }
 
+  // ?scene=steel plays that one, ?title=steel does it behind the title
+  private wantedDemo(): Demo | null {
+    const scene = SCENES.find(({ name }) => name === (this.options.get('scene') ?? this.options.get('title')));
+    return scene ? new Demo(scene, scene.seeds[0]!) : null;
+  }
+
   private roll(demo: Demo): void {
     this.demo = demo;
     this.play(null, demo.sim);
@@ -190,7 +199,7 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     if (this.demo) {
-      this.scene.launch('intro');
+      if (!this.options.has('scene')) this.scene.launch('intro');
       // meanwhile, so that nobody waits for them
       this.loadSounds();
       this.load.start();
@@ -227,6 +236,12 @@ export class GameScene extends Phaser.Scene {
         await this.nextFrame();
         for (let i = Math.round(seconds / STEP); i > 0; i--) this.step();
         await this.nextFrame();
+      },
+      film: seconds => {
+        this.game.loop.stop();
+        this.filmed += seconds * 1000;
+        this.game.step(this.filmed, seconds * 1000);
+        return this.game.canvas.toDataURL();
       },
       toScreen: p => this.toScreen(p),
       heard: this.heard,

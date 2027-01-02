@@ -4,3 +4,4 @@ playtest-output/
 test-results/
 *.mp4
 playwright-report
+gifs/

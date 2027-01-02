@@ -466,3 +466,11 @@ test('up from the bunker, nothing of the way there shows behind the wall round t
   expect(left).toBeLessThan(0);
   expect(wall).toBeGreaterThanOrEqual(-1);
 });
+
+test('one scene of the title can be filmed', async ({ page, game }) => {
+  await game.open('?scene=steel');
+  const [demo, before, after] = await page.evaluate(() => [window.__game!.demo, window.__game!.film(0.05), window.__game!.film(1)]);
+  expect(demo).toBe('steel');
+  expect(before).toMatch(/^data:image\/png/);
+  expect(after).not.toBe(before);
+});
