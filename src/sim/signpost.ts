@@ -1,4 +1,5 @@
-import { Box, Edge, testOverlap, Transform, Vec2, type Shape } from 'planck';
+import { Box } from 'planck';
+import { glassHit } from './glass.ts';
 import type { Level } from './level.ts';
 import type { Point } from './ragdoll.ts';
 import type { Simulation } from './simulation.ts';
@@ -68,7 +69,8 @@ export class Signpost {
     if (lost && this.post.opacity === 0) this.post = this.guide(sim);
     const wanted = near && (this.furthest < UNDER_WAY || lost);
     this.post.opacity = Math.max(0, Math.min(1, this.post.opacity + (wanted && !this.post.broken ? 1 : -1) * seconds / FADING_SECONDS));
-    if (this.post.opacity > CLEAR) this.feel(sim, this.post);
+    const hit = this.post.opacity > CLEAR ? glassHit(sim, OUTLINE, this.at, WAYS[this.post.way]) : null;
+    if (hit) this.shatter(sim, this.post, hit.at, hit.direction, hit.strength);
   }
 
   // swaying the way it points
@@ -100,28 +102,6 @@ export class Signpost {
     if (off > ASTRAY) return onwards;
     const turn = level.turns.find(({ x: at, y }) => at > x - BESIDE_TURN && at < x + NEXT_TURN && Math.abs(y - height) < ASTRAY * 3);
     return turn ? post(turn.x + (turn.go === 'up' ? -BESIDE_TURN : BESIDE_TURN), turn.y, turn.go) : onwards;
-  }
-
-  // what he hits with, or a bullet
-  private feel(sim: Simulation, post: Post): void {
-    const { stickman, events } = sim;
-    if (stickman.attack?.phase === 'strike') for (const body of stickman.strikers().keys()) {
-      for (let fixture = body.getFixtureList(); fixture; fixture = fixture.getNext()) {
-        if (!this.touches(post, fixture.getShape(), body.getTransform())) continue;
-        const velocity = body.getLinearVelocity();
-        return this.shatter(sim, post, body.getPosition(), Math.sign(velocity.x) || stickman.ragdoll.facing, velocity.length());
-      }
-    }
-    for (const event of events) {
-      if (event.kind !== 'shot') continue;
-      const to = [event.to, ...event.others].find(end => this.touches(post, new Edge(new Vec2(event.x, event.y), new Vec2(end.x, end.y)), Transform.identity()));
-      if (to) return this.shatter(sim, post, this.middle(post), Math.sign(to.x - event.x) || 1, event.strength);
-    }
-  }
-
-  private touches(post: Post, shape: Shape, where: Transform): boolean {
-    const { x, y } = this.middle(post);
-    return testOverlap(OUTLINE, 0, shape, 0, new Transform(new Vec2(x, y), WAYS[post.way]), where);
   }
 
   private shatter(sim: Simulation, post: Post, { x, y }: Point, direction: number, strength: number): void {

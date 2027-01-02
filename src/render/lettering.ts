@@ -19,7 +19,7 @@ const GAP = 13;
 // how thick the outlines are around the letters, the widest first
 const OUTLINES = [{ width: 25, colour: '#1b2f9e' }, { width: 17, colour: '#ffffff' }, { width: 11, colour: '#3a0508' }];
 const DEPTH = { x: 5, y: 9, colour: '#0a1040' };
-const FIRE: [at: number, colour: string][] = [[0, '#fff68a'], [0.3, '#ffd91a'], [0.55, '#ff9a0a'], [0.8, '#f0420a'], [1, '#b80f0f']];
+export const FIRE: [at: number, colour: string][] = [[0, '#fff68a'], [0.3, '#ffd91a'], [0.55, '#ff9a0a'], [0.8, '#f0420a'], [1, '#b80f0f']];
 const MARGIN = 30;
 
 export interface Word { text: string; sizes: number[]; hangs: boolean }
@@ -59,6 +59,30 @@ export function drawWord({ text, sizes, hangs }: Word, scale: number): HTMLCanva
     for (const [at, colour] of FIRE) fire.addColorStop(at, colour);
     pen.fillStyle = fire;
     pen.fill(placed);
+  }
+  return canvas;
+}
+
+// lines in an ordinary font, coloured like the title and outlined in black, this many pixels a line
+export function drawSign(lines: readonly string[], pixels: number): HTMLCanvasElement {
+  const font = `bold ${Math.round(pixels * 0.78)}px sans-serif`, outline = Math.max(2, pixels * 0.14), measure = document.createElement('canvas').getContext('2d')!;
+  measure.font = font;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(Math.max(...lines.map(line => measure.measureText(line).width)) + 2 * outline);
+  canvas.height = Math.ceil(lines.length * pixels + 2 * outline);
+  const pen = canvas.getContext('2d')!;
+  pen.font = font;
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.lineJoin = 'round';
+  pen.lineWidth = outline;
+  pen.strokeStyle = '#000000';
+  for (const [i, line] of lines.entries()) {
+    const y = outline + (i + 0.5) * pixels, fire = pen.createLinearGradient(0, y - pixels * 0.4, 0, y + pixels * 0.4);
+    for (const [at, colour] of FIRE) fire.addColorStop(at, colour);
+    pen.fillStyle = fire;
+    pen.strokeText(line, canvas.width / 2, y);
+    pen.fillText(line, canvas.width / 2, y);
   }
   return canvas;
 }

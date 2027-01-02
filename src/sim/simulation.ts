@@ -18,10 +18,11 @@ import { HEALTH_KIT, HealthKit } from './healthKit.ts';
 import { holeIn, isWired } from './piping.ts';
 import { AMBUSH, Elevator, type ElevatorSound } from './elevator.ts';
 import type { Ladder } from './ladders.ts';
-import { crosses, Decor, DECOR, type Fire, FIRE, LAMP, Lamp, piecesOff, POWERS, PRINTER, type Touches } from './scenery.ts';
+import { crosses, Decor, DECOR, type Fire, FIRE, LAMP, Lamp, piecesOff, POWERS, PRINTER, SHORTED, type Touches } from './scenery.ts';
 import { acousticsOf, loudnessOf, spread, type Glass } from './noise.ts';
 import { ROOMS } from './rooms.ts';
 import { Signpost } from './signpost.ts';
+import { Tutorial } from './tutorial.ts';
 import { HEAD_RADIUS, LIMB_RADIUS, SKELETON } from './skeleton.ts';
 import { markedAt, MAX_HEALTH, NO_INPUT, CIGARETTE_SECONDS, Stickman, TAKING_REACH, type Mark, type Input, type Opening, type Strike, type Surroundings } from './stickman.ts';
 
@@ -141,6 +142,8 @@ const CARGO_STRENGTH = 24;
 const CRATE_BULLET = 5;
 const THROUGH_CRATE_SPEED = 4;
 const PANE = { width: 0.05, height: DOORWAY_HEIGHT + 0.9, strength: 1, reach: 0.4, speed: 3.2 };
+// from his middle, on top of what he holds
+const REACHING_GLASS = 0.6;
 // what a door does to whoever it swings into, or falls on
 const ROCKETED: Blow = { damage: 18, launch: [3.6, 2.4], spin: 2.4, knockdown: true };
 // how near a cart somebody has to be to have anything to do with it, and to hear it
@@ -247,6 +250,7 @@ export class Simulation implements Surroundings {
   readonly loot: readonly Item[];
   // points the way in a level
   readonly signpost: Signpost | null = null;
+  readonly tutorial: Tutorial | null = null;
   private posts: Post[] = [];
   readonly ground: Body;
   private readonly frozen = new Set<Stickman>();
@@ -284,6 +288,7 @@ export class Simulation implements Surroundings {
       this.stickman.feels = HERO_FEELS;
       this.explore(x);
       this.signpost = new Signpost(this);
+      if (!backdrop) this.tutorial = new Tutorial(this);
     }
     if (hideout) {
       this.addHideout(ground);
@@ -432,6 +437,7 @@ export class Simulation implements Surroundings {
     this.signpost?.update(this, STEP);
     this.cryOut();
     this.noise = Math.max(0, ...this.events.filter(event => this.madeBy(event) === this.stickman).map(loudnessOf));
+    this.tutorial?.update(this, STEP);
     if (this.level) this.listen();
   }
 
@@ -670,6 +676,7 @@ export class Simulation implements Surroundings {
     if (stickman.ragdoll.lost.length === 0) return stickman.revive();
     this.fallen.push(stickman);
     this.stickman = new Stickman(this.world, this.comingBackAt(stickman.ragdoll.centre()), { seed: this.seed + this.met });
+    this.stickman.running = stickman.running;
     if (this.crowded) this.stickman.ragdoll.joinCrowd();
   }
 
@@ -1301,6 +1308,15 @@ export class Simulation implements Surroundings {
       const rounds = (this.time + serial * 0.31) / PRINTER.seconds;
       if (Math.floor(rounds) !== Math.floor(rounds - STEP / PRINTER.seconds) && Math.hypot(x - at.x, y - at.y) < PRINTER.heard) this.emit({ kind: 'print', x, y, strength: 1 });
     }
+    for (const thing of this.decor) if (thing.kind === POWERS && thing.broken) this.shortOut(thing, at);
+  }
+
+  // a spurt now and then, longer or shorter apart by its own luck
+  private shortOut(thing: Decor, at: Point): void {
+    const { middle, serial } = thing, { width, height } = DECOR[POWERS];
+    if (Math.hypot(middle.x - at.x, middle.y - at.y) > SHORTED.heard || (thing.shorted -= STEP) > 0) return;
+    thing.shorted = SHORTED.seconds + SHORTED.varies * (this.luck(this.steps + serial) - 0.5);
+    this.emit({ kind: 'shed', what: 'sparks', ...middle, width, height, direction: this.luck(this.steps * 3 + serial) < 0.5 ? -1 : 1, serial: serial + this.steps, shorting: true, strength: 1 });
   }
 
   // until there is nothing left of it, or somebody puts it out
@@ -1663,6 +1679,7 @@ export class Simulation implements Surroundings {
       if (Math.abs(speed) > PANE.speed) this.shatterAhead(middle, Math.sign(speed), PANE.reach);
       if (attack && holding) this.knockLamps(figure, attack, holding.body, ITEMS[holding.kind].length / 2);
       if (attack?.phase !== 'strike' || attack.duel) continue;
+      if (holding && !isGun(holding.kind) && !this.inSights(figure)) this.smashWindow(figure, attack.strikes[0]!, ITEMS[holding.kind].length);
       for (const [limb, strike] of figure.strikers()) {
         const at = limb.getPosition(), power = strike.kind.startsWith('heavy') || strike.weapon ? WRECKING.heavy : WRECKING.light;
         // from his elbow to the point
@@ -1676,6 +1693,15 @@ export class Simulation implements Surroundings {
         else this.shatterAhead(at, ragdoll.facing, ITEMS[strike.weapon].length / 2, middle.x);
       }
     }
+  }
+
+  // a blow with something in his hands and nobody to hit goes for the glass of a small window he can reach
+  private smashWindow({ ragdoll }: Stickman, strike: Strike, length: number): void {
+    const { x, y } = ragdoll.centre(), { facing } = ragdoll, reach = REACHING_GLASS + length;
+    const pane = this.props.find(prop => prop.kind === 'pane' && prop.size < PANE.height && !strike.struck.has(prop.body) && facing * (prop.body.getPosition().x - x) > 0 && facing * (prop.body.getPosition().x - x) < reach && Math.abs(prop.body.getPosition().y - y) < prop.size / 2 + REACHING_GLASS / 2);
+    if (!pane) return;
+    strike.struck.add(pane.body);
+    this.damage(pane.body, PANE.strength, facing);
   }
 
   // A pane within reach of what goes that way, and ahead of from, breaks. Only the height has to be inside it

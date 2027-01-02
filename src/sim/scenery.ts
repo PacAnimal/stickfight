@@ -157,6 +157,8 @@ export const PIECES: Partial<Record<DecorKind, Piece[]>> = {
 };
 // how often it prints a sheet, and how far away that is heard
 export const PRINTER = { seconds: 3.4, heard: 8 };
+// a broken fuse box spits sparks, now and then, for good: seconds between, how much that varies, and how far off it is bothered with
+export const SHORTED = { seconds: 1.6, varies: 1.4, heard: 14 };
 export interface Fallen { piece: Piece; direction: 1 | -1; seconds: number }
 // flat on the floor by then
 const LANDED_SECONDS = 2;
@@ -239,6 +241,8 @@ export class Decor {
   open = false;
   // a fuse box the whole building hangs on
   main = false;
+  // seconds until a broken fuse box sparks again
+  shorted = 0;
   readonly gone = new Set<PartName>();
   readonly fallen: Fallen[] = [];
   fire: Fire | null = null;

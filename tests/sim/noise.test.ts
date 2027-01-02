@@ -176,11 +176,33 @@ describe('the meter', () => {
     expect(meter.peak).toBe(0);
   });
 
+  it('marks the loudest in red, as a thin line between two segments rather than on one', () => {
+    const meter = new NoiseMeter(), place = { x: 0, low: 0, width: 0.2, height: 2.8 };
+    meter.update(at(shot('gun')), STEP);
+    for (let i = 0; i < 40; i++) meter.update(at(0), STEP);
+    expect(meter.peak).toBeGreaterThan(meter.level);
+    const paints = noiseMeterArt(place, meter), highs = paints.map(({ points }) => Math.max(...points.map(({ y }) => y))), lows = paints.map(({ points }) => Math.min(...points.map(({ y }) => y)));
+    const segments = paints.map((_, i) => i).filter(i => highs[i]! - lows[i]! > 0.1 && highs[i]! - lows[i]! < 0.2), mark = paints.at(-1)!, i = paints.length - 1;
+    expect(mark.fill).toBe(0xd8432f);
+    expect(highs[i]! - lows[i]!).toBeLessThan(0.03);
+    // in the gap, touching no segment
+    expect(segments.every(n => highs[n]! < lows[i]! || lows[n]! > highs[i]!)).toBe(true);
+  });
+
+  it('keeps the mark inside the frame at the very top', () => {
+    const meter = new NoiseMeter();
+    meter.update(at(DEAFENING * 2), STEP);
+    const mark = noiseMeterArt({ x: 0, low: 0, width: 0.2, height: 2.8 }, meter).at(-1)!;
+    expect(mark.fill).toBe(0xd8432f);
+    expect(Math.max(...mark.points.map(({ y }) => y))).toBeLessThanOrEqual(2.8 + 1e-9);
+  });
+
   it('lights more of itself the louder it is', () => {
     const lit = (noise: number): number => {
       const meter = new NoiseMeter();
       meter.update(at(noise), STEP);
-      return noiseMeterArt({ x: 0, low: 0, width: 0.2, height: 2 }, meter).filter(({ fill }) => fill !== undefined && ![0x000000, 0xffffff, 0xe6e6e6].includes(fill)).length;
+      // segments only, not the thin line for the loudest
+      return noiseMeterArt({ x: 0, low: 0, width: 0.2, height: 2 }, meter).filter(({ fill, points }) => fill !== undefined && ![0x000000, 0xffffff, 0xe6e6e6].includes(fill) && Math.max(...points.map(({ y }) => y)) - Math.min(...points.map(({ y }) => y)) > 0.05).length;
     };
     expect(lit(0)).toBe(0);
     expect(lit(shot('gun'))).toBeGreaterThan(lit(3));

@@ -9,7 +9,7 @@ const swordsman = (): Playtester => {
 };
 const swings = (player: Playtester): boolean => {
   const broken = [];
-  for (let i = 0; i < 5; i++) broken.push(...[...player.tap('heavyPunch'), ...player.wait(0.8)].flatMap(({ events }) => events.filter(({ kind }) => kind === 'shatter')));
+  for (let i = 0; i < 5; i++) broken.push(...[...player.tap('heavyPunch'), ...player.wait(0.8)].flatMap(({ events }) => events.filter(event => event.kind === 'shatter' && !event.sign)));
   return broken.length > 0;
 };
 

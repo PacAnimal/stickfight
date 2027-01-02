@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Elevator, type ElevatorSound, type Lift } from '../../src/sim/elevator.ts';
 import type { Playtester } from '../../src/sim/playtester.ts';
+import { RUN_SPEED } from '../../src/sim/stickman.ts';
 import { STEP, type Simulation } from '../../src/sim/simulation.ts';
 import { alone } from './helpers.ts';
 
@@ -100,6 +101,25 @@ describe('riding one', () => {
     }
     return { player, sim, facings: yaws, walking };
   };
+
+  it('walks him in, and he is still running once he is out, if he was', () => {
+    const player = alone(), { sim } = player, him = sim.stickman, { x } = him.ragdoll.centre();
+    sim.build({ platforms: [{ from: x - 5, to: x + 4, y: 9, thickness: 0.5 }], lifts: [{ x: x - 0.8, low: 0, high: 9, works: true, main: true }] });
+    player.play('run 0.05, wait 0.5, interact 0.05');
+    for (let i = 0; i < 1200 && !sim.elevators[0]!.opensOn(0); i++) player.wait(STEP);
+    player.play('interact 0.05');
+    let fastest = 0;
+    for (let i = 0; i < 300 && !him.riding; i++) {
+      player.wait(STEP);
+      fastest = Math.max(fastest, Math.abs(him.ragdoll.velocity().x));
+    }
+    expect(him.riding).not.toBeNull();
+    expect(fastest).toBeLessThan(RUN_SPEED / 2);
+    for (let i = 0; i < 1200 && him.riding; i++) player.wait(STEP);
+    expect(him.running).toBe(true);
+    player.play('right 1');
+    expect(him.ragdoll.velocity().x).toBeGreaterThan(RUN_SPEED / 2);
+  });
 
   it('is walked into, with his back to us', () => {
     const { sim, facings, walking } = inside();

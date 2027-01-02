@@ -53,7 +53,7 @@ export type SimEvent = Point & { strength: number } & (
   // something catches fire, or has not gone out yet
   | { kind: 'fire'; what: 'catch' | 'crackle' }
   // what comes out of it as it is hit, from its middle, whether it breaks or not
-  | { kind: 'shed'; what: Shed; direction: number; width: number; height: number; serial: number }
+  | { kind: 'shed'; what: Shed; direction: number; width: number; height: number; serial: number; shorting?: true }
   // a lamp comes on, and a printer gets to work
   | { kind: 'lampOn' | 'print' }
   // somebody shaken like a carpet, as the wave gets to his feet
@@ -81,7 +81,7 @@ export type SimEvent = Point & { strength: number } & (
   // off his head, at this speed
   | { kind: 'hat' }
   // an arrow, which way it pointed, radians, and which way the pieces go
-  | { kind: 'shatter'; direction: number; middle: Point; angle?: number }
+  | { kind: 'shatter'; direction: number; middle: Point; angle?: number; sign?: { width: number; height: number } }
 );
 
 export const madeOf = (body: Body, material: Material): void => body.setUserData({ material });

@@ -1,5 +1,5 @@
 import { isGun, type Item } from './items.ts';
-import type { Entrance, Simulation } from './simulation.ts';
+import { HIDEOUT_HALF_WIDTH, type Entrance, type Simulation } from './simulation.ts';
 import { NO_INPUT, type Control, type Input, type Stickman } from './stickman.ts';
 
 // what a stunt needs to know about the fight it is in
@@ -227,7 +227,7 @@ export const COUP_DE_GRACE: Stunt = {
   name: 'coup de grace', spares: true,
   when: stage => {
     const { stickman, crew } = stage.sim, kind = stickman.holding?.kind, foe = stage.downed;
-    if (!free(stage) || (kind !== 'sword' && kind !== 'shotgun') || !foe?.floored || Math.abs(gapTo(stage, foe)) > WALKS_OVER || Math.abs(xOf(foe)) > INDOORS) return false;
+    if (!free(stage) || (kind !== 'sword' && kind !== 'shotgun') || !foe?.floored || Math.abs(gapTo(stage, foe)) > WALKS_OVER || Math.abs(xOf(foe)) > HIDEOUT_HALF_WIDTH) return false;
     return crew.every(({ figure }) => figure.dead || figure.floored || Math.min(Math.abs(gapTo(stage, figure)), Math.abs(xOf(figure) - xOf(foe))) > ELBOW_ROOM);
   },
   *play(stage) {

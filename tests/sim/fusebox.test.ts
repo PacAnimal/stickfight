@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { Simulation } from '../../src/sim/simulation.ts';
 import { POWERS } from '../../src/sim/scenery.ts';
 import { Demo, SCENES } from '../../src/sim/demo.ts';
+import { Playtester } from '../../src/sim/playtester.ts';
 
 // the level as far as that, built without anybody in it
 function builtTo(seed: number, far: number): Simulation {
@@ -81,4 +82,23 @@ it('the lamps stay on in the demo, whatever happens to the fuse box', () => {
   expect(boxed.length).toBeGreaterThan(0);
   for (const { sim, thing } of boxed) smash(sim, thing);
   expect(boxed.some(({ sim }) => sim.lamps.some(({ dead }) => dead))).toBe(false);
+});
+
+it('goes on sparking once it is broken, and not before', () => {
+  const player = new Playtester({ props: false }), { sim } = player;
+  sim.build({ fittings: [{ kind: POWERS, x: 1, y: 0 }] });
+  const sparks = (seconds: number): number => {
+    let count = 0;
+    for (let i = 0; i < seconds * 120; i++) {
+      player.wait(1 / 120);
+      count += sim.events.filter(event => event.kind === 'shed' && event.what === 'sparks').length;
+    }
+    return count;
+  };
+  expect(sparks(5)).toBe(0);
+  smash(sim, sim.decor[0]!);
+  player.wait(1);
+  // every few seconds, for as long as he is about
+  expect(sparks(10)).toBeGreaterThan(2);
+  expect(sparks(60)).toBeGreaterThan(10);
 });

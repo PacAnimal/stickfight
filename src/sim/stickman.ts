@@ -738,7 +738,7 @@ export class Stickman {
   twist = 0;
   // where a blade that cuts across has just been, and how far round he was, oldest first
   swept: { from: Point; to: Point; turn: number }[] = [];
-  // shift toggles it
+  // shift toggles it, and only shift
   running = false;
   // somebody within reach on both sides
   private itching: { kind: AttackKind; for: number } | null = null;
@@ -3265,7 +3265,6 @@ export class Stickman {
       if (floor === undefined) continue;
       if (elevator.opensOn(floor) && Math.abs(lift.x - x) < LIFT.within) {
         this.boarding = { elevator, waited: 0 };
-        this.running = false;
         return true;
       }
       if (Math.abs(button.x - x) > LIFT.reach) continue;
@@ -3666,6 +3665,11 @@ export class Stickman {
     return items.filter(item => !item.spent && !item.held && distance(item) < ITEM_REACH && item.position().y < y && item.position().y > y - ITEM_DEPTH).sort((a, b) => this.putDown.indexOf(a) - this.putDown.indexOf(b) || distance(a) - distance(b))[0];
   }
 
+  // running, as far as his legs go: he walks into an elevator whatever shift says
+  private get sprinting(): boolean {
+    return this.running && !this.lame && !this.boarding;
+  }
+
   private errand(steer: number): number {
     if (this.boarding) {
       const off = this.boarding.elevator.lift.x - this.ragdoll.end('torso', 'end').x;
@@ -3995,7 +3999,7 @@ export class Stickman {
   // the legs keep up with the ground: walking cadence at first, longer and quicker strides as he picks up speed
   private advanceStride(dt: number, { emit }: Surroundings): void {
     const speed = Math.max(0, this.ragdoll.facing * this.ragdoll.velocity().x);
-    const wanted = this.running && !this.lame ? clamp01((speed - WALK_SPEED) / (RUN_SPEED * 0.6 - WALK_SPEED)) : 0;
+    const wanted = this.sprinting ? clamp01((speed - WALK_SPEED) / (RUN_SPEED * 0.6 - WALK_SPEED)) : 0;
     this.gait += clamp(wanted - this.gait, dt / GAIT_CHANGE_SECONDS);
     const strideLength = WALK_STRIDE + (RUN_STRIDE - WALK_STRIDE) * this.gait;
     const before = this.stridePhase;
@@ -4612,7 +4616,7 @@ export class Stickman {
       const [first] = this.attack.strikes;
       // a kick instead of a shot
       if (this.queued[0] === 'lightPunch' && limbOf(first!.kind) === 'leg') this.attack.foe ??= this.inReach(around);
-      if (first!.move.spot && limbOf(first!.kind) === 'arm') this.attack.foe ??= this.inReach(around);
+      if ((first!.move.spot || first!.move.joint) && limbOf(first!.kind) === 'arm') this.attack.foe ??= this.inReach(around);
       this.queued = [];
       this.startBlend(0.07);
     }
@@ -5310,7 +5314,7 @@ export class Stickman {
     if (this.attack?.strikes[0]!.move.awaits && this.attack.phase !== 'recover') return this.settle(this.diver ? this.landingOf(this.diver) : this.ragdoll.end('torso', 'end').x);
     if (this.action === 'slide') return this.drift(this.ragdoll.facing * RUN_SPEED * (1 - 0.8 * clamp01(this.actionTime / SLIDE_SECONDS)));
     const planted = this.action === 'duck' || this.action === 'land' || this.kicking;
-    const speed = this.action === 'crawl' ? CRAWL_SPEED : this.running && !this.lame ? RUN_SPEED : WALK_SPEED * this.pace;
+    const speed = this.action === 'crawl' ? CRAWL_SPEED : this.sprinting ? RUN_SPEED : WALK_SPEED * this.pace;
     const shuffling = this.action === 'duck' && this.low && !this.kicking;
     const wanted = this.turning && !airborne ? 0 : shuffling ? this.ragdoll.facing * (this.footwork() ?? 0) : (this.action === 'idle' && this.footwork()) || this.lunging() ? this.ragdoll.facing * (this.lead() > WIDEST_STANCE ? 0 : this.footwork() ?? (this.extending() ? HIP_DRIVE : this.stepIn())) : this.low && this.extending() ? this.ragdoll.facing * HIP_DRIVE : planted ? 0 : direction * speed;
     const gain = this.action === 'walk' ? WALK_STEER_GAIN + (STEER_GAIN - WALK_STEER_GAIN) * this.gait : this.crouching ? WALK_STEER_GAIN : STEER_GAIN;

@@ -33,6 +33,37 @@ describe('coming back', () => {
     expect(sim.stickman.dead).toBe(false);
   });
 
+  it.each([['lightPunch', true], ['lightPunch', false], ['run', true], ['run', false]] as const)('with %s, keeps running if he was: %s', (key, running) => {
+    const player = killed(), { sim } = player;
+    sim.stickman.running = running;
+    player.wait(6);
+    player.hold(key, 0.05);
+    player.wait(3);
+    expect(sim.stickman.dead).toBe(false);
+    expect(sim.stickman.running).toBe(running);
+  });
+
+  it.each([true, false])('keeps running if he was: %s, when he drops in anew', running => {
+    const player = killed(), { sim } = player;
+    sim.stickman.running = running;
+    sim.stickman.sever('nearThigh', 1, sim);
+    player.wait(6);
+    player.hold('lightPunch', 0.05);
+    player.wait(3);
+    expect(sim.stickman.dead).toBe(false);
+    expect(sim.stickman.running).toBe(running);
+  });
+
+  it.each([true, false])('keeps running if he was: %s, after being knocked down', running => {
+    const player = new Playtester({ props: false }), { sim } = player;
+    player.wait(0.2);
+    sim.stickman.running = running;
+    sim.stickman.hurt({ damage: 5, launch: [4, 3], spin: 2, knockdown: true }, -1, sim);
+    player.wait(4);
+    expect(sim.stickman.action).not.toBe('down');
+    expect(sim.stickman.running).toBe(running);
+  });
+
   it('is not for somebody who has only just died', () => {
     const player = killed(), { sim } = player;
     player.play('heavyKick 0.05, wait 0.2, heavyKick 0.05');

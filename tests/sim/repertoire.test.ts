@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AIR_PUNCHES, ATTACKS, BAT_MOVES, CLUB_DROPS, CLUB_SLIDES, EXTINGUISHER_MOVES, FLYING_KICKS, LOW_KICKS, PISTOL_WHIPS, SHOTGUN_MOVES, SWORD_DROPS, type AttackKind, type Move } from '../../src/sim/attacks.ts';
+import { AIR_PUNCHES, ATTACKS, BAT_MOVES, CLUB_DROPS, CLUB_SLIDES, EXTINGUISHER_MOVES, FLYING_KICKS, KNEES, LOW_KICKS, PISTOL_WHIPS, SHOTGUN_MOVES, SWORD_DROPS, SWORD_MOVES, type AttackKind, type Move } from '../../src/sim/attacks.ts';
 import type { ItemKind } from '../../src/sim/items.ts';
 import { Playtester } from '../../src/sim/playtester.ts';
 import { describe as say, JankWatch } from '../../tools/jank.ts';
@@ -10,6 +10,7 @@ const KINDS = ['lightPunch', 'heavyPunch', 'lightKick', 'heavyKick'] as const;
 interface Way { gap: number; before: string; during: string }
 const WAYS: Record<string, Way> = {
   standing: { gap: 0.85, before: '', during: '' },
+  'up close': { gap: 0.3, before: '', during: '' },
   crouching: { gap: 0.85, before: 'down 0.4', during: 'down' },
   'jumping up': { gap: 1.1, before: 'up 0.15', during: '' },
   'in a running jump': { gap: 2.6, before: 'run 0.02, right 0.25, right+up 0.12', during: 'right' },
@@ -19,6 +20,8 @@ const lists: [string, ItemKind | null, AttackKind, readonly Move[]][] = [
   ...KINDS.map(kind => ['standing', null, kind, ATTACKS[kind].moves] as [string, null, AttackKind, Move[]]),
   ...KINDS.map(kind => ['standing', 'bat', kind, BAT_MOVES[kind] ?? []] as [string, ItemKind, AttackKind, Move[]]),
   ...KINDS.map(kind => ['standing', 'extinguisher', kind, EXTINGUISHER_MOVES[kind] ?? []] as [string, ItemKind, AttackKind, Move[]]),
+  ...KINDS.map(kind => ['standing', 'sword', kind, SWORD_MOVES[kind] ?? []] as [string, ItemKind, AttackKind, Move[]]),
+  ['up close', null, 'lightKick', KNEES.lightKick], ['up close', null, 'heavyKick', KNEES.heavyKick],
   ['standing', 'gun', 'heavyPunch', PISTOL_WHIPS], ['standing', 'shotgun', 'heavyPunch', SHOTGUN_MOVES.heavyPunch ?? []],
   ['crouching', null, 'heavyKick', LOW_KICKS.heavyKick], ['crouching', null, 'lightKick', LOW_KICKS.lightKick], ['in a running jump', null, 'heavyKick', FLYING_KICKS],
   ['jumping up', null, 'heavyPunch', AIR_PUNCHES.heavyPunch], ['jumping up', 'sword', 'heavyPunch', SWORD_DROPS],

@@ -20,7 +20,7 @@ export const SOUNDS = [
   'doorBust', 'doorHinge', 'doorBlast', 'doorCreak', 'windowBreak', 'glassRain', 'glassSmall', 'vaseBreak', 'shelfFall', 'screenBreak', 'clockBreak', 'crateBreak2',
   'batDrop', 'tankDrop', 'swordDrop', 'batHomer', 'bodySlam', 'bodyFlop', 'punchHit3', 'rugSnap',
   'heartbeat', 'heartCrush', 'limbTear', 'chestBurst', 'spineSnap', 'balloon', 'wetSlap',
-  'paperBurst', 'sparks', 'steamHiss', 'bookcaseFall', 'machineBreak', 'crockery', 'cansFall',
+  'paperBurst', 'sparks', 'shorting1', 'shorting2', 'shorting3', 'steamHiss', 'bookcaseFall', 'machineBreak', 'crockery', 'cansFall',
   'stepCarpet1', 'stepCarpet2', 'stepTiles1', 'stepTiles2', 'stepParquet1', 'stepParquet2', 'stepGrating1', 'stepGrating2', 'stepStreet1', 'stepStreet2', 'stepWet1', 'stepWet2', 'stepStairs1', 'stepStairs2', 'rung2',
   'lockerFall', 'carCrush', 'tankBurst', 'transformerBlow', 'pumpBreak', 'sandbagBurst', 'bunkBreak', 'signFall', 'powerDown', 'tyreBlow', 'panelFall', 'boardFall', 'fireCatch', 'fireCrackle', 'kitOpen', 'kitTape', 'kitGauze', 'kitSpray', 'kitPills', 'netSwish', 'hoopClang', 'kitDone',
   'sliceFlesh1', 'sliceFlesh2', 'sliceFlesh3', 'sliceBone1', 'sliceBone2', 'sliceBone3', 'stabIn', 'stabOut',
@@ -182,6 +182,8 @@ function chipCue({ what, off, by }: SimEvent & { kind: 'chip' }): Cue {
 }
 const wreckCue = ({ what, by }: SimEvent & { kind: 'wreck' }): Cue => isArmed(by) ? over(WRECKS[what], softer(STRUCK[by][MADE_OF[what] ?? 'steel'], 0.8)) : WRECKS[what];
 
+// a broken fuse box, now and then
+const SHORTING = cue(['shorting1', 'shorting2', 'shorting3'], 0.45, 2.5);
 const SHEDDING: Record<Shed, Cue> = { paper: cue('paperBurst', 0.7, 2), sparks: cue('sparks', 0.6, 2.5), steam: cue('steamHiss', 0.5, 1.5), water: cue('waterSplash', 0.4, 2, 5), ribbons: cue('paperBurst', 0.4, 2, 5), goods: cue('cansFall', 0.5, 2, 2), coins: cue('casing', 0.7, 2) };
 
 export const GORE: Record<Gore, Cue> = {
@@ -292,7 +294,7 @@ export function cueFor(event: SimEvent): Cue | null {
     case 'wreck': return wreckCue(event);
     case 'chip': return chipCue(event);
     case 'fire': return event.what === 'catch' ? cue('fireCatch', 0.9, 1) : cue('fireCrackle', 0.4, 1.5);
-    case 'shed': return SHEDDING[event.what];
+    case 'shed': return event.shorting ? SHORTING : SHEDDING[event.what];
     case 'lampOn': return cue('lampOn', 0.6, 1);
     case 'print': return cue('printer', 0.35, 0.5);
     case 'shatter': return layered(cue('glassBreak', 0.9, 1.5), after(0.1, cue('glassRain', 0.6, 1.5)));

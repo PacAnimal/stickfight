@@ -112,6 +112,7 @@ export interface Duel {
 const DEEP = 0.15;
 const OUT = 0.95;
 export const DROPS: Blow = { damage: 0, launch: [0.5, 0], spin: 1.6, knockdown: true };
+const STAYS_DOWN: Blow = { damage: 0, launch: [0, 0], spin: 0, knockdown: true };
 
 const LUNGE = pose(-14, -10, [46, -4, 88], [-34, -36, 62], [80, 84], [-70, -40]);
 const BRACED = pose(-12, -14, [36, -10, 88], [-28, -34, 70], [60, 86], [-40, 20]);
@@ -688,6 +689,52 @@ export const FIST_KILLS: Duel[] = [
     ],
     end: DROPS,
   },
+  // a long look, and the sole of his foot into the pit
+  {
+    name: 'This is Sparta',
+    beats: [
+      { seconds: 0.5, his: pose(4, 22, [20, -4, 88], [-16, -20, 84], [-12, 20], [-10, 24]), theirs: WARY, gap: 1 },
+      { seconds: 0.24, his: pose(8, -8, [112, 14, 84], [2, -10, 86], [-40, 30], [40, 100]), theirs: FLINCHING, gap: 0.78, foot: true },
+      { seconds: 0.12, his: pose(22, -8, [88, 82, 160], [-14, -22, 82], [-54, -16], [30, 84]), theirs: RUN_THROUGH, gap: 0.94, foot: true, does: 'boot' },
+    ],
+    end: { damage: 0, launch: [11, 3.2], spin: 3, knockdown: true }, sounds: 'heavyKick',
+    after: [{ seconds: 0.45, his: pose(22, -6, [90, 84, 162], [-16, -24, 82], [-54, -16], [30, 84]), theirs: DYING, gap: 1.1 }],
+  },
+  // by the collar, down into his knees, and up after the fist until he leaves the ground too
+  {
+    name: 'Rising dragon',
+    beats: [
+      GRABBED,
+      { seconds: 0.2, his: pose(-34, -20, [74, -40, 60], [50, -60, 40], [-40, 20], [50, 140]), theirs: FLINCHING, gap: 0.72 },
+      { seconds: 0.18, his: pose(6, 24, [92, -20, 40], [-8, -20, 10], [172, 178], [-30, 40]), theirs: { ...ARCHED, head: 48 }, gap: 0.62, leaps: 4.2, does: 'punch' },
+    ],
+    end: { damage: 0, launch: [1.4, 9], spin: 6, knockdown: true }, sounds: 'heavyPunch',
+    after: [{ seconds: 0.4, his: pose(6, 20, [70, -20, 50], [-6, -26, 30], [160, 176], [-40, 20]), theirs: DYING, gap: 0.8 }],
+  },
+  // one hand round his throat, up as high as it goes, and all the way down
+  {
+    name: 'Chokeslam',
+    beats: [
+      GRABBED,
+      { seconds: 0.36, his: pose(4, 8, [26, -10, 88], [-20, -26, 80], [150, 160], [60, 110]), theirs: pose(8, 34, [10, -10, 50], [-6, -20, 50], [120, 150], [110, 140]), gap: 0.52, up: 1.2, hands: 'collar' },
+      { seconds: 0.3, his: pose(6, 10, [26, -10, 88], [-20, -26, 80], [158, 166], [60, 110]), theirs: pose(10, 38, [16, -20, 40], [-10, -30, 40], [130, 160], [120, 150]), gap: 0.52, up: 1.3, hands: 'collar' },
+      { seconds: 0.16, his: pose(-44, -30, [70, -24, 88], [-26, -64, 50], [46, 54], [38, 46]), theirs: FACE_UP, gap: 0.84, up: 0.2 },
+      { seconds: 0.12, his: pose(-44, -30, [70, -24, 88], [-26, -64, 50], [46, 54], [38, 46]), theirs: FACE_UP_LIMP, gap: 0.86, up: 0.16, does: 'slam' },
+    ],
+    end: STAYS_DOWN, after: [{ seconds: 0.4, his: pose(-10, -30, [40, -14, 88], [-20, -34, 80], [30, 60], [20, 50]), theirs: FACE_UP_LIMP, gap: 0.9, up: 0.16 }],
+  },
+  // his head pulled down, and off the ground with an elbow straight down on top of it, as in Ong-Bak
+  {
+    name: 'Split the crown',
+    beats: [
+      { seconds: 0.16, his: pose(-8, -8, [24, -8, 88], [-22, -28, 78], [90, 104], [84, 98]), theirs: pose(-12, -8, [18, -12, 88], [-10, -24, 80], [36, 110], [28, 100]), gap: 0.74, hands: 'head' },
+      { seconds: 0.2, ...PULLED_DOWN },
+      { seconds: 0.24, his: pose(14, 10, [96, -40, 40], [56, -70, 20], [170, 290], [-40, 20]), theirs: pose(-60, -70, [30, -24, 88], [4, -36, 80], [30, 40], [20, 30]), gap: 0.7, leaps: 2.8 },
+      { seconds: 0.12, his: pose(-40, -30, [50, -30, 70], [10, -50, 60], [40, 170], [-40, 20]), theirs: ON_HIS_KNEES, gap: 0.62, does: 'crack' },
+    ],
+    end: DROPS, sounds: 'heavyPunch',
+    after: [{ seconds: 0.4, his: pose(-14, -20, [40, -14, 86], [6, -34, 70], [40, 120], [-20, 40]), theirs: DYING, gap: 0.8 }],
+  },
   ...OVER_THE_TOP,
 ];
 
@@ -875,7 +922,6 @@ const BAT_UP = pose(12, -14, [34, -14, 88], [-24, -34, 72], [150, 200], [142, 19
 const BAT_LOW = pose(-30, -22, [62, -26, 88], [-34, -62, 46], [44, 60], [38, 54]), SPENT = pose(-10, -34, [28, -10, 88], [-22, -30, 76], [6, 24], [-8, 14]);
 const PRONE = pose(-92, -84, [-88, -92, -40], [-94, -100, -50], [-150, -120], [-60, -100]), PRONE_JOLTED = { ...pose(-98, -110, [-84, -120, -60], [-96, -136, -70], [-130, -90], [-40, -70]), fold: 16 };
 const SWEPT = pose(48, 30, [96, 60, 120], [80, 40, 110], [130, 160], [100, 140]), RIBS_JOLTED = { ...pose(76, 40, [66, 4, 80], [78, 20, 90], [50, 100], [30, 80]), fold: -34 };
-const STAYS_DOWN: Blow = { damage: 0, launch: [0, 0], spin: 0, knockdown: true };
 // up with it and down again. he jerks as it lands
 const pounded = (lies: Pose, jolted: Pose, gap: number, lifts: number, far: boolean, gore: Gore = 'pulp'): Beat[] => [
   { seconds: lifts, his: { ...BAT_UP, torso: far ? 16 : 8 }, theirs: lies, gap, up: 0.14, club: 212 }, { seconds: 0.07, his: BAT_DOWN, theirs: lies, gap, up: 0.14, club: 34 }, { seconds: 0.06, his: BAT_DOWN, theirs: jolted, gap, up: 0.16, club: 36, gore },

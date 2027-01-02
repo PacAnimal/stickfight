@@ -70,6 +70,7 @@ describe('sounds', () => {
     ...[...Object.keys(DECOR) as DecorKind[], 'crate' as const, 'cart' as const].flatMap(what => [true, false].map(off => ({ ...at, kind: 'chip' as const, what, off, direction: 1, width: 0.5, height: 0.5, serial: 3 }))),
     ...(['catch', 'crackle'] as const).map(what => ({ ...at, kind: 'fire' as const, what })),
     ...(['paper', 'sparks', 'steam'] as const).map(what => ({ ...at, kind: 'shed' as const, what, direction: 1, width: 1, height: 2, serial: 3 })),
+    { ...at, kind: 'shed' as const, what: 'sparks' as const, direction: 1, width: 1, height: 2, serial: 3, shorting: true as const },
     ...[{ torn: true as const }, { torn: true as const, blasted: true as const }].map(how => ({ ...at, kind: 'door' as const, open: true, kicked: true, ...how })), { ...at, kind: 'whipcrack' },
     ...(Object.keys(ITEMS) as ItemKind[]).map(item => ({ ...at, kind: 'thud' as const, material: 'steel' as const, item })), ...[1, 6].map(strength => ({ ...at, strength, kind: 'thud' as const, material: 'flesh' as const })),
     ...(Object.keys(GORE) as Gore[]).map(what => ({ ...at, kind: 'gore' as const, what })), { ...at, kind: 'sever', bone: 'nearThigh', how: 'torn' }, { ...at, kind: 'sever', bone: 'torso', how: 'torn' },

@@ -6,7 +6,9 @@ import { BLACK, Brush, WHITE, type Paint } from './brush.ts';
 const FALLS = 0.9, PEAK_SECONDS = 0.8;
 // green, then yellow, then red, from the bottom up
 const BANDS: readonly [share: number, colour: number][] = [[0.3, 0x55b04a], [0.6, 0xe0c43a], [1, 0xd8432f]];
-const FRAME = 0.028, SEGMENTS = 14, GAP = 0.18;
+const UNLIT = 0xe6e6e6, PEAK = 0xd8432f;
+// the gap between two segments is a share of one, and the loudest is a line as thick as a tenth of one, in the gap
+const FRAME = 0.028, SEGMENTS = 14, GAP = 0.3, MARK = 0.1;
 
 // Shows how loud he is, jumping up with every noise and falling back slowly
 export class NoiseMeter {
@@ -22,13 +24,19 @@ export class NoiseMeter {
   }
 }
 
-// lit segments from the bottom, in the colour of where they are
+// how many segments are lit, and in the gap above the last of those the loudest is marked
+export const litOf = (share: number): number => Math.min(SEGMENTS, Math.round(share * SEGMENTS));
+
+// lit segments from the bottom, in the colour of where they are, and over them a red line for the loudest
 export function noiseMeterArt({ x, low, width, height }: { x: number; low: number; width: number; height: number }, { level, peak }: NoiseMeter): Paint[] {
-  const brush = new Brush({ x, y: low }), tall = height / SEGMENTS;
+  const brush = new Brush({ x, y: low }), tall = height / SEGMENTS, lit = litOf(level), marked = litOf(peak);
   brush.box(-2 * FRAME, -2 * FRAME, width + 2 * FRAME, height + 2 * FRAME, BLACK, null).box(-FRAME, -FRAME, width + FRAME, height + FRAME, WHITE, null);
   for (let i = 0; i < SEGMENTS; i++) {
-    const share = (i + 1) / SEGMENTS, colour = BANDS.find(([top]) => share <= top + 1e-9)![1], lit = share <= level + 0.5 / SEGMENTS || Math.ceil(peak * SEGMENTS) === i + 1;
-    brush.box(0, i * tall + GAP * tall / 2, width, (i + 1) * tall - GAP * tall / 2, lit ? colour : 0xe6e6e6, null);
+    const colour = BANDS.find(([top]) => (i + 1) / SEGMENTS <= top + 1e-9)![1];
+    brush.box(0, i * tall + GAP * tall / 2, width, (i + 1) * tall - GAP * tall / 2, i < lit ? colour : UNLIT, null);
   }
+  // over the top segment it is as high as it goes, inside the frame
+  const mark = Math.min(marked * tall, height - MARK * tall / 2);
+  if (marked > 0) brush.box(0, mark - MARK * tall / 2, width, mark + MARK * tall / 2, PEAK, null);
   return brush.paints;
 }

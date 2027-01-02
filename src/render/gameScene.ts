@@ -19,6 +19,8 @@ import { minimap, Seen, type MapLine } from './minimap.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
 import { healthBarArt, type Gauge, type Place } from './healthBarArt.ts';
 import { NoiseMeter, noiseMeterArt } from './noiseMeter.ts';
+import { drawSign } from './lettering.ts';
+import { LETTERING, type Lesson } from '../sim/tutorial.ts';
 import { cueFor, fresh, layersOf, SOUNDS } from './sounds.ts';
 import { runShape } from './piping.ts';
 import { ballArt, cabinetDoor, pillBottle, hourOf, canisterArt, kitArt, decorShape } from './furniture.ts';
@@ -55,7 +57,11 @@ const SLACK = { x: 0.1, still: 0.2, height: 0.2, ease: 4 };
 const JOURNEY = { height: 7, floor: 2, ahead: 1.4, ease: 3.5, leash: 2.2, wall: 1 };
 const EARTH = 0xf1f1f1;
 const ROUND = { width: 0.05, height: 0.2, gap: 0.035, above: 0.1 };
-const BAR = { width: 2.4, height: 0.13, own: 0.2, margin: 0.25, gap: 0.25, row: 0.24 };
+// signs are drawn this much sharper than they are shown, and the arrow to the meter is this thick, with a head this long, and stops this far short
+const SIGN_SHARPNESS = 2;
+const SIGN_POINTER = { width: 0.05, head: 0.22, gap: 0.15 };
+const FIRE_RED = 0xf0420a;
+const BAR = { width: 2.4, height: 0.13, margin: 0.25, gap: 0.25, row: 0.24 };
 // all of it, with room to spare. shrinks to fit a narrow window
 // the last man in the fight scene. a share of the height of the picture, and seconds
 // over him while he is dead, in metres, bobbing up and down
@@ -68,8 +74,8 @@ const MAP = {
   lines: { floor: { colour: 0x222222, width: 2 }, wall: { colour: 0x777777, width: 1.2 }, ladder: { colour: 0x3f7fae, width: 2.5 }, elevator: { colour: 0x35a04a, width: 3.5 }, door: { colour: 0xb86a2a, width: 2.5 }, window: { colour: 0x7fc4e0, width: 2.5 } },
 };
 const HUD_WIDTH = 3 * BAR.width + 2 * (BAR.gap + BAR.margin);
-// up the left edge, as a share of the height of the picture
-const NOISE = { width: 0.16, height: 0.42, margin: 0.2 };
+// up the left edge, as a share of the height of the picture, with its middle where the golden ratio has it from the top
+const NOISE = { width: 0.16, height: 0.42, margin: 0.2, middle: 1 - 1 / ((1 + Math.sqrt(5)) / 2) };
 
 // between two scenes behind the title, and how quickly the camera goes after him there
 const CUT = { milliseconds: 220, colour: [120, 120, 120] as const, ease: 5 };
@@ -147,6 +153,8 @@ export class GameScene extends Phaser.Scene {
   private music: Music | null = null;
   private tension = new Tension();
   private readonly labels: Phaser.GameObjects.Text[] = [];
+  // the letters of each sign of the tutorial, made once
+  private readonly signs = new Map<Lesson, Phaser.GameObjects.Image>();
   private pending = 0;
   private stopped = 0;
   private slowness = 1;
@@ -523,6 +531,7 @@ export class GameScene extends Phaser.Scene {
     this.pen.lineStyle(2, 0x000000);
     const arrow = this.sim.signpost?.arrow;
     if (arrow && !this.sim.departed && !this.demo) this.polygon(arrowShape(arrow.at, arrow.angle), 0x000000, arrow.opacity);
+    this.drawSigns();
     if (this.demo) return;
     this.drawHud();
     this.drawMap();
@@ -661,6 +670,38 @@ export class GameScene extends Phaser.Scene {
     return { slabs, holes };
   }
 
+  private hudScale(): number {
+    const camera = this.cameras.main, wide = camera.width / camera.zoom / PIXELS_PER_METRE;
+    return Math.min(this.view.height / VIEW_HEIGHT_METRES, wide / HUD_WIDTH);
+  }
+
+  // glass letters in the air, and an arrow from the one about noise to the meter
+  private drawSigns(): void {
+    const shown = this.sim.tutorial?.signs.filter(({ opacity }) => opacity > 0) ?? [];
+    for (const [lesson, image] of this.signs) image.setVisible(shown.some(sign => sign.lesson === lesson));
+    for (const { lesson, lines, at, height, opacity, points } of shown) {
+      if (!this.signs.has(lesson)) {
+        this.textures.addCanvas(`sign-${lesson}`, drawSign(lines, SIGN_SHARPNESS * LETTERING.line * PIXELS_PER_METRE));
+        this.signs.set(lesson, this.add.image(0, 0, `sign-${lesson}`).setScale(1 / SIGN_SHARPNESS));
+      }
+      this.signs.get(lesson)!.setPosition(at.x * PIXELS_PER_METRE, -at.y * PIXELS_PER_METRE).setAlpha(opacity);
+      if (points !== 'meter') continue;
+      const { x, low, width, height: tall } = this.noisePlace(this.hudScale()), to = { x: x + width + SIGN_POINTER.gap, y: low + tall / 2 }, from = { x: at.x - this.signs.get(lesson)!.displayWidth / PIXELS_PER_METRE / 2 - SIGN_POINTER.gap, y: at.y - height / 4 };
+      if (from.x > to.x + SIGN_POINTER.head) this.pointer(from, to, opacity);
+    }
+  }
+
+  private pointer(from: Point, to: Point, opacity: number): void {
+    const angle = Math.atan2(to.y - from.y, to.x - from.x), { head, width } = SIGN_POINTER, back = (turn: number): Point => ({ x: to.x - Math.cos(angle + turn) * head, y: to.y - Math.sin(angle + turn) * head });
+    this.pen.lineStyle(width * PIXELS_PER_METRE + 4, 0x000000, opacity);
+    this.line(from, to);
+    this.pen.lineStyle(width * PIXELS_PER_METRE, FIRE_RED, opacity);
+    this.line(from, to);
+    this.pen.lineStyle(2, 0x000000, opacity);
+    this.polygon([to, back(0.5), back(-0.5)], FIRE_RED, opacity);
+    this.pen.strokePoints([to, back(0.5), back(-0.5)].map(toPixels), true, true);
+  }
+
   private arrow(): Point | null {
     const { signpost } = this.sim;
     return signpost && signpost.opacity > 0 ? signpost.at : null;
@@ -724,15 +765,14 @@ export class GameScene extends Phaser.Scene {
 
   // him in the middle with his rounds below, and everybody else on the side they are on
   private drawHud(): void {
-    const camera = this.cameras.main, wide = camera.width / camera.zoom / PIXELS_PER_METRE, middle = camera.midPoint.x / PIXELS_PER_METRE;
-    const scale = Math.min(this.view.height / VIEW_HEIGHT_METRES, wide / HUD_WIDTH), { width, height, own, margin, gap, row } = BAR;
+    const middle = this.cameras.main.midPoint.x / PIXELS_PER_METRE, scale = this.hudScale(), { width, height, margin, gap, row } = BAR;
     const top = this.view.y + this.view.height - this.floorMargin() - margin * scale;
-    this.healthBar({ x: middle - width * scale / 2, top, width: width * scale, height: own * scale }, this.healthBars.own, 0x000000);
+    this.healthBar({ x: middle - width * scale / 2, top, width: width * scale, height: height * scale }, this.healthBars.own, 0x000000);
     for (const bar of this.healthBars.bars) {
       const sign = bar.side === 'left' ? -1 : 1, from = middle + sign * (width / 2 + gap) * scale;
       if (bar.open > 0) this.healthBar({ x: from, top: top - bar.row * row * scale, width: sign * width * bar.open * scale, height: height * scale }, { ...bar, goal: bar.health }, bar.colour);
     }
-    const under = top - (own + 2 * ROUND.above) * scale;
+    const under = top - (height + 2 * ROUND.above) * scale;
     this.ammoCounter(middle, under, scale);
     const belt = under - (this.ammo.visible ? ROUND.height + ROUND.above : 0) * scale;
     this.grenadeCounter(middle, belt, scale);
@@ -740,11 +780,15 @@ export class GameScene extends Phaser.Scene {
     this.drawNoise(scale);
   }
 
-  // how loud he is, up the left edge in the middle
+  // how loud he is, up the left edge, lower than the middle
   private drawNoise(scale: number): void {
     if (!this.sim.level) return;
-    const { left, low, high } = this.framing(), height = NOISE.height * (high - low);
-    this.paint(noiseMeterArt({ x: left + NOISE.margin * scale, low: (low + high - height) / 2, width: NOISE.width * scale, height }, this.noise));
+    this.paint(noiseMeterArt(this.noisePlace(scale), this.noise));
+  }
+
+  private noisePlace(scale: number): { x: number; low: number; width: number; height: number } {
+    const { left, low, high } = this.framing(), height = NOISE.height * (high - low), middle = low + NOISE.middle * (high - low);
+    return { x: left + NOISE.margin * scale, low: middle - height / 2, width: NOISE.width * scale, height };
   }
 
   // in the corner, under the floor he stands on. or all of it, as far as it fits

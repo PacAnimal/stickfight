@@ -9,6 +9,7 @@ import { GRAVITY, type Point } from '../sim/ragdoll.ts';
 import type { SimEvent } from '../sim/events.ts';
 import { piecesOff } from '../sim/scenery.ts';
 import { ARROW } from '../sim/signpost.ts';
+import { FIRE } from './lettering.ts';
 import { cigaretteLength, type Stickman } from '../sim/stickman.ts';
 import { treads, type Level, type Platform } from '../sim/level.ts';
 import { holesIn } from '../sim/ladders.ts';
@@ -579,7 +580,22 @@ function arrowPieces(): number[][][] {
 
 interface Broken { pieces: number[][][]; middle: Point; direction: number; colour: (n: number) => number }
 
+// the letters of the title, from the bottom up
+const FIRE_COLOURS = FIRE.map(([, colour]) => Number.parseInt(colour.slice(1), 16)).reverse();
+
+// a sign comes apart in triangles, each in the colour its letters are at that height
+function signPieces({ width, height }: { width: number; height: number }): Pick<Broken, 'pieces' | 'colour'> {
+  const across = Math.max(2, Math.round(width / 0.35)), up = Math.max(1, Math.round(height / 0.3)), w = width / across, h = height / up, pieces: number[][][] = [], rows: number[] = [];
+  for (let row = 0; row < up; row++) for (let column = 0; column < across; column++) {
+    const x = -width / 2 + column * w, y = -height / 2 + row * h;
+    pieces.push([[x, y], [x + w, y], [x, y + h]], [[x + w, y], [x + w, y + h], [x, y + h]]);
+    rows.push(row, row);
+  }
+  return { pieces, colour: n => FIRE_COLOURS[Math.min(FIRE_COLOURS.length - 1, Math.floor((rows[n]! + 0.5) / up * FIRE_COLOURS.length))]! };
+}
+
 function broken(event: SimEvent): Broken | null {
+  if (event.kind === 'shatter' && event.sign) return { ...signPieces(event.sign), middle: event.middle, direction: event.direction };
   if (event.kind === 'shatter') return { pieces: turned(arrowPieces(), event.angle ?? 0), middle: event.middle, direction: event.direction, colour: () => 0x000000 };
   const pieces = debris(event);
   if (pieces.length > 0) return { pieces: pieces.map(({ corners }) => corners), middle: event, direction: 'direction' in event ? event.direction ?? 1 : 1, colour: n => pieces[n]!.colour };
