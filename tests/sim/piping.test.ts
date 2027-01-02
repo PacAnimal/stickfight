@@ -140,7 +140,7 @@ describe('a fuse box', () => {
     expect(lit(player.sim)).toBe(0);
   });
 
-  it('leaves its own room in the dark, and the others as they were', () => {
+  it('leaves its own room in the dark, and the others as they were, unless it is the main one', () => {
     const sim = new Simulation({ level: true, seed: 2, buildings: 0, stage: 'base' }), level = sim.level!;
     const { shift } = sim.stickman.ragdoll as unknown as { shift(dx: number, dy: number): void };
     const go = (x: number, y: number): void => {
@@ -152,7 +152,9 @@ describe('a fuse box', () => {
     for (let x = 0; !level.complex; x += 12) go(x, level.pathAt(x));
     for (let down = 0; down < 40; down += 6) go(level.complex!.from + 3, level.complex!.y - down);
     const inside = (one: (typeof level.interiors)[number], { x, y }: { x: number; y: number }): boolean => x > one.from && x < one.to && y > one.y && y < one.top;
-    const box = sim.decor.find(thing => thing.kind === POWERS && level.interiors.some(one => inside(one, thing.middle) && !one.dark))!, here = level.interiors.find(one => inside(one, box.middle))!;
+    // with the lights on everywhere, so that it shows which ones it took
+    for (const one of level.interiors) one.dark = false;
+    const box = sim.decor.find(thing => thing.kind === POWERS && !thing.main)!, here = level.interiors.find(one => inside(one, box.middle))!;
     const before = level.interiors.filter(one => one.dark).length;
     strike(sim, box, 5);
     expect(here.dark).toBe(true);

@@ -5,6 +5,12 @@ import { LIMB_RADIUS } from './skeleton.ts';
 // Hangs flat on the wall behind him, from one floor to another. The floor it leads to is thin there, and whoever is on the ladder goes through it.
 export interface Ladder { x: number; from: number; to: number }
 
+// the floor is open this far either side of one that goes through it
+export const HOLE = 0.36;
+// where a slab is open for the ladders through it, left to right
+export const holesIn = (slab: { from: number; to: number; y: number }, ladders: readonly Ladder[]): { left: number; right: number }[] => ladders
+  .filter(({ x, from, to }) => x > slab.from && x < slab.to && slab.y > from && slab.y < to + 0.01).map(({ x }) => ({ left: Math.max(slab.from, x - HOLE), right: Math.min(slab.to, x + HOLE) })).sort((a, b) => a.left - b.left);
+
 export const RUNG = 0.3;
 // how far it sticks up through that floor, for his hands
 export const RAILS = 0.75;

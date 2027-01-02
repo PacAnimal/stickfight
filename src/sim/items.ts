@@ -36,6 +36,8 @@ export interface Firearm {
   scoped?: true;
   // where the other hand holds it, if it takes two
   fore?: number;
+  // how far off a shot is heard in the open, metres
+  heard: number;
 }
 
 interface ItemSpec {
@@ -56,6 +58,8 @@ interface ItemSpec {
   moves: Partial<Record<AttackKind, Move[]>>;
   fires?: Firearm;
   thrown: Thrown;
+  // how far off a blow with it is heard in the open, metres
+  heard: number;
 }
 
 // What it does to whoever it hits when thrown: how close it has to come to his head, or with heavy to his chest too, how fast it
@@ -69,32 +73,32 @@ const LOBBED: Thrown = { blow: { damage: 32, launch: [5.5, 2.6], spin: 5, knockd
 const densityOf = (kind: ItemKind): number => ITEMS[kind].weight / (ITEMS[kind].length * ITEMS[kind].height);
 
 export const ITEMS: Record<ItemKind, ItemSpec> = {
-  sword: { length: 1, height: 0.05, weight: 1, bounce: 0.2, grip: 0.42, angle: -60, carry: [-15, 80], kicking: [-55, -70], moves: SWORD_MOVES, thrown: THROWN_BLADE },
+  sword: { length: 1, height: 0.05, weight: 1, bounce: 0.2, grip: 0.42, angle: -60, carry: [-15, 80], kicking: [-55, -70], moves: SWORD_MOVES, thrown: THROWN_BLADE, heard: 7 },
   // over his shoulder
-  bat: { length: 0.86, height: 0.07, weight: 1.0836, bounce: 0.2, grip: 0.34, angle: -14, carry: [8, 138], kicking: [10, 140], moves: BAT_MOVES, thrown: THROWN_GUN },
+  bat: { length: 0.86, height: 0.07, weight: 1.0836, bounce: 0.2, grip: 0.34, angle: -14, carry: [8, 138], kicking: [10, 140], moves: BAT_MOVES, thrown: THROWN_GUN, heard: 7.5 },
   // by its neck
-  extinguisher: { length: 0.66, height: 0.26, weight: 2.574, bounce: 0.05, grip: 0.27, angle: -78, carry: [-10, 22], kicking: [-40, 0], moves: EXTINGUISHER_MOVES, thrown: LOBBED },
+  extinguisher: { length: 0.66, height: 0.26, weight: 2.574, bounce: 0.05, grip: 0.27, angle: -78, carry: [-10, 22], kicking: [-40, 0], moves: EXTINGUISHER_MOVES, thrown: LOBBED, heard: 8 },
   // how it is carried
   gun: {
-    length: 0.32, height: 0.16, weight: 0.9216, bounce: 0.2, grip: 0.1, angle: -90, carry: [16, 48], kicking: [-45, -15], moves: GUN_MOVES, thrown: THROWN_GUN,
-    fires: { muzzle: { x: 0.16, y: 0.045 }, pellets: 1, spread: 0, power: 1, load: [12, 21], recoil: { climb: 20, back: 0.05, seconds: 0.2 } },
+    length: 0.32, height: 0.16, weight: 0.9216, bounce: 0.2, grip: 0.1, angle: -90, carry: [16, 48], kicking: [-45, -15], moves: GUN_MOVES, thrown: THROWN_GUN, heard: 6,
+    fires: { muzzle: { x: 0.16, y: 0.045 }, pellets: 1, spread: 0, power: 1, load: [12, 21], recoil: { climb: 20, back: 0.05, seconds: 0.2 }, heard: 20 },
   },
   // carried across him, barrel down
   shotgun: {
-    length: 0.86, height: 0.1, weight: 1.892, bounce: 0.2, grip: 0.17, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SHOTGUN_MOVES, thrown: THROWN_GUN,
-    fires: { muzzle: { x: 0.43, y: 0.025 }, pellets: 8, spread: 5, power: 0.4, load: [5, 8], racks: 0.24, recoil: { climb: 24, back: 0.13, seconds: 0.36 }, fore: 0.14 },
+    length: 0.86, height: 0.1, weight: 1.892, bounce: 0.2, grip: 0.17, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SHOTGUN_MOVES, thrown: THROWN_GUN, heard: 6,
+    fires: { muzzle: { x: 0.43, y: 0.025 }, pellets: 8, spread: 5, power: 0.4, load: [5, 8], racks: 0.24, recoil: { climb: 24, back: 0.13, seconds: 0.36 }, fore: 0.14, heard: 34 },
   },
   rifle: {
-    length: 0.9, height: 0.12, weight: 2.16, bounce: 0.2, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: RIFLE_MOVES, thrown: THROWN_GUN,
-    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 1.1, load: [20, 30], pierces: true, recoil: { climb: 11, back: 0.08, seconds: 0.2 }, fore: 0.14 },
+    length: 0.9, height: 0.12, weight: 2.16, bounce: 0.2, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: RIFLE_MOVES, thrown: THROWN_GUN, heard: 6,
+    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 1.1, load: [20, 30], pierces: true, recoil: { climb: 11, back: 0.08, seconds: 0.2 }, fore: 0.14, heard: 26 },
   },
   assault: {
-    length: 0.9, height: 0.12, weight: 2.16, bounce: 0.2, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: ASSAULT_MOVES, thrown: THROWN_GUN,
-    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 0.7, load: [30, 60], auto: 0.085, pierces: true, recoil: { climb: 7, back: 0.06, seconds: 0.16 }, fore: 0.14 },
+    length: 0.9, height: 0.12, weight: 2.16, bounce: 0.2, grip: 0.15, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: ASSAULT_MOVES, thrown: THROWN_GUN, heard: 6,
+    fires: { muzzle: { x: 0.45, y: 0.03 }, pellets: 1, spread: 0, power: 0.7, load: [30, 60], auto: 0.085, pierces: true, recoil: { climb: 7, back: 0.06, seconds: 0.16 }, fore: 0.14, heard: 25 },
   },
   sniper: {
-    length: 1.14, height: 0.15, weight: 1.881, bounce: 0.2, grip: 0.13, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SNIPER_MOVES, thrown: THROWN_GUN,
-    fires: { muzzle: { x: 0.57, y: 0.034 }, pellets: 1, spread: 0, power: 2, load: [4, 6], pierces: true, harm: { them: Infinity, him: 80 }, passes: { harm: 200, left: 0.5 }, racks: 0.42, bolt: 0.85, scoped: true, recoil: { climb: 24, back: 0.12, seconds: 0.34 }, fore: 0.12 },
+    length: 1.14, height: 0.15, weight: 1.881, bounce: 0.2, grip: 0.13, angle: -100, carry: [-30, 76], kicking: [-34, 70], moves: SNIPER_MOVES, thrown: THROWN_GUN, heard: 6,
+    fires: { muzzle: { x: 0.57, y: 0.034 }, pellets: 1, spread: 0, power: 2, load: [4, 6], pierces: true, harm: { them: Infinity, him: 80 }, passes: { harm: 200, left: 0.5 }, racks: 0.42, bolt: 0.85, scoped: true, recoil: { climb: 24, back: 0.12, seconds: 0.34 }, fore: 0.12, heard: 34 },
   },
 };
 

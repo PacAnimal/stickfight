@@ -13,6 +13,8 @@ export class Grenade {
   burnt = 0;
   // whose hand it is in
   by: Stickman | null = null;
+  // who pulled the pin, for as long as it is about
+  thrower: Stickman | null = null;
   // on its way past a floor, beside a ladder: which way, and how high it is once it is through
   private passes: { way: number; y: number } | null = null;
 
@@ -25,6 +27,7 @@ export class Grenade {
   pull(by: Stickman): void {
     this.live = true;
     this.by = by;
+    this.thrower = by;
     this.body.setActive(false);
   }
 

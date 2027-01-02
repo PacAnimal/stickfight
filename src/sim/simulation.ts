@@ -19,6 +19,7 @@ import { holeIn, isWired } from './piping.ts';
 import { AMBUSH, Elevator, type ElevatorSound } from './elevator.ts';
 import type { Ladder } from './ladders.ts';
 import { crosses, Decor, DECOR, type Fire, FIRE, LAMP, Lamp, piecesOff, POWERS, PRINTER, type Touches } from './scenery.ts';
+import { acousticsOf, loudnessOf, spread, type Glass } from './noise.ts';
 import { ROOMS } from './rooms.ts';
 import { Signpost } from './signpost.ts';
 import { HEAD_RADIUS, LIMB_RADIUS, SKELETON } from './skeleton.ts';
@@ -174,8 +175,8 @@ const KNOCKED_DOWN = 0.3;
 // counts more to go up a floor than along it
 const UPSTAIRS = 1.4;
 const distanceTo = (one: Point, other: Point): number => Math.abs(one.x - other.x) + UPSTAIRS * Math.abs(one.y - other.y);
-const LOUD: SimEvent['kind'][] = ['shot', 'explosion'], QUIET: SimEvent['kind'][] = ['wreck', 'smash', 'shatter', 'slam', 'doorFall'];
-const noiseOf = (event: SimEvent): 'loud' | 'quiet' | null => LOUD.includes(event.kind) ? 'loud' : QUIET.includes(event.kind) || (event.kind === 'door' && event.kicked) || (event.kind === 'elevator' && event.does === 'ding') ? 'quiet' : null;
+// a noise this near him, or a cart he set going, is his unless somebody else made it. one this near a louder one is only heard as that
+const OWN_NOISE = 1.5, ECHO = 1;
 // so that it does not depend on what else luck decides about him
 const BOMBERS = 5000;
 const HOME_RUN_CHANCE = 0.45;
@@ -229,6 +230,11 @@ export class Simulation implements Surroundings {
   readonly casings: Body[] = [];
   // everything that happened in the latest step
   events: SimEvent[] = [];
+  // the loudest he was in it, metres (`loudnessOf`)
+  noise = 0;
+  // who made what, while he does it, and all of that this step
+  private making: Stickman | null = null;
+  private readonly made = new Map<SimEvent, Stickman>();
   steps = 0;
   private readonly replaces: { fights: boolean } | null;
   private readonly mostFallen: number;
@@ -384,12 +390,13 @@ export class Simulation implements Surroundings {
 
   step(input: Input): void {
     this.events = [];
+    this.made.clear();
     this.touches = [];
     if (this.departed && (Object.keys(input) as (keyof Input)[]).some(key => input[key] && !this.pressed[key])) this.called = true;
     this.pressed = input;
-    this.stickman.update(input, STEP, this);
+    this.by(this.stickman, () => this.stickman.update(input, STEP, this));
     const turns = this.turns();
-    for (const { figure, mind, asleep } of this.crew) if (!asleep) figure.update(mind?.think(figure, this.stickman, this, STEP, turns.has(figure)) ?? NO_INPUT, STEP, this);
+    for (const { figure, mind, asleep } of this.crew) if (!asleep) this.by(figure, () => figure.update(mind?.think(figure, this.stickman, this, STEP, turns.has(figure)) ?? NO_INPUT, STEP, this));
     this.replaceDead();
     if (this.level) this.explore(this.stickman.ragdoll.centre().x);
     if (this.events.some(e => e.kind === 'door' && !e.open)) for (const figure of this.figures()) figure.ragdoll.giveWay();
@@ -424,7 +431,26 @@ export class Simulation implements Surroundings {
     this.breakCrates();
     this.signpost?.update(this, STEP);
     this.cryOut();
+    this.noise = Math.max(0, ...this.events.filter(event => this.madeBy(event) === this.stickman).map(loudnessOf));
     if (this.level) this.listen();
+  }
+
+  // whatever is emitted meanwhile is his doing
+  private by<T>(maker: Stickman | null, does: () => T): T {
+    const was = this.making;
+    this.making = maker;
+    try {
+      return does();
+    } finally {
+      this.making = was;
+    }
+  }
+
+  private madeBy(event: SimEvent): Stickman | null {
+    const maker = this.made.get(event);
+    if (maker) return maker;
+    const { ragdoll } = this.stickman, near = ({ x, y }: Point): boolean => Math.hypot(x - event.x, y - event.y) < OWN_NOISE;
+    return near(ragdoll.centre()) || this.carts.some(cart => cart.sentBy === ragdoll && near(cart.body.getPosition())) ? this.stickman : null;
   }
 
   // what is heard of those who die, and of those who are knocked off something
@@ -712,7 +738,9 @@ export class Simulation implements Surroundings {
   }
 
   readonly emit = (event: SimEvent): void => {
-    this.events.push(event.kind === 'step' || event.kind === 'land' ? { ...event, surface: this.surfaceAt(event, event.material) } : event);
+    const heard = event.kind === 'step' || event.kind === 'land' ? { ...event, surface: this.surfaceAt(event, event.material) } : event;
+    this.events.push(heard);
+    if (this.making) this.made.set(heard, this.making);
   };
 
   // what he walks on there. only rungs are steel, and only crates are wood
@@ -764,10 +792,15 @@ export class Simulation implements Surroundings {
   lookout(one: Stickman, other: Stickman): { x: number; glazed: boolean } | null {
     if (this.sees(one, other)) return null;
     const from = one.ragdoll.end('torso', 'start'), to = other.ragdoll.end('torso', 'start');
-    const panes = this.props.flatMap(prop => prop.kind === 'pane' ? [{ x: prop.body.getPosition().x, low: prop.body.getPosition().y - prop.size / 2, high: prop.body.getPosition().y + prop.size / 2, glazed: true }] : []);
+    const panes = this.panes().map(pane => ({ ...pane, glazed: true }));
     const openings = [...panes, ...this.windows.filter(({ x, low }) => !panes.some(pane => pane.x === x && Math.abs(pane.low - low) < 0.1)).map(one => ({ ...one, glazed: false }))];
     const { x, glazed } = openings.filter(({ x, low, high }) => (x - from.x) * (x - to.x) < 0 && from.y > low && from.y < high && this.open(from, { x, y: from.y }, true) && this.open({ x: x + Math.sign(from.x - x) * AT_WINDOW, y: from.y }, to, true)).sort((a, b) => Math.abs(a.x - from.x) - Math.abs(b.x - from.x))[0] ?? {};
     return x === undefined ? null : { x, glazed: glazed! };
+  }
+
+  // the windows from floor to ceiling that are still there
+  private panes(): Glass[] {
+    return this.props.flatMap(prop => prop.kind === 'pane' ? [{ x: prop.body.getPosition().x, low: prop.body.getPosition().y - prop.size / 2, high: prop.body.getPosition().y + prop.size / 2 }] : []);
   }
 
   // nothing solid in between, or only a door without its glass
@@ -1126,6 +1159,10 @@ export class Simulation implements Surroundings {
   }
 
   private hit(attacker: Stickman, strike: Strike, limb: Body, target: Body, at: { x: number; y: number }, speed: number, normal: Vec2Value): void {
+    this.by(attacker, () => this.strikeWith(attacker, strike, limb, target, at, speed, normal));
+  }
+
+  private strikeWith(attacker: Stickman, strike: Strike, limb: Body, target: Body, at: { x: number; y: number }, speed: number, normal: Vec2Value): void {
     const { kind: attack, weapon, chain, move, touch } = strike;
     const material = materialOf(target);
     // a long swing that starts above the door is still meant for the door
@@ -1317,43 +1354,46 @@ export class Simulation implements Surroundings {
 
   // hands push them, blows send them off, and they go through whatever is in the way
   private stepCarts(): void {
-    for (const cart of this.carts.filter(({ body }) => body.isActive())) {
-      const at = point(cart.body.getPosition()), { ragdoll: hero } = this.stickman;
-      for (const figure of this.figures()) {
-        const { ragdoll, attack, action } = figure, { x: speed } = ragdoll.velocity(), off = at.x - ragdoll.end('torso', 'end').x;
-        if (figure.riding || Math.abs(off) > CART_NEAR || Math.abs(ragdoll.end('torso', 'end').y - at.y) > CART.height) continue;
-        // in front of him, or behind him with a blow that goes round, and always away from him
-        const reaches = ({ move }: Strike): boolean => off * ragdoll.facing > 0 || Boolean(move.spins ?? move.round ?? move.whirls);
-        const struck = attack?.phase === 'strike' && !attack.duel ? attack.strikes.find(strike => reaches(strike) && !cart.felt.has(strike) && figure.nears(strike, at, CART.struck)) : undefined;
-        if (struck) {
-          const heavy = struck.kind.startsWith('heavy') || struck.weapon !== null, away = Math.sign(off);
-          cart.felt.add(struck);
-          cart.shove(away * (heavy ? CART.heavy : CART.light), heavy ? 0.8 : 0, ragdoll);
-          this.dent(cart, heavy ? WRECKING.heavy : WRECKING.light, away, struck.weapon);
-        }
-        else if (action === 'walk' && off * ragdoll.facing > 0 && Math.abs(off) < CART.ahead && speed * ragdoll.facing > 0.3 && cart.speed * ragdoll.facing < Math.abs(speed)) cart.push(speed * CART.leads);
-        else if (!figure.dead && action !== 'down' && action !== 'held' && !attack?.duel && cart.rams(ragdoll)) {
-          figure.hurt(RAMMED, cart.direction, this, at.y);
-          cart.slow(CART.through);
-          this.emit({ kind: 'cart', does: 'ram', ...at, strength: Math.abs(cart.speed) });
-        }
-      }
-      if (Math.abs(cart.speed) > CART.wrecks) {
-        for (const thing of this.decor) if (!cart.through.has(thing) && thing.near(at, 0)) {
-          cart.through.add(thing);
-          this.strike(thing, WRECKING.heavy, cart.speed);
-          cart.slow(CART.slowed);
-        }
-        for (const { kind, body } of this.props) if (kind === 'pane' && Math.abs(body.getPosition().x - at.x) < CART.width / 2 + 0.12 && Math.abs(body.getPosition().y - at.y) < DOORWAY_HEIGHT) this.damage(body, PANE.strength, Math.sign(cart.speed));
-      }
-      for (const { from, to } of this.rounds()) if (crosses(from, to, at, CART.width / 2, CART.height / 2)) this.dent(cart, WRECKING.light, to.x - from.x);
-      if (cart.rattle(STEP) && Math.hypot(hero.centre().x - at.x, hero.centre().y - at.y) < CART_HEARD) this.emit({ kind: 'cart', does: 'roll', ...at, strength: Math.abs(cart.speed) });
-    }
+    for (const cart of this.carts.filter(({ body }) => body.isActive())) this.by(this.figures().find(({ ragdoll }) => ragdoll === cart.sentBy) ?? null, () => this.rollCart(cart));
     for (const cart of this.carts.filter(({ strength }) => strength <= 0)) {
       this.emit({ kind: 'wreck', what: 'cart', ...point(cart.body.getPosition()), width: CART.width, height: CART.height, direction: cart.direction, serial: cart.serial, strength: 3 });
       this.world.destroyBody(cart.body);
       this.carts.splice(this.carts.indexOf(cart), 1);
     }
+  }
+
+  // whatever it meets, and whatever that makes of it
+  private rollCart(cart: Cart): void {
+    const at = point(cart.body.getPosition()), { ragdoll: hero } = this.stickman;
+    for (const figure of this.figures()) {
+      const { ragdoll, attack, action } = figure, { x: speed } = ragdoll.velocity(), off = at.x - ragdoll.end('torso', 'end').x;
+      if (figure.riding || Math.abs(off) > CART_NEAR || Math.abs(ragdoll.end('torso', 'end').y - at.y) > CART.height) continue;
+      // in front of him, or behind him with a blow that goes round, and always away from him
+      const reaches = ({ move }: Strike): boolean => off * ragdoll.facing > 0 || Boolean(move.spins ?? move.round ?? move.whirls);
+      const struck = attack?.phase === 'strike' && !attack.duel ? attack.strikes.find(strike => reaches(strike) && !cart.felt.has(strike) && figure.nears(strike, at, CART.struck)) : undefined;
+      if (struck) {
+        const heavy = struck.kind.startsWith('heavy') || struck.weapon !== null, away = Math.sign(off);
+        cart.felt.add(struck);
+        cart.shove(away * (heavy ? CART.heavy : CART.light), heavy ? 0.8 : 0, ragdoll);
+        this.dent(cart, heavy ? WRECKING.heavy : WRECKING.light, away, struck.weapon);
+      }
+      else if (action === 'walk' && off * ragdoll.facing > 0 && Math.abs(off) < CART.ahead && speed * ragdoll.facing > 0.3 && cart.speed * ragdoll.facing < Math.abs(speed)) cart.push(speed * CART.leads, ragdoll);
+      else if (!figure.dead && action !== 'down' && action !== 'held' && !attack?.duel && cart.rams(ragdoll)) {
+        figure.hurt(RAMMED, cart.direction, this, at.y);
+        cart.slow(CART.through);
+        this.emit({ kind: 'cart', does: 'ram', ...at, strength: Math.abs(cart.speed) });
+      }
+    }
+    if (Math.abs(cart.speed) > CART.wrecks) {
+      for (const thing of this.decor) if (!cart.through.has(thing) && thing.near(at, 0)) {
+        cart.through.add(thing);
+        this.strike(thing, WRECKING.heavy, cart.speed);
+        cart.slow(CART.slowed);
+      }
+      for (const { kind, body } of this.props) if (kind === 'pane' && Math.abs(body.getPosition().x - at.x) < CART.width / 2 + 0.12 && Math.abs(body.getPosition().y - at.y) < DOORWAY_HEIGHT) this.damage(body, PANE.strength, Math.sign(cart.speed));
+    }
+    for (const { from, to } of this.rounds()) if (crosses(from, to, at, CART.width / 2, CART.height / 2)) this.dent(cart, WRECKING.light, to.x - from.x);
+    if (cart.rattle(STEP) && Math.hypot(hero.centre().x - at.x, hero.centre().y - at.y) < CART_HEARD) this.emit({ kind: 'cart', does: 'roll', ...at, strength: Math.abs(cart.speed) });
   }
 
   private dent(cart: Cart, damage: number, direction: number, by?: ItemKind | null): void {
@@ -1454,7 +1494,7 @@ export class Simulation implements Surroundings {
       const at = point(grenade.body.getPosition());
       grenade.by?.fumble();
       this.pocket(grenade);
-      this.explode(at);
+      this.by(grenade.thrower, () => this.explode(at));
     }
   }
 
@@ -1663,11 +1703,12 @@ export class Simulation implements Surroundings {
     }
   }
 
-  // what a fuse box does to the lamps in its room
-  private power({ middle, broken }: Decor): void {
-    const room = this.roomAt(middle), lamps = this.lamps.filter(({ x, y, floor }) => (room ? within(room, { x, y: y - 0.1 }) : middle.y > floor && middle.y < y));
-    for (const lamp of lamps) if (broken) lamp.dead = true; else lamp.flicker();
-    if (room && broken) room.dark = true;
+  // what a fuse box does to the lamps in its room, or the main one to every room in the building
+  private power({ middle, broken, main }: Decor): void {
+    const room = this.roomAt(middle), block = room?.block, rooms = main && block !== undefined ? this.level!.interiors.filter(other => other.block === block) : room ? [room] : [];
+    const lamps = this.lamps.filter(({ x, y, floor }) => (rooms.length > 0 ? rooms.some(one => within(one, { x, y: y - 0.1 })) : middle.y > floor && middle.y < y));
+    for (const lamp of lamps) if (broken && !this.level?.backdrop) lamp.dead = true; else lamp.flicker();
+    if (broken) for (const one of rooms) one.dark = true;
   }
 
   // whatever part of it comes by, to that far on either side of its middle
@@ -1789,12 +1830,22 @@ export class Simulation implements Surroundings {
     return this.level?.hardness(this.stickman.ragdoll.centre()) ?? 0;
   }
 
-  // Whoever is near enough to a noise comes to see what it was. The further he gets, the further away they hear it
+  // Whoever hears a noise comes to see what it was: it carries as far as it is loud, times how well he hears, less whatever walls,
+  // floors and doors it has to get through on the way (`spread`). Only the loudest of what comes from one spot is worked out
   private listen(): void {
-    for (const event of this.events) {
-      const noise = noiseOf(event);
-      if (noise) for (const { member, away } of this.crew.map(one => ({ member: one, away: distanceTo(one.figure.ragdoll.centre(), event) })).sort((a, b) => a.away - b.away)) {
-        if (away > member.temper.hears[noise] || (member.asleep && this.awake >= this.most)) continue;
+    const heard = this.events.map(event => ({ event, loud: loudnessOf(event) })).filter(({ loud }) => loud > 0).sort((a, b) => b.loud - a.loud);
+    const sources = heard.filter(({ event }, i) => !heard.slice(0, i).some(({ event: louder }) => Math.hypot(louder.x - event.x, louder.y - event.y) < ECHO));
+    // only those it would change anything for
+    const unaware = this.crew.filter(({ asleep, mind }) => asleep || (mind !== null && !mind.alert));
+    if (unaware.length === 0) return;
+    const glass = this.panes();
+    for (const { event, loud } of sources) {
+      const maker = this.madeBy(event), listeners = unaware.filter(({ figure, temper, asleep, mind }) => figure !== maker && (asleep || !mind!.alert) && Math.hypot(figure.ragdoll.centre().x - event.x, figure.ragdoll.centre().y - event.y) < loud * temper.hears);
+      if (listeners.length === 0) continue;
+      const reach = Math.max(...listeners.map(({ temper }) => loud * temper.hears));
+      const away = spread(event, reach, acousticsOf(this.level!, this.doors, glass, event, reach));
+      for (const { member, off } of listeners.map(one => ({ member: one, off: away(one.figure.ragdoll.end('head', 'end')) })).sort((a, b) => a.off - b.off)) {
+        if (off > loud * member.temper.hears || (member.asleep && this.awake >= this.most)) continue;
         if (member.asleep) this.rouse(member, true);
         member.mind?.startle();
       }
@@ -1836,7 +1887,7 @@ export class Simulation implements Surroundings {
     for (const { from, to, y, thickness } of platforms) this.ground.createFixture(new Box((to - from) / 2, thickness / 2, new Vec2((from + to) / 2, y - thickness / 2)), solid);
     for (const { from, to, low, high } of solids) this.ground.createFixture(new Box((to - from) / 2, (high - low) / 2, new Vec2((from + to) / 2, (low + high) / 2)), { ...solid, friction: 0 });
     for (const { x, y, top } of walls) this.ground.createFixture(new Box(Door.thickness / 2, (top - y) / 2, new Vec2(x, (top + y) / 2)), { ...solid, friction: 0 });
-    for (const { kind, x, y, dark, holds, grenades = 0, pills = 0 } of fittings) {
+    for (const { kind, x, y, dark, holds, grenades = 0, pills = 0, main = false } of fittings) {
       if (kind === 'lamp') {
         const room = this.level?.interiors.find(({ from, to, top }) => x > from && x < to && top === y);
         this.lamps.push(new Lamp(x, y, room?.y ?? y - 3, !dark, room?.style));
@@ -1845,6 +1896,7 @@ export class Simulation implements Surroundings {
       else {
         const thing = new Decor(kind, x, y, serialOf(x, y));
         this.decor.push(thing);
+        thing.main = main;
         thing.grenades = grenades;
         thing.pills = pills;
         if (!holds) continue;

@@ -18,6 +18,7 @@ import { Tension } from './tension.ts';
 import { minimap, Seen, type MapLine } from './minimap.ts';
 import { HealthBars, type HealthBar } from './healthBars.ts';
 import { healthBarArt, type Gauge, type Place } from './healthBarArt.ts';
+import { NoiseMeter, noiseMeterArt } from './noiseMeter.ts';
 import { cueFor, fresh, layersOf, SOUNDS } from './sounds.ts';
 import { runShape } from './piping.ts';
 import { ballArt, cabinetDoor, pillBottle, hourOf, canisterArt, kitArt, decorShape } from './furniture.ts';
@@ -67,6 +68,8 @@ const MAP = {
   lines: { floor: { colour: 0x222222, width: 2 }, wall: { colour: 0x777777, width: 1.2 }, ladder: { colour: 0x3f7fae, width: 2.5 }, elevator: { colour: 0x35a04a, width: 3.5 }, door: { colour: 0xb86a2a, width: 2.5 }, window: { colour: 0x7fc4e0, width: 2.5 } },
 };
 const HUD_WIDTH = 3 * BAR.width + 2 * (BAR.gap + BAR.margin);
+// up the left edge, as a share of the height of the picture
+const NOISE = { width: 0.16, height: 0.42, margin: 0.2 };
 
 // between two scenes behind the title, and how quickly the camera goes after him there
 const CUT = { milliseconds: 220, colour: [120, 120, 120] as const, ease: 5 };
@@ -86,6 +89,8 @@ export interface GameHandle {
   readonly demo: string | null;
   // what the music goes by, from 0 to 1
   readonly tension: number;
+  // what the meter on the left shows, from 0 to 1
+  readonly noise: number;
   // with ?manual the clock only moves through here
   advance(seconds: number): Promise<void>;
   toScreen(point: Point): Point;
@@ -136,6 +141,7 @@ export class GameScene extends Phaser.Scene {
   private largeMap = false;
   private map: MapLine[] = [];
   private healthBars = new HealthBars();
+  private noise = new NoiseMeter();
   private music: Music | null = null;
   private tension = new Tension();
   private readonly labels: Phaser.GameObjects.Text[] = [];
@@ -210,12 +216,13 @@ export class GameScene extends Phaser.Scene {
       if (key === 'Escape' && this.show) this.play(null);
     });
     this.game.events.on(Phaser.Core.Events.BLUR, () => this.down.clear());
-    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, demo: () => this.demo?.scene.name ?? null, tension: () => this.tension.value, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), prompt: () => this.prompt.visible ? this.prompt.text : null, difficulty: () => this.difficulty.visible ? this.difficulty.text : null, version: () => this.scene.isActive('intro') ? this.scene.get<IntroScene>('intro').shownVersion : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
+    const current = { map: () => this.sim.level ? { lines: this.map, large: this.largeMap } : null, sim: () => this.sim, show: () => this.show, demo: () => this.demo?.scene.name ?? null, tension: () => this.tension.value, noise: () => this.noise.level, ammo: () => this.ammo.visible ? this.ammo.text : null, bars: () => this.healthBars.bars, arrow: () => this.arrow(), prompt: () => this.prompt.visible ? this.prompt.text : null, difficulty: () => this.difficulty.visible ? this.difficulty.text : null, version: () => this.scene.isActive('intro') ? this.scene.get<IntroScene>('intro').shownVersion : null, angles: () => this.labels.filter(({ visible }) => visible).map(({ text }) => text) };
     window.__game = {
       get sim() { return current.sim(); },
       get show() { return current.show(); },
       get demo() { return current.demo(); },
       get tension() { return current.tension(); },
+      get noise() { return current.noise(); },
       advance: async seconds => {
         await this.nextFrame();
         for (let i = Math.round(seconds / STEP); i > 0; i--) this.step();
@@ -281,6 +288,7 @@ export class GameScene extends Phaser.Scene {
     this.sim = sim;
     this.effects = [];
     this.healthBars = new HealthBars();
+    this.noise = new NoiseMeter();
     this.tension = new Tension();
     this.seen = new Seen();
     this.depths.clear();
@@ -299,6 +307,7 @@ export class GameScene extends Phaser.Scene {
     else if (this.demo) this.demo.step();
     else this.sim.step(input);
     this.healthBars.update(this.sim, STEP);
+    this.noise.update(this.sim, STEP);
     this.tension.update(this.sim, STEP);
     this.stepAway();
     this.tapped.clear();
@@ -713,6 +722,14 @@ export class GameScene extends Phaser.Scene {
     const belt = under - (this.ammo.visible ? ROUND.height + ROUND.above : 0) * scale;
     this.grenadeCounter(middle, belt, scale);
     this.pillCounter(middle, belt - (this.sim.stickman.grenades > 0 ? ROUND.height + ROUND.above : 0) * scale, scale);
+    this.drawNoise(scale);
+  }
+
+  // how loud he is, up the left edge in the middle
+  private drawNoise(scale: number): void {
+    if (!this.sim.level) return;
+    const { left, low, high } = this.framing(), height = NOISE.height * (high - low);
+    this.paint(noiseMeterArt({ x: left + NOISE.margin * scale, low: (low + high - height) / 2, width: NOISE.width * scale, height }, this.noise));
   }
 
   // in the corner, under the floor he stands on. or all of it, as far as it fits

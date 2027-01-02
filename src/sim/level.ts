@@ -12,7 +12,7 @@ import type { ItemKind } from './items.ts';
 import type { Ladder } from './ladders.ts';
 import type { Point } from './ragdoll.ts';
 import { ROOMS, type SHOPS, type Theme } from './rooms.ts';
-import { DECOR, type DecorKind } from './scenery.ts';
+import { DECOR, POWERS, type DecorKind } from './scenery.ts';
 import { difficultyOf, hardnessOf } from './temper.ts';
 
 // a stretch of floor, all the way down
@@ -38,8 +38,10 @@ export const treads = ({ from, to, low, high, up, steps }: Stairs): { left: numb
 // a thin wall, y is where it stands
 export interface Wall { x: number; y: number; top: number }
 // what a room looks like behind him. in a dark one there is only what the lamps show
-export interface Interior { from: number; to: number; y: number; top: number; dark: boolean; style: number; theme: Theme }
-export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y: number; dark?: boolean; holds?: ItemKind; grenades?: number; pills?: number }
+// block is the building it is in, or the zone of the complex
+export interface Interior { from: number; to: number; y: number; top: number; dark: boolean; style: number; theme: Theme; block?: number }
+// main is the fuse box the whole of a building hangs on
+export interface Fitting { kind: DecorKind | 'lamp' | 'healthKit'; x: number; y: number; dark?: boolean; holds?: ItemKind; grenades?: number; pills?: number; main?: true }
 // a place on the way where it is not just straight ahead
 export interface Turn { x: number; y: number; go: 'up' | 'down' }
 // rock, or the wall at the end of it all. edge is the side of it that shows, if any
@@ -230,6 +232,9 @@ export class Level {
   // what the building he is at runs on, and how many rooms have it so far
   private services: Services | null = null;
   private served = 0;
+  // which building or zone it is, and those that have their main fuse box
+  private wing = 0;
+  private readonly mains = new Set<number>();
 
   // so many buildings before the bunker, or before the gate when it starts at the base, or as many as the seed says
   constructor(seed: number, buildings?: number, stage: Stage = 'street', backdrop?: Backdrop) {
@@ -271,6 +276,7 @@ export class Level {
     // the last floor may still go on
     while (this.open.from < to && !this.site) {
       this.services = null;
+      this.wing++;
       this.add();
       this.serve();
     }
@@ -813,6 +819,8 @@ export class Level {
     const fixed = lift === undefined ? [] : [liftSpan(lift)];
     let below = holes, open = false;
     this.at = to;
+    // a house of its own, whatever is next to it
+    if (!first) this.wing++;
     for (let storey = 0; storey < storeys; storey++) {
       const y = ground + storey * STOREY, top = storey === storeys - 1, pick = (): Theme => themes ? this.oneOf(themes) : this.theme(), theme = pick();
       const inner = to - from > 14 ? [this.between(0.28, 0.4), this.between(0.62, 0.74)] : to - from > 9.5 ? [this.between(0.4, 0.6)] : [];
@@ -1196,7 +1204,10 @@ export class Level {
       return this.serve();
     }
     this.serve();
-    if (next !== zone) this.apart('services', () => this.services?.renew());
+    if (next !== zone) {
+      this.wing++;
+      this.apart('services', () => this.services?.renew());
+    }
     Object.assign(site, { y, ways, zones, below: under, zone: next, slab, stairs: planned.stairs, left: last ? planned.left : site.left });
     this.lay(site, from - 0.05, to + 0.05);
   }
@@ -1216,6 +1227,7 @@ export class Level {
   private serve(): void {
     const rooms = this.interiors.slice(this.served).filter(({ theme }) => theme !== 'shaft');
     this.served = this.interiors.length;
+    this.wire(rooms);
     this.apart('services', () => {
       const inside = ({ x, y }: Point): boolean => rooms.some(room => x > room.from && x < room.to && y >= room.y && y < room.top);
       const consumers = this.stretch.fittings.filter(fitting => feedOf(fitting.kind as DecorKind) && inside(fitting)).map(({ kind, x, y }) => ({ kind: kind as DecorKind, x, top: y + (DECOR[kind as DecorKind].hangs ?? 0) + DECOR[kind as DecorKind].height }));
@@ -1224,6 +1236,16 @@ export class Level {
       this.services ??= new Services(choices => this.oneOf(choices), piped, this.site ? 4 : 1 + Math.floor(this.roll() * 2));
       this.runs.push(...this.services.serve(rooms, floor => this.blocked(floor), consumers));
     });
+  }
+
+  // the first fuse box in a building is the one all of it hangs on
+  private wire(rooms: readonly Interior[]): void {
+    for (const fitting of this.stretch.fittings.filter(({ kind }) => kind === POWERS)) {
+      const block = rooms.find(({ from, to, y }) => fitting.x > from && fitting.x < to && fitting.y === y)?.block;
+      if (block === undefined || this.mains.has(block)) continue;
+      this.mains.add(block);
+      fitting.main = true;
+    }
   }
 
   // whatever goes up and down there, or through the walls
@@ -1248,6 +1270,7 @@ export class Level {
   }
 
   private room(interior: Interior): void {
+    interior.block = this.wing;
     this.interiors.push(interior);
     this.stretch.interiors.push(interior);
   }

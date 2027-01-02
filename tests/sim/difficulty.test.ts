@@ -31,8 +31,7 @@ describe('the further he gets', () => {
     const [early, late] = [temperAt(0), temperAt(1)] as const;
     for (const key of ['caution', 'aims'] as const) expect(late[key]).toBeLessThan(early[key] / 2);
     for (const key of ['notices', 'fetches', 'raids', 'slides', 'bombs'] as const) expect(late[key]).toBeGreaterThan(early[key]);
-    expect(late.hears.loud).toBeGreaterThan(2 * early.hears.loud);
-    expect(early.hears.quiet).toBe(0);
+    expect(late.hears).toBeGreaterThan(2 * early.hears);
     expect(mostAwake(1)).toBeGreaterThan(mostAwake(0));
   });
 

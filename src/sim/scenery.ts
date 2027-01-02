@@ -237,6 +237,8 @@ export class Decor {
   // bottles of painkillers, and whether somebody has had the door open
   pills = 0;
   open = false;
+  // a fuse box the whole building hangs on
+  main = false;
   readonly gone = new Set<PartName>();
   readonly fallen: Fallen[] = [];
   fire: Fire | null = null;

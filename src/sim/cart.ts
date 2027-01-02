@@ -28,6 +28,8 @@ export class Cart {
   // the furniture this one push has gone through already, and what has hit it
   through = new Set<object>();
   readonly felt = new WeakSet<object>();
+  // whoever set it going the last time
+  sentBy: Ragdoll | null = null;
   private met = new Set<Ragdoll>();
   private rolled = 0;
 
@@ -50,12 +52,14 @@ export class Cart {
     this.direction = speed < 0 ? -1 : 1;
     this.through = new Set();
     this.met = new Set(by ? [by] : []);
+    this.sentBy = by ?? null;
     this.body.setAwake(true);
     this.body.setLinearVelocity(new Vec2(speed, Math.max(up, this.body.getLinearVelocity().y)));
   }
 
   // somebody walks behind it, and it only gets there first
-  push(speed: number): void {
+  push(speed: number, by: Ragdoll): void {
+    this.sentBy = by;
     this.body.setAwake(true);
     this.body.setLinearVelocity(new Vec2(speed, this.body.getLinearVelocity().y));
   }

@@ -11,6 +11,7 @@ import { piecesOff } from '../sim/scenery.ts';
 import { ARROW } from '../sim/signpost.ts';
 import { cigaretteLength, type Stickman } from '../sim/stickman.ts';
 import { treads, type Level, type Platform } from '../sim/level.ts';
+import { holesIn } from '../sim/ladders.ts';
 import { CASING, type Prop, type Simulation } from '../sim/simulation.ts';
 import { debris } from './furniture.ts';
 
@@ -475,11 +476,8 @@ export const casingShapes = ({ casings }: Simulation): Point[][] => casings.map(
 const box = (left: number, right: number, top: number, low: number): Point[] => [{ x: left, y: top }, { x: right, y: top }, { x: right, y: low }, { x: left, y: low }];
 export const slabShape = ({ from, to, y, thickness }: Platform): Point[] => box(from, to, y, y - thickness);
 
-// round a ladder
-const HOLE = 0.36;
-
 export function terrainShapes({ grounds, platforms, ladders, solids, flights }: Level, from: number, to: number, bottom: number): { earth: Point[][]; edges: Line[]; slabs: Point[][]; holes: Point[][] } {
-  const near = platforms.filter(slab => slab.to > from && slab.from < to).map(slab => ({ slab, through: ladders.filter(({ x, from: foot, to: top }) => x > slab.from && x < slab.to && slab.y > foot && slab.y < top + 0.01).map(({ x }) => ({ left: Math.max(slab.from, x - HOLE), right: Math.min(slab.to, x + HOLE) })).sort((a, b) => a.left - b.left) }));
+  const near = platforms.filter(slab => slab.to > from && slab.from < to).map(slab => ({ slab, through: holesIn(slab, ladders) }));
   const rock = solids.filter(solid => solid.to > from && solid.from < to && solid.high > bottom);
   // up one side, down the other
   const steps = flights.filter(flight => flight.inside && flight.to > from && flight.from < to).map(flight => {
